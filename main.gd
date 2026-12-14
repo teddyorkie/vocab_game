@@ -16,6 +16,8 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var filters_grid: GridContainer = %FiltersGrid
 @onready var best_stats_label: Label = %BestStatsLabel
 @onready var sound_toggle_btn: Button = %SoundToggleBtn
+@onready var word_book_btn: Button = %WordBookBtn
+@onready var settings_btn: Button = %SettingsBtn
 @onready var solo_mode_btn: Button = %SoloModeBtn
 @onready var host_mode_btn: Button = %HostModeBtn
 @onready var join_mode_btn: Button = %JoinModeBtn
@@ -29,15 +31,17 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var wrong_penalty_option: OptionButton = %WrongPenaltyOption
 @onready var mp_lobby_panel: PanelContainer = %MpLobbyPanel
 @onready var player_name_edit: LineEdit = %PlayerNameEdit
+@onready var transport_option: OptionButton = %TransportOption
+@onready var relay_url_edit: LineEdit = %RelayUrlEdit
 @onready var host_controls_vbox: VBoxContainer = %HostControlsVBox
 @onready var create_room_btn: Button = %CreateRoomBtn
 @onready var room_code_label: Label = %RoomCodeLabel
 @onready var copy_code_btn: Button = %CopyCodeBtn
-@onready var email_invite_edit: LineEdit = %EmailInviteEdit
-@onready var email_invite_btn: Button = %EmailInviteBtn
 @onready var join_controls_hbox: HBoxContainer = %JoinControlsHBox
 @onready var join_code_edit: LineEdit = %JoinCodeEdit
+@onready var check_room_btn: Button = %CheckRoomBtn
 @onready var join_room_btn: Button = %JoinRoomBtn
+@onready var room_preview_label: Label = %RoomPreviewLabel
 @onready var lobby_status_label: Label = %LobbyStatusLabel
 @onready var lobby_players_label: Label = %LobbyPlayersLabel
 @onready var start_button: Button = %StartButton
@@ -81,6 +85,7 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var final_score_label: Label = %FinalScoreLabel
 @onready var best_streak_label: Label = %BestStreakLabel
 @onready var accuracy_label: Label = %AccuracyLabel
+@onready var rewards_label: Label = %RewardsLabel
 @onready var mp_standings_label: Label = %MpStandingsLabel
 @onready var play_again_button: Button = %PlayAgainButton
 @onready var change_filters_button: Button = %ChangeFiltersButton
@@ -88,6 +93,8 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var cancel_quit_btn: Button = %CancelQuitBtn
 @onready var confirm_quit_btn: Button = %ConfirmQuitBtn
 @onready var fireworks_layer: Control = %FireworksLayer
+@onready var word_book_panel: Control = %WordBookPanel
+@onready var settings_panel: Control = %SettingsPanel
 @onready var sfx_player: AudioStreamPlayer = %SfxPlayer
 @onready var voice_player: AudioStreamPlayer = %VoicePlayer
 @onready var music_player: AudioStreamPlayer = %MusicPlayer
@@ -110,6 +117,10 @@ var _streak := 0
 var _best_streak := 0
 var _hearts := MatchSession.MAX_HEARTS
 var _solved_count := 0
+var _solved_boss := false
+var _solved_cefrs: Array[String] = []
+var _reduce_motion := false
+var _last_font_scale := 1.0
 
 # Active round state
 var _round_active := false
@@ -131,10 +142,11 @@ var _manual_hints_used := 0
 var _auto_hints_used := 0
 var _lockout_left := 0.0
 var _syncing_settings_ui := false
+var _last_queried_code := ""
 
 
 func _ready() -> void:
-	theme = GameUITheme.build_theme()
+	_apply_accessibility_settings(Platform.get_settings())
 	_sfx_streams = SoundBank.build_all()
 	if music_player != null and _sfx_streams.has(&"chill_bgm"):
 		music_player.stream = _sfx_streams[&"chill_bgm"] as AudioStream
@@ -149,6 +161,7 @@ func _ready() -> void:
 	skip_button.add_theme_stylebox_override("normal", GameUITheme.make_skip_button_style())
 	play_again_button.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
 	boss_badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
+	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
 	_load_word_bank()
 	_populate_setup_options()
@@ -161,6 +174,14 @@ func _ready() -> void:
 	_set_play_mode(PlayMode.SOLO)
 	_show_screen(&"setup")
 	_handle_cli_args()
+
+
+func _apply_accessibility_settings(s: Dictionary) -> void:
+	_reduce_motion = bool(s.get("reduce_motion", false))
+	var scale_val := 1.18 if bool(s.get("large_text", false)) else 1.0
+	if theme == null or not is_equal_approx(_last_font_scale, scale_val):
+		_last_font_scale = scale_val
+		theme = GameUITheme.build_theme(scale_val)
 
 
 func _process(delta: float) -> void:
@@ -271,13 +292,48 @@ static func load_words_from_file(path: String) -> Array[Dictionary]:
 	return result
 
 
-static func select_session_words(bank: Array[Dictionary], cefr_filter: String, topic_filter: String, count: int) -> Array[Dictionary]:
+static func select_session_words(bank: Array[Dictionary], cefr_filter: String, topic_filter: String, count: int, mastery_map: Dictionary = {}) -> Array[Dictionary]:
 	var pool: Array[Dictionary] = []
-	for entry: Dictionary in bank:
-		var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
-		var t_ok := (topic_filter == "All" or str(entry.get("topic", "")) == topic_filter)
-		if c_ok and t_ok:
-			pool.append(entry)
+	if topic_filter == "Review Missed":
+		var missed_pool: Array[Dictionary] = []
+		for entry: Dictionary in bank:
+			var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
+			if not c_ok:
+				continue
+			var rec: Dictionary = mastery_map.get(str(entry.get("id", "")), {})
+			if int(rec.get("missed", 0)) > int(rec.get("solved", 0)) or int(rec.get("missed", 0)) > 0:
+				missed_pool.append(entry)
+		missed_pool.shuffle()
+		pool.append_array(missed_pool)
+		if pool.size() < count:
+			var extra_boss: Array[Dictionary] = []
+			var extra_norm: Array[Dictionary] = []
+			for entry: Dictionary in bank:
+				var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
+				if c_ok and not pool.has(entry):
+					if bool(entry.get("boss_eligible", false)):
+						extra_boss.append(entry)
+					else:
+						extra_norm.append(entry)
+			extra_norm.shuffle()
+			extra_boss.shuffle()
+			for entry: Dictionary in extra_norm:
+				if pool.size() >= count - 1:
+					break
+				pool.append(entry)
+			while pool.size() < count - 1 and not extra_boss.is_empty():
+				pool.append(extra_boss.pop_back())
+			if pool.size() < count:
+				if not extra_boss.is_empty():
+					pool.append(extra_boss.pop_back())
+				elif not extra_norm.is_empty():
+					pool.append(extra_norm.pop_back())
+	else:
+		for entry: Dictionary in bank:
+			var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
+			var t_ok := (topic_filter == "All" or str(entry.get("topic", "")) == topic_filter)
+			if c_ok and t_ok:
+				pool.append(entry)
 
 	if pool.size() < count:
 		var fallback: Array[Dictionary] = []
@@ -295,8 +351,12 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: String, t
 		else:
 			normal_candidates.append(entry)
 
-	normal_candidates.shuffle()
-	boss_candidates.shuffle()
+	if topic_filter != "Review Missed":
+		normal_candidates.shuffle()
+		boss_candidates.shuffle()
+	else:
+		# pop_back() reads from the end; reverse so missed boss words stay first among bosses
+		boss_candidates.reverse()
 
 	var chosen: Array[Dictionary] = []
 	var target_count := mini(count, pool.size())
@@ -320,11 +380,12 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: String, t
 
 func _populate_setup_options() -> void:
 	cefr_option.clear()
-	for lvl: String in ["All", "B1", "B2", "C1", "C2"]:
+	for lvl: String in ["All", "A1", "A2", "B1", "B2", "C1", "C2"]:
 		cefr_option.add_item(lvl)
 
 	topic_option.clear()
 	topic_option.add_item("All")
+	topic_option.add_item("Review Missed")
 	var seen_topics: Array[String] = []
 	for entry: Dictionary in _word_bank:
 		var t := str(entry.get("topic", ""))
@@ -333,6 +394,11 @@ func _populate_setup_options() -> void:
 	seen_topics.sort()
 	for t: String in seen_topics:
 		topic_option.add_item(t)
+
+	transport_option.clear()
+	transport_option.add_item("Online (Relay)", MatchSession.TransportMode.ONLINE_RELAY)
+	transport_option.add_item("LAN / Local (ENet)", MatchSession.TransportMode.LAN_ENET)
+	transport_option.select(0)
 
 	clue_option.clear()
 	clue_option.add_item("English Definition", ClueMode.DEFINITION)
@@ -369,6 +435,11 @@ func _connect_ui_signals() -> void:
 	host_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.HOST_MP))
 	join_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.JOIN_MP))
 	sound_toggle_btn.toggled.connect(_on_sound_toggled)
+	word_book_btn.pressed.connect(_on_word_book_pressed)
+	settings_btn.pressed.connect(_on_settings_pressed)
+	word_book_panel.closed.connect(_on_modal_closed.bind(word_book_btn))
+	settings_panel.closed.connect(_on_modal_closed.bind(settings_btn))
+	transport_option.item_selected.connect(_on_transport_changed)
 
 	timer_enabled_check.toggled.connect(_on_timer_enabled_toggled)
 	cefr_option.item_selected.connect(_on_any_setting_changed)
@@ -381,7 +452,9 @@ func _connect_ui_signals() -> void:
 
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	copy_code_btn.pressed.connect(_on_copy_code_pressed)
-	email_invite_btn.pressed.connect(_on_email_invite_pressed)
+	relay_url_edit.text_submitted.connect(_on_relay_url_submitted)
+	join_code_edit.text_changed.connect(_on_join_code_changed)
+	check_room_btn.pressed.connect(_on_check_room_pressed)
 	join_room_btn.pressed.connect(_on_join_room_pressed)
 	start_button.pressed.connect(_on_start_pressed)
 
@@ -402,12 +475,14 @@ func _connect_ui_signals() -> void:
 func _connect_platform_and_network() -> void:
 	Platform.safe_area_changed.connect(_apply_safe_area_margins)
 	Platform.pronunciation_requested.connect(_on_pronunciation_requested)
+	Platform.settings_changed.connect(_apply_accessibility_settings)
 	var vp := get_viewport()
 	if vp != null:
 		vp.size_changed.connect(_on_local_viewport_resized)
 
 	MatchSession.connection_status_changed.connect(_on_mp_status_changed)
 	MatchSession.lobby_updated.connect(_on_mp_lobby_updated)
+	MatchSession.room_info_received.connect(_on_mp_room_info_received)
 	MatchSession.round_started.connect(_on_mp_round_started)
 	MatchSession.timer_synced.connect(_on_mp_timer_synced)
 	MatchSession.auto_assist_received.connect(_on_mp_auto_assist)
@@ -420,14 +495,24 @@ func _connect_platform_and_network() -> void:
 func _handle_cli_args() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--host" in args:
+		_select_option_by_id(transport_option, MatchSession.TransportMode.LAN_ENET)
 		_set_play_mode(PlayMode.HOST_MP)
-		_on_create_room_pressed()
 	elif "--join" in args:
 		var idx := args.find("--join")
 		var addr := args[idx + 1] if idx + 1 < args.size() else "127.0.0.1"
+		_select_option_by_id(transport_option, MatchSession.TransportMode.LAN_ENET)
+		_on_transport_changed(transport_option.selected)
 		_set_play_mode(PlayMode.JOIN_MP)
 		join_code_edit.text = addr
 		_on_join_room_pressed()
+	else:
+		var deep_code: String = Platform.get_pending_deep_link_code()
+		if not deep_code.is_empty():
+			_select_option_by_id(transport_option, MatchSession.TransportMode.ONLINE_RELAY)
+			_on_transport_changed(transport_option.selected)
+			_set_play_mode(PlayMode.JOIN_MP)
+			join_code_edit.text = deep_code
+			_on_join_room_pressed()
 
 
 func _apply_safe_area_margins(margins: Dictionary) -> void:
@@ -474,12 +559,14 @@ func _set_play_mode(mode: PlayMode) -> void:
 	if mode != PlayMode.HOST_MP:
 		room_code_label.text = "Code: Not hosted"
 		copy_code_btn.disabled = true
-		email_invite_btn.disabled = true
+	_last_queried_code = ""
+	room_preview_label.hide()
 	if mode == PlayMode.JOIN_MP:
 		join_code_edit.text = ""
 		lobby_status_label.text = "Enter host room code or IP to join."
 		lobby_players_label.text = "Players: None"
 
+	filters_grid.visible = (mode != PlayMode.JOIN_MP)
 	mp_lobby_panel.visible = (mode != PlayMode.SOLO)
 	host_controls_vbox.visible = (mode == PlayMode.HOST_MP)
 	join_controls_hbox.visible = (mode == PlayMode.JOIN_MP)
@@ -490,12 +577,19 @@ func _set_play_mode(mode: PlayMode) -> void:
 	if mode == PlayMode.SOLO:
 		start_button.text = "Start Session"
 		start_button.disabled = false
+		_refresh_transport_ui()
 	elif mode == PlayMode.HOST_MP:
 		start_button.text = "Start Multiplayer Match"
-		start_button.disabled = not (MatchSession.is_mp_active and multiplayer.is_server())
+		start_button.disabled = true
+		room_code_label.text = "Code: Checking server..."
+		copy_code_btn.disabled = true
+		lobby_players_label.text = "Players: None"
+		_refresh_transport_ui()
+		_on_create_room_pressed()
 	else:
 		start_button.text = "Waiting for Host to Start..."
 		start_button.disabled = true
+		_refresh_transport_ui()
 
 
 func _set_settings_editable(editable: bool) -> void:
@@ -582,17 +676,46 @@ func _on_timer_enabled_toggled(toggled_on: bool) -> void:
 func _on_any_setting_changed(_arg: Variant) -> void:
 	if _syncing_settings_ui:
 		return
-	if _play_mode == PlayMode.HOST_MP and MatchSession.is_mp_active and multiplayer.is_server():
+	if _play_mode == PlayMode.HOST_MP and MatchSession.is_mp_active and MatchSession.is_authority_host():
 		MatchSession.update_host_settings(_gather_settings())
 
 
+func _on_transport_changed(_idx: int) -> void:
+	_refresh_transport_ui()
+	if _play_mode == PlayMode.HOST_MP:
+		_on_create_room_pressed()
+
+
+func _on_relay_url_submitted(_text: String) -> void:
+	if _play_mode == PlayMode.HOST_MP:
+		_on_create_room_pressed()
+
+
+func _refresh_transport_ui() -> void:
+	var mode_id := transport_option.get_item_id(transport_option.selected)
+	var is_relay := (mode_id == MatchSession.TransportMode.ONLINE_RELAY)
+	relay_url_edit.visible = is_relay
+	check_room_btn.visible = is_relay
+	if _play_mode == PlayMode.JOIN_MP:
+		join_code_edit.placeholder_text = "Enter 6-char Relay Code (e.g. K9X4M2)" if is_relay else "Enter Room Code or IP (e.g. 127.0.0.1)"
+
+
 func _on_create_room_pressed() -> void:
-	var err := MatchSession.host_room(player_name_edit.text, _gather_settings())
-	if err == OK:
+	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
+	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
+		room_code_label.text = "Code: Checking server..."
+		copy_code_btn.disabled = true
+		start_button.disabled = true
+	var err := MatchSession.host_room(player_name_edit.text, _gather_settings(), MatchSession.DEFAULT_PORT, mode_id, relay_url_edit.text)
+	if err == OK and mode_id == MatchSession.TransportMode.LAN_ENET:
 		room_code_label.text = "Code: %s" % MatchSession.current_room_code
 		copy_code_btn.disabled = false
-		email_invite_btn.disabled = false
 		start_button.disabled = false
+	elif err != OK and mode_id == MatchSession.TransportMode.ONLINE_RELAY:
+		room_code_label.text = "Code: Unavailable"
+		copy_code_btn.disabled = true
+		start_button.disabled = true
+		lobby_status_label.text = "Relay server not available. Can only play Solo mode."
 
 
 func _on_copy_code_pressed() -> void:
@@ -601,19 +724,88 @@ func _on_copy_code_pressed() -> void:
 		lobby_status_label.text = "Copied room code: %s" % MatchSession.current_room_code
 
 
-func _on_email_invite_pressed() -> void:
-	if MatchSession.current_room_code.is_empty():
+func _on_join_code_changed(raw_text: String) -> void:
+	if _play_mode != PlayMode.JOIN_MP:
 		return
-	var err := Platform.send_email_invite(email_invite_edit.text, MatchSession.current_room_code, player_name_edit.text)
-	lobby_status_label.text = "Opened email invite for code %s." % MatchSession.current_room_code if err == OK else "Invite fallback: Share code %s" % MatchSession.current_room_code
+	var cleaned := raw_text.strip_edges()
+	if cleaned.begins_with("vocabgame://"):
+		var extracted: String = Platform.parse_join_code_from_url(cleaned)
+		if not extracted.is_empty():
+			join_code_edit.text = extracted
+			cleaned = extracted
+	var mode_id := transport_option.get_item_id(transport_option.selected)
+	if mode_id != MatchSession.TransportMode.ONLINE_RELAY:
+		return
+	var code := cleaned.to_upper()
+	if code.length() == 6 and not code.contains(".") and not code.contains(":"):
+		if code != _last_queried_code:
+			_request_room_preview(code)
+	elif code.length() < 6:
+		_last_queried_code = ""
+		room_preview_label.hide()
+
+
+func _on_check_room_pressed() -> void:
+	var code := join_code_edit.text.strip_edges().to_upper()
+	if code.begins_with("VOCABGAME://"):
+		code = Platform.parse_join_code_from_url(join_code_edit.text.strip_edges())
+		if not code.is_empty():
+			join_code_edit.text = code
+	if code.length() < 4:
+		lobby_status_label.text = "Enter a valid relay room code to preview."
+		return
+	_request_room_preview(code)
+
+
+func _request_room_preview(code: String) -> void:
+	_last_queried_code = code
+	room_preview_label.text = "Checking room %s..." % code
+	room_preview_label.show()
+	MatchSession.query_room_info(code, relay_url_edit.text)
+
+
+func _on_mp_room_info_received(info: Dictionary) -> void:
+	if _play_mode != PlayMode.JOIN_MP:
+		return
+	if bool(info.get("unreachable", false)):
+		room_preview_label.hide()
+		lobby_status_label.text = str(info.get("message", "Relay server not available. Can only play Solo mode."))
+		return
+	var code := str(info.get("code", ""))
+	if bool(info.get("found", false)):
+		var meta: Dictionary = info.get("metadata", {}) as Dictionary
+		var host_name := str(info.get("host_name", "Host"))
+		var p_count := int(info.get("player_count", 1))
+		var max_p := int(info.get("max_players", MatchSession.MAX_PLAYERS))
+		room_preview_label.text = "Host: %s (%d/%d players)\nGame Type: %s" % [
+			host_name,
+			p_count,
+			max_p,
+			MatchSession.format_settings_summary(meta),
+		]
+		room_preview_label.show()
+		lobby_status_label.text = "Room %s found! Tap Join when ready." % code
+	else:
+		room_preview_label.hide()
+		lobby_status_label.text = str(info.get("message", "Room %s not found." % code))
 
 
 func _on_join_room_pressed() -> void:
-	MatchSession.join_room(player_name_edit.text, join_code_edit.text)
+	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
+	MatchSession.join_room(player_name_edit.text, join_code_edit.text, mode_id, relay_url_edit.text)
 
 
-func _on_mp_status_changed(status_text: String, _is_connected: bool) -> void:
+func _on_mp_status_changed(status_text: String, is_connected: bool) -> void:
 	lobby_status_label.text = status_text
+	if _play_mode == PlayMode.HOST_MP:
+		if is_connected and MatchSession.is_authority_host():
+			room_code_label.text = "Code: %s" % MatchSession.current_room_code
+			copy_code_btn.disabled = false
+			start_button.disabled = false
+		elif not is_connected and not MatchSession.is_mp_active:
+			room_code_label.text = "Code: Unavailable"
+			copy_code_btn.disabled = true
+			start_button.disabled = true
 
 
 func _on_mp_lobby_updated(synced_players: Dictionary, synced_settings: Dictionary) -> void:
@@ -625,18 +817,21 @@ func _on_mp_lobby_updated(synced_players: Dictionary, synced_settings: Dictionar
 	lobby_players_label.text = "Players (%d): %s" % [names.size(), "  ".join(names)]
 	if _play_mode == PlayMode.JOIN_MP:
 		_apply_settings_to_ui(synced_settings)
+		room_preview_label.text = "Match Rules: %s" % MatchSession.format_settings_summary(synced_settings)
+		room_preview_label.show()
 
 
 func _on_start_pressed() -> void:
 	if _play_mode == PlayMode.SOLO:
 		_start_solo_session()
-	elif _play_mode == PlayMode.HOST_MP and MatchSession.is_mp_active and multiplayer.is_server():
+	elif _play_mode == PlayMode.HOST_MP and MatchSession.is_mp_active and MatchSession.is_authority_host():
 		var settings := _gather_settings()
 		var queue := select_session_words(
 			_word_bank,
 			str(settings["cefr"]),
 			str(settings["topic"]),
-			int(settings["session_length"])
+			int(settings["session_length"]),
+			Platform.get_word_mastery_map()
 		)
 		MatchSession.start_match(queue, settings)
 
@@ -647,7 +842,8 @@ func _start_solo_session() -> void:
 		_word_bank,
 		str(_active_settings["cefr"]),
 		str(_active_settings["topic"]),
-		int(_active_settings["session_length"])
+		int(_active_settings["session_length"]),
+		Platform.get_word_mastery_map()
 	)
 	_current_word_idx = -1
 	_score = 0
@@ -655,6 +851,9 @@ func _start_solo_session() -> void:
 	_best_streak = 0
 	_hearts = MatchSession.MAX_HEARTS
 	_solved_count = 0
+	_solved_boss = false
+	_solved_cefrs.clear()
+	rewards_label.hide()
 	mp_score_strip.hide()
 	_show_screen(&"game")
 	_advance_solo_word()
@@ -718,7 +917,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	action_hbox.show()
 	status_banner_label.hide()
 	check_button.disabled = false
-	hint_button.disabled = false
+	hint_button.disabled = MatchSession.is_mp_active
 	skip_button.disabled = false
 
 	_apply_clue_mode(entry, int(settings.get("clue_mode", ClueMode.BOTH)))
@@ -939,7 +1138,7 @@ func _on_clear_pressed() -> void:
 
 
 func _on_hint_pressed() -> void:
-	if not _round_active:
+	if not _round_active or MatchSession.is_mp_active:
 		return
 	var pick_info := MatchSession.pick_next_reveal_index("random", _revealed_positions, -1)
 	var pick := int(pick_info.get("index", -1))
@@ -998,6 +1197,11 @@ func _on_check_pressed() -> void:
 		_streak += 1
 		_best_streak = maxi(_best_streak, _streak)
 		_solved_count += 1
+		if _is_boss_round:
+			_solved_boss = true
+		var cefr_val := str(_current_entry.get("cefr", ""))
+		if not cefr_val.is_empty() and not _solved_cefrs.has(cefr_val):
+			_solved_cefrs.append(cefr_val)
 		var pts := MatchSession.compute_turn_score(
 			str(_current_entry.get("cefr", "B1")),
 			bool(_active_settings.get("timer_enabled", true)),
@@ -1033,6 +1237,7 @@ func _on_check_pressed() -> void:
 
 func _finish_solo_turn(won: bool, headline: String, _pts: int) -> void:
 	_round_active = false
+	Platform.record_word_result(str(_current_entry.get("id", "")), won)
 	if won:
 		_play_fireworks()
 	else:
@@ -1048,7 +1253,7 @@ func _finish_solo_turn(won: bool, headline: String, _pts: int) -> void:
 func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celebrate: bool = false) -> void:
 	action_hbox.hide()
 	feedback_panel.show()
-	if celebrate and is_inside_tree():
+	if celebrate and is_inside_tree() and not _reduce_motion:
 		feedback_panel.pivot_offset_ratio = Vector2(0.5, 0.5)
 		feedback_panel.scale = Vector2(0.88, 0.88)
 		var tw := create_tween()
@@ -1074,8 +1279,9 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 		example_rich_label.text = "Example: %s" % example
 
 	if is_mp:
-		next_word_button.text = "Next Round Now →" if multiplayer.is_server() else "Next Round Starting Soon..."
-		next_word_button.disabled = not multiplayer.is_server()
+		var is_host := MatchSession.is_authority_host()
+		next_word_button.text = "Next Round Now →" if is_host else "Next Round Starting Soon..."
+		next_word_button.disabled = not is_host
 	else:
 		var is_last := (_current_word_idx >= _session_words.size() - 1) or (str(_active_settings.get("wrong_penalty", "heart")) == "heart" and _hearts <= 0)
 		next_word_button.text = "See Summary →" if is_last else "Next Word →"
@@ -1093,26 +1299,43 @@ func _on_next_word_pressed() -> void:
 
 func _show_solo_summary() -> void:
 	_round_active = false
-	_record_best_stats(_score, _best_streak)
+	var topic_used := str(_active_settings.get("topic", "All"))
+	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, _session_words.size(), topic_used, _solved_boss, _solved_cefrs)
+	_stats = Platform.load_stats()
+	_refresh_best_stats_label()
+
 	summary_title_label.text = "Session Complete!" if _hearts > 0 else "Out of Diamonds — Game Over"
 	final_score_label.text = "Final Score: %d pts" % _score
 	best_streak_label.text = "Best Streak: 🔥 %d" % _best_streak
 	accuracy_label.text = "Words Solved: %d / %d" % [_solved_count, _session_words.size()]
+
+	var reward_parts: Array[String] = []
+	if topic_used != "All" and topic_used != "Review Missed":
+		var stars := int((_stats.get("topic_stars", {}) as Dictionary).get(topic_used, 0))
+		if stars > 0:
+			reward_parts.append("%s Stars: %s" % [topic_used, "⭐".repeat(stars)])
+	for bid: String in unlocked:
+		reward_parts.append("🏅 Unlocked: %s" % str(Platform.BADGE_NAMES.get(bid, bid)))
+	if reward_parts.is_empty():
+		rewards_label.hide()
+	else:
+		rewards_label.text = "  •  ".join(reward_parts)
+		rewards_label.show()
+
 	mp_standings_label.hide()
 	play_again_button.show()
 	_show_screen(&"summary")
 
 
 func _record_best_stats(session_score: int, session_streak: int) -> void:
-	_stats["best_score"] = maxi(int(_stats.get("best_score", 0)), session_score)
-	_stats["best_streak"] = maxi(int(_stats.get("best_streak", 0)), session_streak)
-	_stats["sessions_played"] = int(_stats.get("sessions_played", 0)) + 1
-	Platform.save_stats(_stats)
+	Platform.record_session_summary(session_score, session_streak, _solved_count, _session_words.size(), "All", _solved_boss, _solved_cefrs)
+	_stats = Platform.load_stats()
 	_refresh_best_stats_label()
 
 
 func _refresh_best_stats_label() -> void:
-	best_stats_label.text = "Best: %d pts | 🔥 %d" % [int(_stats.get("best_score", 0)), int(_stats.get("best_streak", 0))]
+	var mastered := Platform.get_mastered_count()
+	best_stats_label.text = "Best: %d pts | 🔥 %d | ⭐ %d" % [int(_stats.get("best_score", 0)), int(_stats.get("best_streak", 0)), mastered]
 
 
 func _refresh_hud_counters() -> void:
@@ -1172,6 +1395,25 @@ func _on_confirm_quit_pressed() -> void:
 	_show_screen(&"setup")
 
 
+func _on_word_book_pressed() -> void:
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	word_book_panel.call("open_book", _word_bank, Platform.get_word_mastery_map())
+
+
+func _on_settings_pressed() -> void:
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	settings_panel.call("open_with_settings", Platform.get_settings())
+
+
+func _on_modal_closed(restore_btn: Button) -> void:
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	if is_instance_valid(restore_btn):
+		restore_btn.grab_focus()
+
+
 func _on_sound_toggled(sound_on: bool) -> void:
 	Platform.set_sound_muted(not sound_on)
 	sound_toggle_btn.text = "🔊 Sound ON" if sound_on else "🔇 Muted"
@@ -1205,7 +1447,7 @@ func _on_pronunciation_requested(_word_text: String, _ipa: String, audio_path: S
 
 func _on_play_again_pressed() -> void:
 	if MatchSession.is_mp_active:
-		if multiplayer.is_server():
+		if MatchSession.is_authority_host():
 			_on_start_pressed()
 		else:
 			_show_screen(&"setup")
@@ -1247,7 +1489,7 @@ func _on_mp_auto_assist(slot_index: int, _letter: String) -> void:
 
 
 func _on_mp_player_penalized(peer_id: int, hearts_left: int, lockout_sec: float) -> void:
-	var my_id := multiplayer.get_unique_id()
+	var my_id := MatchSession.get_local_peer_id()
 	if peer_id == my_id:
 		_hearts = hearts_left
 		_streak = 0
@@ -1272,14 +1514,20 @@ func _on_mp_player_penalized(peer_id: int, hearts_left: int, lockout_sec: float)
 
 func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: int, reason: String, scores: Dictionary, streaks: Dictionary, hearts: Dictionary, word_entry: Dictionary) -> void:
 	_round_active = false
-	var my_id := multiplayer.get_unique_id()
+	var my_id := MatchSession.get_local_peer_id()
 	_score = int(scores.get(my_id, _score))
 	_streak = int(streaks.get(my_id, 0))
 	_best_streak = maxi(_best_streak, _streak)
 	_hearts = int(hearts.get(my_id, _hearts))
 	var i_won := (winner_id == my_id)
+	Platform.record_word_result(str(word_entry.get("id", "")), i_won)
 	if i_won:
 		_solved_count += 1
+		if _is_boss_round:
+			_solved_boss = true
+		var cefr_val := str(word_entry.get("cefr", ""))
+		if not cefr_val.is_empty() and not _solved_cefrs.has(cefr_val):
+			_solved_cefrs.append(cefr_val)
 		Platform.trigger_haptic(&"success")
 		_play_fireworks()
 
@@ -1301,7 +1549,7 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 
 func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _hearts: Dictionary, final_players: Dictionary, reason: String) -> void:
 	_round_active = false
-	var my_id := multiplayer.get_unique_id()
+	var my_id := MatchSession.get_local_peer_id()
 	_score = int(scores.get(my_id, _score))
 	_best_streak = maxi(_best_streak, int(streaks.get(my_id, _best_streak)))
 	_record_best_stats(_score, _best_streak)
@@ -1324,7 +1572,7 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _hearts: Dictio
 	accuracy_label.text = "Rounds You Won: %d" % _solved_count
 	mp_standings_label.text = "Standings:\n" + "\n".join(lines)
 	mp_standings_label.show()
-	play_again_button.visible = multiplayer.is_server()
+	play_again_button.visible = MatchSession.is_authority_host()
 	_show_screen(&"summary")
 
 
@@ -1345,7 +1593,8 @@ func _refresh_mp_strip() -> void:
 
 func _play_fireworks() -> void:
 	_play_sfx(&"win_fanfare")
-	if not is_inside_tree() or fireworks_layer == null:
+	if _reduce_motion or not is_inside_tree() or fireworks_layer == null:
+		return
 		return
 	var vp_size := fireworks_layer.size
 	if vp_size.x <= 0.0 or vp_size.y <= 0.0:

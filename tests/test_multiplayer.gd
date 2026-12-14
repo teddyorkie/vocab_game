@@ -90,6 +90,7 @@ func _run_host(mp_session: Node) -> void:
 
 	var ok: bool = bool(state["done"]) and int(state["round_wins"]) == 2 and r1_winner != 1 and r2_winner == 1
 	print("HOST summary: wins=%d r1_winner=%d r2_winner=%d done=%s" % [int(state["round_wins"]), r1_winner, r2_winner, str(state["done"])])
+	await create_timer(0.25).timeout
 	mp_session.call("leave_room")
 	quit(0 if ok else 1)
 

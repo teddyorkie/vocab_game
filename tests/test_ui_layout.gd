@@ -37,6 +37,35 @@ func _initialize() -> void:
 		# Check SetupView bounds & focus
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
 
+		# Check JoinRoom layout with room preview label visible
+		ui._set_play_mode(ui.PlayMode.JOIN_MP)
+		ui._on_mp_room_info_received({
+			"found": true,
+			"code": "K9X4M2",
+			"host_name": "HostPlayer",
+			"player_count": 1,
+			"max_players": 4,
+			"metadata": {"cefr": "B1", "topic": "Technology", "session_length": 10, "timer_enabled": true, "timer_seconds": 20, "clue_mode": 2, "wrong_penalty": "heart"},
+		})
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "JoinRoomView")
+		ui._set_play_mode(ui.PlayMode.SOLO)
+		await process_frame
+
+		# Open & verify SettingsPanel bounds & focus
+		ui._on_settings_pressed()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
+		ui.settings_panel.close_btn.pressed.emit()
+		await process_frame
+
+		# Open & verify WordBookPanel bounds & focus
+		ui._on_word_book_pressed()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordBookPanel")
+		ui.word_book_panel.close_btn.pressed.emit()
+		await process_frame
+
 		# Switch to GameView (5-word session)
 		ui._on_start_pressed()
 		await process_frame
@@ -55,14 +84,13 @@ func _initialize() -> void:
 func _check_viewport_ui(vp: SubViewport, ui: Control, size: Vector2i, stage: String) -> int:
 	var errors := 0
 	var screen := Rect2(Vector2.ZERO, Vector2(size))
-	var scroll_wrap: Control = ui.get_node("%ScrollWrap") as Control
 
 	for node: Node in ui.find_children("*", "Control", true, false):
 		var c := node as Control
 		if c == null or not c.is_visible_in_tree():
 			continue
 		var rect := c.get_global_rect()
-		if _is_descendant_of(c, scroll_wrap) and c != scroll_wrap:
+		if _has_scroll_ancestor(c):
 			if rect.position.x < -1.0 or rect.end.x > float(size.x) + 1.0:
 				errors += 1
 				push_error("[%s] %s overflows horizontally at %s: %s" % [stage, ui.get_path_to(c), size, rect])
@@ -71,16 +99,16 @@ func _check_viewport_ui(vp: SubViewport, ui: Control, size: Vector2i, stage: Str
 				errors += 1
 				push_error("[%s] %s off-screen at %s: %s" % [stage, ui.get_path_to(c), size, rect])
 
-	if stage == "SetupView" and vp.gui_get_focus_owner() == null:
+	if stage in ["SetupView", "SettingsPanel", "WordBookPanel"] and vp.gui_get_focus_owner() == null:
 		errors += 1
 		push_error("[%s] nothing has focus at %s" % [stage, size])
 	return errors
 
 
-func _is_descendant_of(node: Node, ancestor: Node) -> bool:
+func _has_scroll_ancestor(node: Node) -> bool:
 	var cur := node.get_parent()
 	while cur != null:
-		if cur == ancestor:
+		if cur is ScrollContainer:
 			return true
 		cur = cur.get_parent()
 	return false

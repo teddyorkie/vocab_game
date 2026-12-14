@@ -15,19 +15,6 @@ func trigger_haptic(_kind: StringName) -> void:
 	pass
 
 
-func send_email_invite(recipient_email: String, room_code: String, host_name: String) -> Error:
-	var subject := "Join my ESL Anagram match!"
-	var body := "%s invited you to an ESL Anagram & Trivia match.\nRoom Code: %s\nDeep Link: vocabgame://join?code=%s" % [host_name, room_code, room_code]
-	var mailto := "mailto:%s?subject=%s&body=%s" % [
-		recipient_email.strip_edges().uri_encode(),
-		subject.uri_encode(),
-		body.uri_encode(),
-	]
-	if DisplayServer.get_name() == "headless":
-		return OK
-	return OS.shell_open(mailto)
-
-
 func play_pronunciation(word_text: String, _ipa: String) -> String:
 	if DisplayServer.get_name() == "headless":
 		return "headless"

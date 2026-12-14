@@ -1,16 +1,30 @@
 extends Node
 ## Autoload singleton ("Platform") isolating mobile/desktop differences,
-## safe-area insets, user:// atomic persistence, and store/invite hooks.
+## safe-area insets, user:// versioned atomic persistence (v2), audio bus routing,
+## deep-link parsing, and store/invite hooks.
 
 signal safe_area_changed(margins: Dictionary)
 signal pronunciation_requested(word_text: String, ipa: String, audio_path: String, mode: String)
+signal settings_changed(settings: Dictionary)
 
 const SAVE_PATH := "user://player_stats.json"
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
+
+const BADGE_NAMES := {
+	"first_win": "First Word!",
+	"perfect_run": "Perfect Session",
+	"streak_5": "5-Streak Fire",
+	"boss_slayer": "Boss Slayer",
+	"a1_a2_starter": "Rising Explorer",
+	"advanced_scholar": "Word Scholar",
+	"word_collector_15": "15 Words Mastered",
+	"word_collector_50": "50 Words Mastered",
+}
 
 var _adapter: PlatformAdapter
 var _simulated_safe_area: Dictionary = {}
 var _force_touch_override: int = -1  # -1 = auto, 0 = desktop, 1 = touch
+var _cached_stats: Dictionary = {}
 
 
 func _ready() -> void:
@@ -18,6 +32,8 @@ func _ready() -> void:
 	var vp := get_viewport()
 	if vp != null:
 		vp.size_changed.connect(_on_viewport_size_changed)
+	_cached_stats = load_stats()
+	apply_audio_settings(_cached_stats.get("settings", default_settings()))
 
 
 func _select_adapter() -> void:
@@ -60,10 +76,6 @@ func trigger_haptic(kind: StringName) -> void:
 	_adapter.trigger_haptic(kind)
 
 
-func send_email_invite(recipient_email: String, room_code: String, host_name: String) -> Error:
-	return _adapter.send_email_invite(recipient_email, room_code, host_name)
-
-
 func play_pronunciation(word_text: String, ipa: String, audio_path: String = "") -> String:
 	if not audio_path.is_empty() and ResourceLoader.exists(audio_path):
 		pronunciation_requested.emit(word_text, ipa, audio_path, "stream")
@@ -86,17 +98,218 @@ func is_sound_muted() -> bool:
 	return AudioServer.is_bus_mute(master_idx)
 
 
+func set_bus_linear_volume(bus_name: StringName, linear_val: float) -> void:
+	var bus_idx := AudioServer.get_bus_index(bus_name)
+	if bus_idx == -1:
+		return
+	var clamped := clampf(linear_val, 0.0, 1.0)
+	AudioServer.set_bus_mute(bus_idx, clamped <= 0.0)
+	if clamped > 0.0:
+		AudioServer.set_bus_volume_linear(bus_idx, clamped)
+
+
+func apply_audio_settings(s: Dictionary) -> void:
+	set_bus_linear_volume(&"Music", float(s.get("music_vol", 0.75)))
+	set_bus_linear_volume(&"SFX", float(s.get("sfx_vol", 0.90)))
+	set_bus_linear_volume(&"Voice", float(s.get("voice_vol", 1.0)))
+
+
+func default_settings() -> Dictionary:
+	return {
+		"music_vol": 0.75,
+		"sfx_vol": 0.90,
+		"voice_vol": 1.0,
+		"reduce_motion": false,
+		"large_text": false,
+	}
+
+
+func get_settings() -> Dictionary:
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	var s: Dictionary = _cached_stats.get("settings", default_settings())
+	return s.duplicate(true)
+
+
+func update_settings(new_settings: Dictionary) -> void:
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	var merged := default_settings()
+	for k: Variant in new_settings.keys():
+		merged[k] = new_settings[k]
+	_cached_stats["settings"] = merged
+	apply_audio_settings(merged)
+	save_stats(_cached_stats)
+	settings_changed.emit(merged.duplicate(true))
+
+
+func record_word_result(word_id: String, solved: bool) -> void:
+	if word_id.is_empty():
+		return
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	var mastery: Dictionary = _cached_stats.get("word_mastery", {})
+	var rec: Dictionary = mastery.get(word_id, {"seen": 0, "solved": 0, "missed": 0})
+	rec["seen"] = int(rec.get("seen", 0)) + 1
+	if solved:
+		rec["solved"] = int(rec.get("solved", 0)) + 1
+	else:
+		rec["missed"] = int(rec.get("missed", 0)) + 1
+	mastery[word_id] = rec
+	_cached_stats["word_mastery"] = mastery
+	save_stats(_cached_stats)
+
+
+func get_mastered_count() -> int:
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	var mastery: Dictionary = _cached_stats.get("word_mastery", {})
+	var count := 0
+	for k: Variant in mastery.keys():
+		var rec: Dictionary = mastery[k]
+		if int(rec.get("solved", 0)) > 0 and int(rec.get("solved", 0)) >= int(rec.get("missed", 0)):
+			count += 1
+	return count
+
+
+func get_word_mastery_map() -> Dictionary:
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	return (_cached_stats.get("word_mastery", {}) as Dictionary).duplicate(true)
+
+
+func record_session_summary(session_score: int, session_streak: int, solved_count: int, total_count: int, topic_filter: String, solved_boss: bool, solved_cefrs: Array[String]) -> Array[String]:
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	_cached_stats["best_score"] = maxi(int(_cached_stats.get("best_score", 0)), session_score)
+	_cached_stats["best_streak"] = maxi(int(_cached_stats.get("best_streak", 0)), session_streak)
+	_cached_stats["sessions_played"] = int(_cached_stats.get("sessions_played", 0)) + 1
+
+	if topic_filter != "All" and topic_filter != "Review Missed" and total_count > 0:
+		var ratio := float(solved_count) / float(total_count)
+		var stars := 0
+		if ratio >= 0.99:
+			stars = 3
+		elif ratio >= 0.65:
+			stars = 2
+		elif ratio >= 0.35:
+			stars = 1
+		var topic_stars: Dictionary = _cached_stats.get("topic_stars", {})
+		topic_stars[topic_filter] = maxi(int(topic_stars.get(topic_filter, 0)), stars)
+		_cached_stats["topic_stars"] = topic_stars
+
+	var badges: Array = _cached_stats.get("badges", [])
+	var newly_unlocked: Array[String] = []
+	var check_unlock := func(bid: String, cond: bool) -> void:
+		if cond and not badges.has(bid):
+			badges.append(bid)
+			newly_unlocked.append(bid)
+
+	check_unlock.call("first_win", solved_count >= 1)
+	check_unlock.call("perfect_run", total_count >= 5 and solved_count == total_count)
+	check_unlock.call("streak_5", session_streak >= 5)
+	check_unlock.call("boss_slayer", solved_boss)
+	check_unlock.call("a1_a2_starter", ("A1" in solved_cefrs) or ("A2" in solved_cefrs))
+	check_unlock.call("advanced_scholar", ("C1" in solved_cefrs) or ("C2" in solved_cefrs))
+	var mastered := get_mastered_count()
+	check_unlock.call("word_collector_15", mastered >= 15)
+	check_unlock.call("word_collector_50", mastered >= 50)
+
+	_cached_stats["badges"] = badges
+	save_stats(_cached_stats)
+	return newly_unlocked
+
+
+func parse_join_code_from_url(raw: String) -> String:
+	var s := raw.strip_edges()
+	var idx := s.find("code=")
+	if idx == -1:
+		return ""
+	var tail := s.substr(idx + 5)
+	var amp := tail.find("&")
+	if amp != -1:
+		tail = tail.substr(0, amp)
+	return tail.uri_decode().strip_edges().to_upper()
+
+
+func get_pending_deep_link_code() -> String:
+	var all_args := PackedStringArray()
+	all_args.append_array(OS.get_cmdline_args())
+	all_args.append_array(OS.get_cmdline_user_args())
+	for i: int in range(all_args.size()):
+		var arg := all_args[i]
+		if arg == "--join-code" and i + 1 < all_args.size():
+			return all_args[i + 1].strip_edges().to_upper()
+		if arg.begins_with("vocabgame://"):
+			return parse_join_code_from_url(arg)
+	return ""
+
+
 func save_stats(stats: Dictionary) -> Error:
 	var payload := stats.duplicate(true)
 	payload["version"] = SAVE_VERSION
+	_cached_stats = payload.duplicate(true)
 	return _save_json_atomic(SAVE_PATH, payload)
 
 
 func load_stats() -> Dictionary:
 	var loaded := _load_json_safe(SAVE_PATH)
 	if loaded.is_empty():
-		return {"version": SAVE_VERSION, "best_score": 0, "best_streak": 0, "sessions_played": 0}
+		return _default_save_v2()
+	_cached_stats = loaded.duplicate(true)
 	return loaded
+
+
+func _default_save_v2() -> Dictionary:
+	return {
+		"version": SAVE_VERSION,
+		"best_score": 0,
+		"best_streak": 0,
+		"sessions_played": 0,
+		"word_mastery": {},
+		"topic_stars": {},
+		"badges": [],
+		"settings": default_settings(),
+	}
+
+
+func migrate_save_data(raw: Dictionary) -> Dictionary:
+	if not raw.has("version"):
+		return _default_save_v2()
+	var v := int(raw.get("version", 1))
+	if v > SAVE_VERSION:
+		push_warning("Refusing save from newer version %d (supported <= %d)" % [v, SAVE_VERSION])
+		return _default_save_v2()
+
+	var data := raw.duplicate(true)
+	if v == 1:
+		data = _migrate_v1_to_v2(data)
+		v = 2
+	data["version"] = v
+	data["best_score"] = int(data.get("best_score", 0))
+	data["best_streak"] = int(data.get("best_streak", 0))
+	data["sessions_played"] = int(data.get("sessions_played", 0))
+	if not (data.get("word_mastery") is Dictionary):
+		data["word_mastery"] = {}
+	if not (data.get("topic_stars") is Dictionary):
+		data["topic_stars"] = {}
+	if not (data.get("badges") is Array):
+		data["badges"] = []
+	var merged_settings := default_settings()
+	var raw_settings: Variant = data.get("settings", {})
+	if raw_settings is Dictionary:
+		for k: Variant in (raw_settings as Dictionary).keys():
+			merged_settings[k] = (raw_settings as Dictionary)[k]
+	data["settings"] = merged_settings
+	return data
+
+
+func _migrate_v1_to_v2(d: Dictionary) -> Dictionary:
+	var out := _default_save_v2()
+	out["best_score"] = int(d.get("best_score", 0))
+	out["best_streak"] = int(d.get("best_streak", 0))
+	out["sessions_played"] = int(d.get("sessions_played", 0))
+	return out
 
 
 func _save_json_atomic(path: String, data: Dictionary) -> Error:
@@ -118,13 +331,8 @@ func _load_json_safe(path: String) -> Dictionary:
 		if FileAccess.file_exists(candidate):
 			var raw := FileAccess.get_file_as_string(candidate)
 			var parsed: Variant = JSON.parse_string(raw)
-			if parsed is Dictionary and parsed.has("version"):
-				var dict := parsed as Dictionary
-				dict["version"] = int(dict.get("version", SAVE_VERSION))
-				dict["best_score"] = int(dict.get("best_score", 0))
-				dict["best_streak"] = int(dict.get("best_streak", 0))
-				dict["sessions_played"] = int(dict.get("sessions_played", 0))
-				return dict
+			if parsed is Dictionary and (parsed as Dictionary).has("version"):
+				return migrate_save_data(parsed as Dictionary)
 	return {}
 
 

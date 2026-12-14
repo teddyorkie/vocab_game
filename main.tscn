@@ -3,6 +3,8 @@
 [ext_resource type="Script" uid="uid://bbv1p1p5xxcr6" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" uid="uid://60lykiqh2o7l" path="res://ui/dotted_frame.gd" id="2_dotted"]
 [ext_resource type="Script" uid="uid://d0grycqf4ouek" path="res://ui/diamond_icon.gd" id="3_diamond"]
+[ext_resource type="PackedScene" path="res://ui/word_book_panel.tscn" id="4_book"]
+[ext_resource type="PackedScene" path="res://ui/settings_panel.tscn" id="5_settings"]
 
 [node name="Main" type="Control" unique_id=464017742]
 layout_mode = 3
@@ -82,6 +84,18 @@ layout_mode = 2
 toggle_mode = true
 button_pressed = true
 text = "🔊 Sound ON"
+
+[node name="WordBookBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983338]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 44)
+layout_mode = 2
+text = "📖 Word Book"
+
+[node name="SettingsBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983339]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(118, 44)
+layout_mode = 2
+text = "⚙ Settings"
 
 [node name="ModeHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=1441857559]
 layout_mode = 2
@@ -234,6 +248,26 @@ size_flags_horizontal = 3
 text = "Player 1"
 placeholder_text = "Enter display name"
 
+[node name="TransportHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=1036803963]
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+
+[node name="TransportOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/TransportHBox" unique_id=1036803964]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 44)
+layout_mode = 2
+clip_text = true
+fit_to_longest_item = false
+
+[node name="RelayUrlEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/TransportHBox" unique_id=1036803965]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "ws://127.0.0.1:8765"
+placeholder_text = "Relay URL (ws:// or wss://)"
+
 [node name="HostControlsVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=718908293]
 unique_name_in_owner = true
 layout_mode = 2
@@ -245,6 +279,7 @@ theme_override_constants/separation = 8
 
 [node name="CreateRoomBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/RoomCodeHBox" unique_id=2084092565]
 unique_name_in_owner = true
+visible = false
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 text = "Open Room"
@@ -262,24 +297,6 @@ layout_mode = 2
 disabled = true
 text = "Copy"
 
-[node name="EmailInviteHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox" unique_id=1393979919]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="EmailInviteEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/EmailInviteHBox" unique_id=936250131]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-size_flags_horizontal = 3
-placeholder_text = "Friend's email (optional)"
-
-[node name="EmailInviteBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/EmailInviteHBox" unique_id=1614894940]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-disabled = true
-text = "Invite Email"
-
 [node name="JoinControlsHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=1265639364]
 unique_name_in_owner = true
 visible = false
@@ -288,16 +305,31 @@ theme_override_constants/separation = 8
 
 [node name="JoinCodeEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/JoinControlsHBox" unique_id=384518187]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "Enter Room Code or IP (e.g. 127.0.0.1)"
 
+[node name="CheckRoomBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/JoinControlsHBox" unique_id=684900378]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(76, 44)
+layout_mode = 2
+text = "Check"
+
 [node name="JoinRoomBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/JoinControlsHBox" unique_id=684900379]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(76, 44)
 layout_mode = 2
 text = "Join"
+
+[node name="RoomPreviewLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=969152864]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = ""
+autowrap_mode = 3
 
 [node name="LobbyStatusLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=969152865]
 unique_name_in_owner = true
@@ -623,6 +655,16 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Words Solved: 0 / 5"
 
+[node name="RewardsLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=1406853283]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.88, 0.35, 1)
+text = "Rewards"
+autowrap_mode = 3
+
 [node name="MpStandingsLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=343065506]
 unique_name_in_owner = true
 visible = false
@@ -725,13 +767,27 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
+[node name="WordBookPanel" parent="." instance=ExtResource("4_book")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+
+[node name="SettingsPanel" parent="." instance=ExtResource("5_settings")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+
 [node name="SfxPlayer" type="AudioStreamPlayer" parent="." unique_id=1266283008]
 unique_name_in_owner = true
 max_polyphony = 8
+bus = &"SFX"
 
 [node name="VoicePlayer" type="AudioStreamPlayer" parent="." unique_id=1998166637]
 unique_name_in_owner = true
 max_polyphony = 2
+bus = &"Voice"
 
 [node name="MusicPlayer" type="AudioStreamPlayer" parent="." unique_id=1143644770]
 unique_name_in_owner = true
+volume_db = -8.0
+bus = &"Music"

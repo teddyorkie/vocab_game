@@ -18,6 +18,11 @@ func _initialize() -> void:
 		"test_sound_bank_and_mute",
 		"test_hint_quit_and_join_clear",
 		"test_five_word_solo_loop",
+		"test_expanded_word_bank_and_review",
+		"test_v2_save_migration_and_mastery",
+		"test_word_book_and_settings_panels",
+		"test_deep_link_parser",
+		"test_mp_ui_constraints",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -270,6 +275,179 @@ func test_five_word_solo_loop() -> bool:
 
 	assert_true(scene.summary_view.visible, "SummaryView shown after 5 words")
 	assert_true(scene._score > 0, "Final score > 0 after solving 5 words")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_expanded_word_bank_and_review() -> bool:
+	var main_script: Script = load("res://main.gd")
+	var words: Array[Dictionary] = main_script.load_words_from_file("res://data/words.json")
+	assert_eq(words.size(), 120, "expanded words.json has 120 entries")
+
+	var counts := {"A1": 0, "A2": 0, "B1": 0, "B2": 0, "C1": 0, "C2": 0}
+	var seen_ids := {}
+	var dup_ids := 0
+	for w: Dictionary in words:
+		var wid := str(w.get("id", ""))
+		if seen_ids.has(wid):
+			dup_ids += 1
+		seen_ids[wid] = true
+		var lvl := str(w.get("cefr", ""))
+		if counts.has(lvl):
+			counts[lvl] = int(counts[lvl]) + 1
+
+	assert_eq(dup_ids, 0, "all 120 word IDs are unique")
+	for lvl: String in ["A1", "A2", "B1", "B2", "C1", "C2"]:
+		assert_true(int(counts[lvl]) > 0, "CEFR %s has words" % lvl)
+	var upper_count := int(counts["B1"]) + int(counts["B2"]) + int(counts["C1"]) + int(counts["C2"])
+	var lower_count := int(counts["A1"]) + int(counts["A2"])
+	assert_true(upper_count > lower_count, "B1-C2 has more words than A1-A2")
+
+	# Review Missed prioritizes missed words first
+	var missed_id1 := str(words[0]["id"])
+	var missed_id2 := str(words[1]["id"])
+	var mastery_mock := {
+		missed_id1: {"seen": 2, "solved": 0, "missed": 2},
+		missed_id2: {"seen": 3, "solved": 1, "missed": 2},
+	}
+	var review_q: Array[Dictionary] = main_script.select_session_words(words, "All", "Review Missed", 5, mastery_mock)
+	assert_eq(review_q.size(), 5, "Review Missed returns requested 5 words")
+	var first_two_ids := [str(review_q[0]["id"]), str(review_q[1]["id"])]
+	assert_true(first_two_ids.has(missed_id1) and first_two_ids.has(missed_id2), "Review Missed puts missed words at front")
+	return true
+
+
+func test_v2_save_migration_and_mastery() -> bool:
+	var platform: Node = root.get_node("Platform")
+	var v1_raw := {
+		"version": 1,
+		"best_score": 450,
+		"best_streak": 7,
+		"sessions_played": 3,
+	}
+	var migrated: Dictionary = platform.call("migrate_save_data", v1_raw)
+	assert_eq(int(migrated.get("version", 0)), 2, "v1 save migrates to version 2")
+	assert_eq(int(migrated.get("best_score", 0)), 450, "v1 best_score preserved")
+	assert_eq(int(migrated.get("best_streak", 0)), 7, "v1 best_streak preserved")
+	assert_eq(int(migrated.get("sessions_played", 0)), 3, "v1 sessions_played preserved")
+	assert_true(migrated.get("word_mastery") is Dictionary, "v2 adds word_mastery dict")
+	assert_true(migrated.get("topic_stars") is Dictionary, "v2 adds topic_stars dict")
+	assert_true(migrated.get("badges") is Array, "v2 adds badges array")
+	assert_true(migrated.get("settings") is Dictionary, "v2 adds settings dict")
+
+	# Record word mastery & session summary (restoring prior stats afterward)
+	var prev_stats: Dictionary = (platform.call("load_stats") as Dictionary).duplicate(true)
+	platform.call("record_word_result", "a1_apple", true)
+	var m_map: Dictionary = platform.call("get_word_mastery_map")
+	var a1_rec: Dictionary = m_map.get("a1_apple", {})
+	assert_true(int(a1_rec.get("solved", 0)) >= 1, "record_word_result tracks solved count")
+	var cefrs: Array[String] = ["A1", "C1"]
+	platform.call("record_session_summary", 320, 5, 5, 5, "Everyday", true, cefrs)
+	var updated_stats: Dictionary = platform.call("load_stats")
+	var topic_stars: Dictionary = updated_stats.get("topic_stars", {})
+	assert_eq(int(topic_stars.get("Everyday", 0)), 3, "5/5 on topic earns 3 stars")
+	var badges: Array = updated_stats.get("badges", [])
+	assert_true(badges.has("first_win") and badges.has("perfect_run") and badges.has("boss_slayer") and badges.has("streak_5"), "Session summary unlocks expected badges")
+	platform.call("save_stats", prev_stats)
+	return true
+
+
+func test_word_book_and_settings_panels() -> bool:
+	var platform: Node = root.get_node("Platform")
+	var prev_settings: Dictionary = (platform.call("get_settings") as Dictionary).duplicate(true)
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# Open My Word Book
+	scene._on_word_book_pressed()
+	await process_frame
+	assert_true(scene.word_book_panel.visible, "WordBookPanel opens")
+	assert_true(scene.word_book_panel.count_label.text.find("120") != -1, "WordBookPanel lists 120 words")
+	scene.word_book_panel.close_btn.pressed.emit()
+	await process_frame
+	assert_true(not scene.word_book_panel.visible, "WordBookPanel closes")
+
+	# Open Settings, toggle sliders & accessibility
+	scene._on_settings_pressed()
+	await process_frame
+	assert_true(scene.settings_panel.visible, "SettingsPanel opens")
+	scene.settings_panel.music_slider.value = 0.0
+	scene.settings_panel.reduce_motion_check.button_pressed = true
+	scene.settings_panel.large_text_check.button_pressed = true
+	await process_frame
+	assert_true(AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Music")), "Music bus mutes at slider 0")
+	assert_true(bool(scene._reduce_motion), "Reduce Motion flag propagates to main")
+	scene.settings_panel.close_btn.pressed.emit()
+	await process_frame
+	assert_true(not scene.settings_panel.visible, "SettingsPanel closes")
+
+	platform.call("update_settings", prev_settings)
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_deep_link_parser() -> bool:
+	var platform: Node = root.get_node("Platform")
+	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://join?code=k9x4m2")), "K9X4M2", "parses basic deep link code")
+	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://join?mode=relay&code=ab12cd&v=2")), "AB12CD", "parses deep link code with multiple params")
+	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://home")), "", "empty when deep link lacks code")
+	return true
+
+
+func test_mp_ui_constraints() -> bool:
+	var mp_session: Node = root.get_node("MatchSession")
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# 1. Email invite UI and functionality removed; Open Room button hidden
+	assert_true(scene.get_node_or_null("%EmailInviteEdit") == null, "EmailInviteEdit removed")
+	assert_true(scene.get_node_or_null("%EmailInviteBtn") == null, "EmailInviteBtn removed")
+	assert_true(not scene.create_room_btn.visible, "Open Room button is hidden")
+
+	# 2. Entering Host Match auto-checks relay server & reports unavailable when no server responds
+	scene.relay_url_edit.text = "ws://127.0.0.1:59999"
+	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	assert_true(scene.filters_grid.visible, "Filter grid stays visible in Host Match")
+	var elapsed := 0.0
+	while bool(mp_session.get("is_mp_active")) and elapsed < 4.0:
+		await create_timer(0.1).timeout
+		elapsed += 0.1
+	assert_true(not bool(mp_session.get("is_mp_active")), "Host check stops when relay is unavailable")
+	assert_eq(scene.room_code_label.text, "Code: Unavailable", "Host room code marks Unavailable on failure")
+	assert_true(scene.copy_code_btn.disabled, "Copy code disabled when relay is unavailable")
+	assert_true(scene.start_button.disabled, "Start Match disabled when relay is unavailable")
+	assert_true(scene.lobby_status_label.text.find("Relay server not available") != -1, "Lobby status warns relay server not available")
+
+	# 3. Join Room hides Filter Grid and shows Multiplayer Panel + format_settings_summary
+	scene._set_play_mode(scene.PlayMode.JOIN_MP)
+	assert_true(not scene.filters_grid.visible, "Filter grid hidden in Join Room")
+	assert_true(scene.mp_lobby_panel.visible, "Multiplayer panel shown in Join Room")
+	var summary_text: String = mp_session.call("format_settings_summary", {
+		"cefr": "B2",
+		"topic": "Technology",
+		"session_length": 10,
+		"timer_enabled": true,
+		"timer_seconds": 30,
+		"clue_mode": 0,
+		"wrong_penalty": "lockout",
+	})
+	assert_true(summary_text.find("B2") != -1 and summary_text.find("Technology") != -1 and summary_text.find("30s Timer") != -1, "format_settings_summary includes CEFR, topic, timer")
+
+	# 4. Hint button is disabled in multiplayer turns
+	mp_session.set("is_mp_active", true)
+	var sample_entry: Dictionary = scene._word_bank[0]
+	var scram: Array = mp_session.call("build_scrambled_letters", str(sample_entry["word"]).to_upper(), [], false)
+	scene._begin_turn_ui(0, 5, sample_entry, scram, false, scene._gather_settings())
+	assert_true(scene.hint_button.disabled, "Hint button disabled in multiplayer mode")
+	scene._on_hint_pressed()
+	assert_eq(int(scene._manual_hints_used), 0, "Hint press ignored in multiplayer mode")
+	assert_true(not scene.hint_row.visible, "Hint row not triggered in multiplayer mode")
+
+	mp_session.call("leave_room")
 	scene.queue_free()
 	await process_frame
 	return true

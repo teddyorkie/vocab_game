@@ -1,8 +1,9 @@
 extends Node
-## Autoload ("MatchSession") managing server-authoritative ENet multiplayer,
-## room code encoding/decoding, synced server round timer, and first-correct-wins scoring.
+## Autoload ("MatchSession") supporting both LAN ENet and Online WebSocket Relay
+## multiplayer with server-authoritative rounds, synced timer, and first-correct-wins.
 
 signal lobby_updated(players: Dictionary, host_settings: Dictionary)
+signal room_info_received(info: Dictionary)
 signal connection_status_changed(status_text: String, is_connected: bool)
 signal round_started(round_index: int, total_rounds: int, word_entry: Dictionary, scrambled_letters: Array, is_boss: bool, settings: Dictionary)
 signal timer_synced(time_left: float, total_time: float)
@@ -12,10 +13,13 @@ signal player_penalized(peer_id: int, hearts_left: int, lockout_sec: float)
 signal match_ended(scores: Dictionary, streaks: Dictionary, hearts: Dictionary, players: Dictionary, reason: String)
 signal session_aborted(reason: String)
 
+enum TransportMode { LAN_ENET, ONLINE_RELAY }
+
 const DEFAULT_PORT := 7000
+const DEFAULT_RELAY_URL := "ws://127.0.0.1:8765"
 const MAX_PLAYERS := 4
 const TIMER_SYNC_INTERVAL := 0.25
-const BASE_POINTS_BY_CEFR := {"B1": 100, "B2": 130, "C1": 160, "C2": 200}
+const BASE_POINTS_BY_CEFR := {"A1": 60, "A2": 80, "B1": 100, "B2": 130, "C1": 160, "C2": 200}
 const TIME_BONUS_PER_SEC := 5
 const STREAK_STEP := 25
 const MAX_STREAK_MULT := 5
@@ -26,12 +30,14 @@ const BOSS_MULTIPLIER := 2
 const MAX_HEARTS := 3
 
 var is_mp_active := false
+var transport_mode: TransportMode = TransportMode.LAN_ENET
+var relay_url := DEFAULT_RELAY_URL
 var local_player_name := "Player 1"
 var current_room_code := ""
 var players: Dictionary = {}  # peer_id (int) -> { "name": String, "score": int, "streak": int, "best_streak": int, "hearts": int }
 var host_settings: Dictionary = {}
 
-# Server-only round state
+var _ws_transport: WsRelayTransport
 var _word_queue: Array[Dictionary] = []
 var _round_index := -1
 var _round_active := false
@@ -53,6 +59,19 @@ var _waiting_next_round := false
 
 
 func _ready() -> void:
+	_ws_transport = WsRelayTransport.new()
+	_ws_transport.name = "WsRelayTransport"
+	add_child(_ws_transport)
+
+	_ws_transport.room_hosted.connect(_on_ws_room_hosted)
+	_ws_transport.joined_room.connect(_on_ws_joined_room)
+	_ws_transport.peer_joined.connect(_on_ws_peer_joined)
+	_ws_transport.peer_left.connect(_on_ws_peer_left)
+	_ws_transport.packet_received.connect(_on_ws_packet_received)
+	_ws_transport.room_info_received.connect(func(info: Dictionary) -> void: room_info_received.emit(info))
+	_ws_transport.transport_error.connect(_on_ws_error)
+	_ws_transport.disconnected.connect(_on_ws_disconnected)
+
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -61,7 +80,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not is_mp_active or not multiplayer.is_server():
+	if not is_mp_active or not is_authority_host():
 		return
 
 	if _waiting_next_round:
@@ -82,7 +101,7 @@ func _process(delta: float) -> void:
 	_sync_accum += delta
 	if _sync_accum >= TIMER_SYNC_INTERVAL:
 		_sync_accum = 0.0
-		_rpc_sync_timer.rpc(_round_time_left, _round_total_time)
+		_broadcast_timer_sync()
 
 	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
 	if auto_assist_mode != "off" and _auto_assist_remaining > 0 and _auto_assist_interval > 0.0:
@@ -95,10 +114,41 @@ func _process(delta: float) -> void:
 		_resolve_round_timeout()
 
 
-func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PORT) -> Error:
+func is_authority_host() -> bool:
+	if not is_mp_active:
+		return false
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		return _ws_transport.is_host()
+	return multiplayer.is_server()
+
+
+func get_local_peer_id() -> int:
+	if not is_mp_active:
+		return 1
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		return _ws_transport.get_local_peer_id()
+	return multiplayer.get_unique_id()
+
+
+func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PORT, mode: TransportMode = TransportMode.LAN_ENET, custom_relay_url: String = "") -> Error:
 	leave_room()
+	transport_mode = mode
+	if not custom_relay_url.strip_edges().is_empty():
+		relay_url = custom_relay_url.strip_edges()
 	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Host"
 	host_settings = settings.duplicate(true)
+
+	if mode == TransportMode.ONLINE_RELAY:
+		is_mp_active = true
+		players.clear()
+		players[1] = _make_player_record(local_player_name)
+		var err := _ws_transport.host_room(relay_url, local_player_name, host_settings)
+		if err != OK:
+			is_mp_active = false
+			connection_status_changed.emit("Relay server not available. Can only play Solo mode.", false)
+			return err
+		connection_status_changed.emit("Checking relay server...", false)
+		return OK
 
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
@@ -119,9 +169,28 @@ func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PO
 	return OK
 
 
-func join_room(player_name: String, code_or_address: String) -> Error:
+func join_room(player_name: String, code_or_address: String, mode: TransportMode = TransportMode.LAN_ENET, custom_relay_url: String = "") -> Error:
 	leave_room()
+	transport_mode = mode
+	if not custom_relay_url.strip_edges().is_empty():
+		relay_url = custom_relay_url.strip_edges()
 	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Guest"
+
+	if mode == TransportMode.ONLINE_RELAY:
+		var code := code_or_address.strip_edges().to_upper()
+		if code.length() < 4:
+			connection_status_changed.emit("Enter the 6-character relay room code.", false)
+			return ERR_INVALID_PARAMETER
+		is_mp_active = true
+		current_room_code = code
+		var err := _ws_transport.join_room(relay_url, code, local_player_name)
+		if err != OK:
+			is_mp_active = false
+			connection_status_changed.emit("Relay error: %s" % error_string(err), false)
+			return err
+		connection_status_changed.emit("Joining room %s via relay..." % code, false)
+		return OK
+
 	var endpoint := decode_room_code(code_or_address)
 	if endpoint.is_empty():
 		connection_status_changed.emit("Invalid room code or IP address.", false)
@@ -151,18 +220,49 @@ func leave_room() -> void:
 	players.clear()
 	_word_queue.clear()
 	current_room_code = ""
+	if _ws_transport != null:
+		_ws_transport.close_transport()
 	if not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
+func query_room_info(code: String, custom_relay_url: String = "") -> Error:
+	if not custom_relay_url.strip_edges().is_empty():
+		relay_url = custom_relay_url.strip_edges()
+	var clean_code := code.strip_edges().to_upper()
+	var err := _ws_transport.query_room_info(relay_url, clean_code)
+	if err != OK:
+		room_info_received.emit({
+			"found": false,
+			"code": clean_code,
+			"unreachable": true,
+			"message": "Relay server not available. Can only play Solo mode.",
+		})
+	return err
+
+
 func update_host_settings(settings: Dictionary) -> void:
 	host_settings = settings.duplicate(true)
-	if is_mp_active and multiplayer.is_server():
-		_rpc_sync_lobby.rpc(players, host_settings)
+	if is_mp_active and is_authority_host():
+		_broadcast_lobby_sync()
+		if transport_mode == TransportMode.ONLINE_RELAY:
+			_ws_transport.update_room_metadata(host_settings)
+
+
+static func format_settings_summary(settings: Dictionary) -> String:
+	var cefr := str(settings.get("cefr", "All"))
+	var topic := str(settings.get("topic", "All"))
+	var length := int(settings.get("session_length", 5))
+	var timer_on := bool(settings.get("timer_enabled", true))
+	var timer_str := "%ds Timer" % int(settings.get("timer_seconds", 20)) if timer_on else "No Timer"
+	var clue_names := ["Definition", "Synonym", "Both Clues", "No Hint"]
+	var clue_idx := clampi(int(settings.get("clue_mode", 2)), 0, clue_names.size() - 1)
+	var penalty_str := "Lose 1 💎" if str(settings.get("wrong_penalty", "heart")) == "heart" else "1.5s Lockout"
+	return "CEFR %s • %s • %d Words • %s • %s • %s" % [cefr, topic, length, timer_str, clue_names[clue_idx], penalty_str]
 
 
 func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
-	if not is_mp_active or not multiplayer.is_server():
+	if not is_mp_active or not is_authority_host():
 		return
 	host_settings = settings.duplicate(true)
 	_word_queue = queue.duplicate(true)
@@ -178,7 +278,7 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 
 
 func advance_to_next_round() -> void:
-	if not is_mp_active or not multiplayer.is_server():
+	if not is_mp_active or not is_authority_host():
 		return
 	_round_index += 1
 	if _round_index >= _word_queue.size() or _count_alive_players() <= 0:
@@ -217,26 +317,51 @@ func advance_to_next_round() -> void:
 		_auto_assist_remaining = 0
 		_auto_assist_interval = 0.0
 
-	_rpc_start_round.rpc(_round_index, total_rounds, _active_word_entry, scrambled, is_boss, host_settings, _round_time_left, _round_total_time)
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({
+			"op": "start_round",
+			"round_idx": _round_index,
+			"total_rounds": total_rounds,
+			"word_entry": _active_word_entry,
+			"scrambled": scrambled,
+			"is_boss": is_boss,
+			"settings": host_settings,
+			"time_left": _round_time_left,
+			"total_time": _round_total_time,
+		})
+	else:
+		_rpc_start_round.rpc(_round_index, total_rounds, _active_word_entry, scrambled, is_boss, host_settings, _round_time_left, _round_total_time)
 
 
 func submit_guess(guess: String) -> void:
-	if is_mp_active:
+	if not is_mp_active:
+		return
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.send_to_host({"op": "submit_answer", "guess": guess})
+	else:
 		_rpc_submit_answer.rpc_id(1, guess)
 
 
 func report_manual_hint() -> void:
-	if is_mp_active:
+	if not is_mp_active:
+		return
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.send_to_host({"op": "manual_hint"})
+	else:
 		_rpc_report_manual_hint.rpc_id(1)
 
 
 func submit_skip() -> void:
-	if is_mp_active:
+	if not is_mp_active:
+		return
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.send_to_host({"op": "skip_round"})
+	else:
 		_rpc_skip_round.rpc_id(1)
 
 
 func request_next_round() -> void:
-	if is_mp_active and multiplayer.is_server() and _waiting_next_round:
+	if is_mp_active and is_authority_host() and _waiting_next_round:
 		_waiting_next_round = false
 		advance_to_next_round()
 
@@ -310,6 +435,24 @@ func compute_turn_score(cefr: String, timer_enabled: bool, time_left: float, nex
 	return maxi(MIN_WORD_SCORE, raw) * (BOSS_MULTIPLIER if is_boss else 1)
 
 
+func pick_next_reveal_index(mode: String, revealed: Array[bool], semi_cursor: int) -> Dictionary:
+	var candidates: Array[int] = []
+	for i: int in range(revealed.size()):
+		if not revealed[i]:
+			candidates.append(i)
+	if candidates.is_empty():
+		return {"index": -1, "next_cursor": -1}
+
+	if mode == "semi_order":
+		if semi_cursor >= 0 and semi_cursor < revealed.size() and not revealed[semi_cursor]:
+			return {"index": semi_cursor, "next_cursor": semi_cursor + 1}
+		var pick: int = candidates[randi() % candidates.size()]
+		return {"index": pick, "next_cursor": pick + 1}
+
+	var rand_pick: int = candidates[randi() % candidates.size()]
+	return {"index": rand_pick, "next_cursor": -1}
+
+
 func _make_player_record(p_name: String) -> Dictionary:
 	return {
 		"name": p_name,
@@ -338,22 +481,18 @@ func _count_alive_players() -> int:
 	return alive
 
 
-func pick_next_reveal_index(mode: String, revealed: Array[bool], semi_cursor: int) -> Dictionary:
-	var candidates: Array[int] = []
-	for i: int in range(revealed.size()):
-		if not revealed[i]:
-			candidates.append(i)
-	if candidates.is_empty():
-		return {"index": -1, "next_cursor": -1}
+func _broadcast_lobby_sync() -> void:
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({"op": "sync_lobby", "players": players, "settings": host_settings})
+	else:
+		_rpc_sync_lobby.rpc(players, host_settings)
 
-	if mode == "semi_order":
-		if semi_cursor >= 0 and semi_cursor < revealed.size() and not revealed[semi_cursor]:
-			return {"index": semi_cursor, "next_cursor": semi_cursor + 1}
-		var pick: int = candidates[randi() % candidates.size()]
-		return {"index": pick, "next_cursor": pick + 1}
 
-	var rand_pick: int = candidates[randi() % candidates.size()]
-	return {"index": rand_pick, "next_cursor": -1}
+func _broadcast_timer_sync() -> void:
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({"op": "sync_timer", "time_left": _round_time_left, "total_time": _round_total_time})
+	else:
+		_rpc_sync_timer.rpc(_round_time_left, _round_total_time)
 
 
 func _trigger_server_auto_assist() -> void:
@@ -368,7 +507,10 @@ func _trigger_server_auto_assist() -> void:
 	_peer_auto_hints += 1
 	var target_word: String = str(_active_word_entry.get("word", "")).to_upper()
 	var letter := target_word.substr(slot_idx, 1)
-	_rpc_auto_assist.rpc(slot_idx, letter)
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({"op": "auto_assist", "slot_index": slot_idx, "letter": letter})
+	else:
+		_rpc_auto_assist.rpc(slot_idx, letter)
 
 
 func _resolve_round_timeout() -> void:
@@ -389,7 +531,20 @@ func _broadcast_round_finished(winner_id: int, winner_name: String, points: int,
 		hearts[pid] = int(players[pid].get("hearts", MAX_HEARTS))
 	_waiting_next_round = true
 	_feedback_advance_timer = 3.5
-	_rpc_round_finished.rpc(winner_id, winner_name, points, reason, scores, streaks, hearts, _active_word_entry)
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({
+			"op": "round_finished",
+			"winner_id": winner_id,
+			"winner_name": winner_name,
+			"points": points,
+			"reason": reason,
+			"scores": scores,
+			"streaks": streaks,
+			"hearts": hearts,
+			"word_entry": _active_word_entry,
+		})
+	else:
+		_rpc_round_finished.rpc(winner_id, winner_name, points, reason, scores, streaks, hearts, _active_word_entry)
 
 
 func _finish_match(reason: String) -> void:
@@ -403,8 +558,231 @@ func _finish_match(reason: String) -> void:
 		scores[pid] = int(players[pid].get("score", 0))
 		streaks[pid] = int(players[pid].get("best_streak", 0))
 		hearts[pid] = int(players[pid].get("hearts", 0))
-	_rpc_match_ended.rpc(scores, streaks, hearts, players, reason)
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({
+			"op": "match_ended",
+			"scores": scores,
+			"streaks": streaks,
+			"hearts": hearts,
+			"players": players,
+			"reason": reason,
+		})
+	else:
+		_rpc_match_ended.rpc(scores, streaks, hearts, players, reason)
 
+
+func _server_handle_submit_answer(sender: int, guess: String) -> void:
+	if not _round_active or _round_resolved or not players.has(sender):
+		return
+	var target := str(_active_word_entry.get("word", "")).to_upper()
+	var clean_guess := guess.strip_edges().to_upper()
+	var p_rec: Dictionary = players[sender]
+
+	if clean_guess == target:
+		_round_resolved = true
+		_round_active = false
+		var next_streak := int(p_rec.get("streak", 0)) + 1
+		p_rec["streak"] = next_streak
+		p_rec["best_streak"] = maxi(int(p_rec.get("best_streak", 0)), next_streak)
+		var is_boss := (_round_index == _word_queue.size() - 1) or (_word_queue.size() >= 10 and _round_index == 4)
+		var timer_enabled := bool(host_settings.get("timer_enabled", true))
+		var manual_hints := int(_peer_manual_hints.get(sender, 0))
+		var pts := compute_turn_score(
+			str(_active_word_entry.get("cefr", "B1")),
+			timer_enabled,
+			_round_time_left,
+			next_streak,
+			manual_hints,
+			_peer_auto_hints,
+			is_boss
+		)
+		p_rec["score"] = int(p_rec.get("score", 0)) + pts
+		if is_boss and str(host_settings.get("wrong_penalty", "heart")) == "heart":
+			p_rec["hearts"] = mini(MAX_HEARTS, int(p_rec.get("hearts", MAX_HEARTS)) + 1)
+		for pid: int in players.keys():
+			if pid != sender:
+				players[pid]["streak"] = 0
+		_broadcast_round_finished(sender, str(p_rec.get("name", "Player")), pts, "solved")
+	else:
+		p_rec["streak"] = 0
+		var penalty_mode := str(host_settings.get("wrong_penalty", "heart"))
+		var lockout := 0.0
+		if penalty_mode == "heart":
+			p_rec["hearts"] = maxi(0, int(p_rec.get("hearts", MAX_HEARTS)) - 1)
+		else:
+			lockout = 1.5
+		if transport_mode == TransportMode.ONLINE_RELAY:
+			_ws_transport.broadcast_from_host({
+				"op": "player_penalized",
+				"peer_id": sender,
+				"hearts_left": int(p_rec["hearts"]),
+				"lockout": lockout,
+			})
+		else:
+			_rpc_player_penalized.rpc(sender, int(p_rec["hearts"]), lockout)
+		if _count_alive_players() <= 0:
+			_round_resolved = true
+			_round_active = false
+			_broadcast_round_finished(0, "No Survivors", 0, "eliminated")
+
+
+func _server_handle_skip(sender: int) -> void:
+	if not _round_active or _round_resolved:
+		return
+	_peer_skipped[sender] = true
+	if players.has(sender):
+		players[sender]["streak"] = 0
+	if _peer_skipped.size() >= players.size():
+		_round_resolved = true
+		_round_active = false
+		_broadcast_round_finished(0, "Skipped", 0, "skipped")
+
+
+# --- WebSocket Relay Callbacks ---
+
+func _on_ws_room_hosted(code: String) -> void:
+	current_room_code = code
+	print("WS host_room started code=%s" % code)
+	connection_status_changed.emit("Hosting Online Room: %s" % code, true)
+	lobby_updated.emit(players.duplicate(true), host_settings.duplicate(true))
+
+
+func _on_ws_joined_room(code: String, _pid: int) -> void:
+	current_room_code = code
+	print("WS joined_room code=%s" % code)
+	connection_status_changed.emit("Connected to Online Room %s!" % code, true)
+	_ws_transport.send_to_host({"op": "register", "name": local_player_name})
+
+
+func _on_ws_peer_joined(peer_id: int, peer_name: String) -> void:
+	if not is_authority_host():
+		return
+	players[peer_id] = _make_player_record(peer_name)
+	_broadcast_lobby_sync()
+
+
+func _on_ws_peer_left(peer_id: int) -> void:
+	if not is_mp_active:
+		return
+	players.erase(peer_id)
+	if is_authority_host():
+		_broadcast_lobby_sync()
+		if _round_active and players.size() <= 1:
+			_finish_match("Opponent disconnected.")
+
+
+func _on_ws_error(message: String) -> void:
+	leave_room()
+	connection_status_changed.emit(message, false)
+
+
+func _on_ws_disconnected(reason: String) -> void:
+	if not is_mp_active:
+		return
+	leave_room()
+	session_aborted.emit(reason)
+
+
+func _on_ws_packet_received(sender_id: int, payload: Dictionary) -> void:
+	var op := str(payload.get("op", ""))
+	if is_authority_host():
+		match op:
+			"register":
+				var clean := str(payload.get("name", "Player")).strip_edges()
+				if clean.is_empty():
+					clean = "Player %d" % sender_id
+				players[sender_id] = _make_player_record(clean)
+				_broadcast_lobby_sync()
+				return
+			"manual_hint":
+				if _round_active and not _round_resolved:
+					_peer_manual_hints[sender_id] = int(_peer_manual_hints.get(sender_id, 0)) + 1
+				return
+			"submit_answer":
+				_server_handle_submit_answer(sender_id, str(payload.get("guess", "")))
+				return
+			"skip_round":
+				_server_handle_skip(sender_id)
+				return
+
+	# Authority -> client handlers (also runs locally on host via call_local simulation)
+	match op:
+		"sync_lobby":
+			players = _normalize_players_dict(payload.get("players", {}))
+			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
+			lobby_updated.emit(players.duplicate(true), host_settings.duplicate(true))
+		"start_round":
+			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
+			var entry: Dictionary = (payload.get("word_entry", {}) as Dictionary).duplicate(true)
+			var scram: Array = payload.get("scrambled", [])
+			round_started.emit(
+				int(payload.get("round_idx", 0)),
+				int(payload.get("total_rounds", 0)),
+				entry,
+				scram,
+				bool(payload.get("is_boss", false)),
+				host_settings
+			)
+			timer_synced.emit(float(payload.get("time_left", 0.0)), float(payload.get("total_time", 20.0)))
+		"sync_timer":
+			timer_synced.emit(float(payload.get("time_left", 0.0)), float(payload.get("total_time", 20.0)))
+		"auto_assist":
+			auto_assist_received.emit(int(payload.get("slot_index", 0)), str(payload.get("letter", "")))
+		"player_penalized":
+			var pid := int(payload.get("peer_id", 0))
+			var hl := int(payload.get("hearts_left", MAX_HEARTS))
+			if players.has(pid):
+				players[pid]["hearts"] = hl
+			player_penalized.emit(pid, hl, float(payload.get("lockout", 0.0)))
+		"round_finished":
+			var sc := _normalize_int_map(payload.get("scores", {}))
+			var st := _normalize_int_map(payload.get("streaks", {}))
+			var ht := _normalize_int_map(payload.get("hearts", {}))
+			for pid: int in sc.keys():
+				if players.has(pid):
+					players[pid]["score"] = sc[pid]
+					players[pid]["streak"] = int(st.get(pid, 0))
+					players[pid]["hearts"] = int(ht.get(pid, MAX_HEARTS))
+			round_finished.emit(
+				int(payload.get("winner_id", 0)),
+				str(payload.get("winner_name", "")),
+				int(payload.get("points", 0)),
+				str(payload.get("reason", "")),
+				sc,
+				st,
+				ht,
+				(payload.get("word_entry", {}) as Dictionary).duplicate(true)
+			)
+		"match_ended":
+			players = _normalize_players_dict(payload.get("players", {}))
+			var sc := _normalize_int_map(payload.get("scores", {}))
+			var st := _normalize_int_map(payload.get("streaks", {}))
+			var ht := _normalize_int_map(payload.get("hearts", {}))
+			match_ended.emit(sc, st, ht, players.duplicate(true), str(payload.get("reason", "")))
+
+
+func _normalize_int_map(raw: Variant) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for k: Variant in (raw as Dictionary).keys():
+			out[int(k)] = int((raw as Dictionary)[k])
+	return out
+
+
+func _normalize_players_dict(raw: Variant) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for k: Variant in (raw as Dictionary).keys():
+			var rec: Dictionary = ((raw as Dictionary)[k] as Dictionary).duplicate(true)
+			rec["score"] = int(rec.get("score", 0))
+			rec["streak"] = int(rec.get("streak", 0))
+			rec["best_streak"] = int(rec.get("best_streak", 0))
+			rec["hearts"] = int(rec.get("hearts", MAX_HEARTS))
+			out[int(k)] = rec
+	return out
+
+
+# --- ENet Callbacks & RPCs ---
 
 func _on_peer_connected(id: int) -> void:
 	print("MP peer_connected ", id)
@@ -412,7 +790,7 @@ func _on_peer_connected(id: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	print("MP peer_disconnected ", id)
-	if not is_mp_active:
+	if not is_mp_active or transport_mode != TransportMode.LAN_ENET:
 		return
 	players.erase(id)
 	if multiplayer.is_server():
@@ -438,8 +816,6 @@ func _on_server_disconnected() -> void:
 	leave_room()
 	session_aborted.emit("Host disconnected from the match.")
 
-
-# --- RPCs (identical across all builds) ---
 
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_register_player(p_name: String) -> void:
@@ -491,72 +867,22 @@ func _rpc_report_manual_hint() -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_submit_answer(guess: String) -> void:
-	if not multiplayer.is_server() or not _round_active or _round_resolved:
+	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
 		sender = 1
-	if not players.has(sender):
-		return
-
-	var target := str(_active_word_entry.get("word", "")).to_upper()
-	var clean_guess := guess.strip_edges().to_upper()
-	var p_rec: Dictionary = players[sender]
-
-	if clean_guess == target:
-		_round_resolved = true
-		_round_active = false
-		var next_streak := int(p_rec.get("streak", 0)) + 1
-		p_rec["streak"] = next_streak
-		p_rec["best_streak"] = maxi(int(p_rec.get("best_streak", 0)), next_streak)
-		var is_boss := (_round_index == _word_queue.size() - 1) or (_word_queue.size() >= 10 and _round_index == 4)
-		var timer_enabled := bool(host_settings.get("timer_enabled", true))
-		var manual_hints := int(_peer_manual_hints.get(sender, 0))
-		var pts := compute_turn_score(
-			str(_active_word_entry.get("cefr", "B1")),
-			timer_enabled,
-			_round_time_left,
-			next_streak,
-			manual_hints,
-			_peer_auto_hints,
-			is_boss
-		)
-		p_rec["score"] = int(p_rec.get("score", 0)) + pts
-		if is_boss and str(host_settings.get("wrong_penalty", "heart")) == "heart":
-			p_rec["hearts"] = mini(MAX_HEARTS, int(p_rec.get("hearts", MAX_HEARTS)) + 1)
-		for pid: int in players.keys():
-			if pid != sender:
-				players[pid]["streak"] = 0
-		_broadcast_round_finished(sender, str(p_rec.get("name", "Player")), pts, "solved")
-	else:
-		p_rec["streak"] = 0
-		var penalty_mode := str(host_settings.get("wrong_penalty", "heart"))
-		var lockout := 0.0
-		if penalty_mode == "heart":
-			p_rec["hearts"] = maxi(0, int(p_rec.get("hearts", MAX_HEARTS)) - 1)
-		else:
-			lockout = 1.5
-		_rpc_player_penalized.rpc(sender, int(p_rec["hearts"]), lockout)
-		if _count_alive_players() <= 0:
-			_round_resolved = true
-			_round_active = false
-			_broadcast_round_finished(0, "No Survivors", 0, "eliminated")
+	_server_handle_submit_answer(sender, guess)
 
 
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_skip_round() -> void:
-	if not multiplayer.is_server() or not _round_active or _round_resolved:
+	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender <= 0:
 		sender = 1
-	_peer_skipped[sender] = true
-	if players.has(sender):
-		players[sender]["streak"] = 0
-	if _peer_skipped.size() >= players.size():
-		_round_resolved = true
-		_round_active = false
-		_broadcast_round_finished(0, "Skipped", 0, "skipped")
+	_server_handle_skip(sender)
 
 
 @rpc("authority", "call_local", "reliable")

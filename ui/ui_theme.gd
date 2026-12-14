@@ -23,16 +23,17 @@ const TILE_PALETTE: Array[Array] = [
 ]
 
 
-static func build_theme() -> Theme:
+static func build_theme(font_scale: float = 1.0) -> Theme:
 	var theme := Theme.new()
+	var s := clampf(font_scale, 0.9, 1.35)
 
-	theme.default_font_size = 19
+	theme.default_font_size = roundi(19.0 * s)
 	theme.set_color("font_color", "Label", COL_TEXT)
-	theme.set_font_size("font_size", "Label", 19)
+	theme.set_font_size("font_size", "Label", roundi(19.0 * s))
 
 	theme.set_color("default_color", "RichTextLabel", COL_TEXT)
-	theme.set_font_size("normal_font_size", "RichTextLabel", 20)
-	theme.set_font_size("bold_font_size", "RichTextLabel", 20)
+	theme.set_font_size("normal_font_size", "RichTextLabel", roundi(20.0 * s))
+	theme.set_font_size("bold_font_size", "RichTextLabel", roundi(20.0 * s))
 
 	var panel_sb := _make_box(COL_PANEL, COL_PANEL_BORDER, 3, 18, 18)
 	theme.set_stylebox("panel", "PanelContainer", panel_sb)
@@ -52,14 +53,14 @@ static func build_theme() -> Theme:
 	theme.set_color("font_hover_color", "Button", COL_TEXT)
 	theme.set_color("font_pressed_color", "Button", COL_TEXT)
 	theme.set_color("font_disabled_color", "Button", Color(0.55, 0.64, 0.78))
-	theme.set_font_size("font_size", "Button", 19)
+	theme.set_font_size("font_size", "Button", roundi(19.0 * s))
 
 	theme.set_stylebox("normal", "OptionButton", btn_normal)
 	theme.set_stylebox("hover", "OptionButton", btn_hover)
 	theme.set_stylebox("pressed", "OptionButton", btn_pressed)
 	theme.set_stylebox("focus", "OptionButton", btn_focus)
 	theme.set_color("font_color", "OptionButton", COL_TEXT)
-	theme.set_font_size("font_size", "OptionButton", 18)
+	theme.set_font_size("font_size", "OptionButton", roundi(18.0 * s))
 
 	var edit_sb := _make_box(Color(0.10, 0.19, 0.38), COL_PANEL_BORDER, 2, 12, 10)
 	var edit_focus := _make_box(Color(0.12, 0.23, 0.45), COL_FOCUS, 3, 12, 10)
@@ -67,7 +68,7 @@ static func build_theme() -> Theme:
 	theme.set_stylebox("focus", "LineEdit", edit_focus)
 	theme.set_color("font_color", "LineEdit", COL_TEXT)
 	theme.set_color("font_placeholder_color", "LineEdit", COL_TEXT_MUTED)
-	theme.set_font_size("font_size", "LineEdit", 18)
+	theme.set_font_size("font_size", "LineEdit", roundi(18.0 * s))
 
 	var bar_bg := _make_box(Color(0.10, 0.18, 0.36), COL_PANEL_BORDER, 2, 12, 2)
 	var bar_fill := _make_box(Color(0.20, 0.84, 0.56), Color(0.58, 0.98, 0.78), 0, 10, 2)
