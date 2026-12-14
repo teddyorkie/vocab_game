@@ -44,6 +44,10 @@ func _initialize() -> void:
 		if unzip_err != OK:
 			quit(1)
 			return
+		var stamp_err := _write_template_metadata(android_zip, android_build_dir)
+		if stamp_err != OK:
+			quit(1)
+			return
 		print("Unpacked %s -> %s" % [android_zip, android_build_dir])
 
 	quit(0)
@@ -172,4 +176,43 @@ func _extract_zip(zip_path: String, dest_dir: String) -> Error:
 		out_f.close()
 
 	reader.close()
+	return OK
+
+
+func _write_template_metadata(android_zip: String, android_build_dir: String) -> Error:
+	var abs_zip := ProjectSettings.globalize_path(android_zip)
+	var abs_dest := ProjectSettings.globalize_path(android_build_dir)
+
+	var gdignore_path := abs_dest.get_base_dir().path_join(".gdignore")
+	var ig_f := FileAccess.open(gdignore_path, FileAccess.WRITE)
+	if ig_f == null:
+		var ig_err := FileAccess.get_open_error()
+		push_error("Cannot create %s: %s" % [gdignore_path, error_string(ig_err)])
+		return ig_err
+	ig_f.close()
+
+	var version_txt := abs_zip.get_base_dir().path_join("version.txt")
+	var version_str := ""
+	if FileAccess.file_exists(version_txt):
+		version_str = FileAccess.get_file_as_string(version_txt).strip_edges()
+	if version_str.is_empty():
+		var info := Engine.get_version_info()
+		var major := int(info.get("major", 4))
+		var minor := int(info.get("minor", 7))
+		var patch := int(info.get("patch", 0))
+		var status := str(info.get("status", "stable"))
+		if patch > 0:
+			version_str = "%d.%d.%d.%s" % [major, minor, patch, status]
+		else:
+			version_str = "%d.%d.%s" % [major, minor, status]
+
+	var bv_path := abs_dest.path_join(".build_version")
+	var bv_f := FileAccess.open(bv_path, FileAccess.WRITE)
+	if bv_f == null:
+		var bv_err := FileAccess.get_open_error()
+		push_error("Cannot write %s: %s" % [bv_path, error_string(bv_err)])
+		return bv_err
+	bv_f.store_string(version_str)
+	bv_f.close()
+	print("Wrote template version '%s' -> %s" % [version_str, bv_path])
 	return OK
