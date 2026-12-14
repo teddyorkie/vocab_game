@@ -121,6 +121,7 @@ func default_settings() -> Dictionary:
 		"voice_vol": 1.0,
 		"reduce_motion": false,
 		"large_text": false,
+		"relay_url": "ws://127.0.0.1:8765",
 	}
 
 
@@ -131,10 +132,26 @@ func get_settings() -> Dictionary:
 	return s.duplicate(true)
 
 
+func get_saved_relay_url() -> String:
+	var saved := str(get_settings().get("relay_url", "ws://127.0.0.1:8765")).strip_edges()
+	return saved if not saved.is_empty() else "ws://127.0.0.1:8765"
+
+
+func set_saved_relay_url(url: String) -> void:
+	var clean := url.strip_edges()
+	if clean.is_empty() or clean == get_saved_relay_url():
+		return
+	update_settings({"relay_url": clean})
+
+
 func update_settings(new_settings: Dictionary) -> void:
 	if _cached_stats.is_empty():
 		_cached_stats = load_stats()
 	var merged := default_settings()
+	var existing: Variant = _cached_stats.get("settings", {})
+	if existing is Dictionary:
+		for k: Variant in (existing as Dictionary).keys():
+			merged[k] = (existing as Dictionary)[k]
 	for k: Variant in new_settings.keys():
 		merged[k] = new_settings[k]
 	_cached_stats["settings"] = merged

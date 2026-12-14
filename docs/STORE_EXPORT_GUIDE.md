@@ -40,3 +40,13 @@
 - **Local-first storage**: All stats, word mastery, and settings save strictly to `user://player_stats.json` (no external tracking SDKs).
 - **Safe Multiplayer**: Online Relay uses anonymous 6-character room codes shared directly by friends/parents—no public chat, no unmoderated open matchmaking, and no personal data stored on the relay server.
 - **Audio & Accessibility**: Includes independent Music/SFX/Voice sliders, **Reduce Motion**, and **Large Text Mode**.
+
+---
+
+## 5. Cloud Phone & Desktop Testing via GitHub Actions (`barichello/godot-ci`)
+To build an Android test `.apk` and standalone Windows `.exe` online without installing Android SDK, OpenJDK, or Godot export templates locally:
+1. Push your branch to GitHub (`origin` -> `teddyorkie/vocab_game`).
+2. Open the repository **Actions** tab → select **Cloud Build & Export (Godot CI)** → click **Run workflow** (default image tag `4.7.2`, or change to `4.8` when available).
+3. Wait for `test`, `export-android`, and `export-windows` to pass, then download:
+   - **`WordSparkESL-android-debug`** (`WordSparkESL-debug.apk`): Transfer or download straight onto your Android phone and install (`Allow from this source` if prompted). Tested cleanly with Render `wss://...` relay or `LAN / Local (ENet)` on Wi-Fi.
+   - **`WordSparkESL-windows`** (`WordSparkESL.exe`): Standalone Windows executable for desktop testing.

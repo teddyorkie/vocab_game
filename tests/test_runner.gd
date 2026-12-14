@@ -398,10 +398,18 @@ func test_deep_link_parser() -> bool:
 
 
 func test_mp_ui_constraints() -> bool:
+	var platform: Node = root.get_node("Platform")
+	var prev_settings: Dictionary = (platform.call("get_settings") as Dictionary).duplicate(true)
 	var mp_session: Node = root.get_node("MatchSession")
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
+
+	# 0. Relay URL persists in settings and does not get wiped by settings updates
+	platform.call("set_saved_relay_url", "ws://192.168.1.50:8765")
+	platform.call("update_settings", {"reduce_motion": false})
+	assert_eq(str(platform.call("get_saved_relay_url")), "ws://192.168.1.50:8765", "saved relay URL preserved across settings update")
+	platform.call("update_settings", prev_settings)
 
 	# 1. Email invite UI and functionality removed; Open Room button hidden
 	assert_true(scene.get_node_or_null("%EmailInviteEdit") == null, "EmailInviteEdit removed")

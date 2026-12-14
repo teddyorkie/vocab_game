@@ -169,6 +169,7 @@ func _ready() -> void:
 	_connect_platform_and_network()
 
 	_stats = Platform.load_stats()
+	relay_url_edit.text = Platform.get_saved_relay_url()
 	_refresh_best_stats_label()
 	_apply_safe_area_margins(Platform.get_safe_area_margins())
 	_set_play_mode(PlayMode.SOLO)
@@ -453,6 +454,7 @@ func _connect_ui_signals() -> void:
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	copy_code_btn.pressed.connect(_on_copy_code_pressed)
 	relay_url_edit.text_submitted.connect(_on_relay_url_submitted)
+	relay_url_edit.focus_exited.connect(_on_relay_url_focus_exited)
 	join_code_edit.text_changed.connect(_on_join_code_changed)
 	check_room_btn.pressed.connect(_on_check_room_pressed)
 	join_room_btn.pressed.connect(_on_join_room_pressed)
@@ -687,8 +689,13 @@ func _on_transport_changed(_idx: int) -> void:
 
 
 func _on_relay_url_submitted(_text: String) -> void:
+	Platform.set_saved_relay_url(relay_url_edit.text)
 	if _play_mode == PlayMode.HOST_MP:
 		_on_create_room_pressed()
+
+
+func _on_relay_url_focus_exited() -> void:
+	Platform.set_saved_relay_url(relay_url_edit.text)
 
 
 func _refresh_transport_ui() -> void:
@@ -759,6 +766,7 @@ func _on_check_room_pressed() -> void:
 
 func _request_room_preview(code: String) -> void:
 	_last_queried_code = code
+	Platform.set_saved_relay_url(relay_url_edit.text)
 	room_preview_label.text = "Checking room %s..." % code
 	room_preview_label.show()
 	MatchSession.query_room_info(code, relay_url_edit.text)
@@ -792,11 +800,15 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 
 func _on_join_room_pressed() -> void:
 	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
+	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
+		Platform.set_saved_relay_url(relay_url_edit.text)
 	MatchSession.join_room(player_name_edit.text, join_code_edit.text, mode_id, relay_url_edit.text)
 
 
 func _on_mp_status_changed(status_text: String, is_connected: bool) -> void:
 	lobby_status_label.text = status_text
+	if is_connected and MatchSession.transport_mode == MatchSession.TransportMode.ONLINE_RELAY:
+		Platform.set_saved_relay_url(relay_url_edit.text)
 	if _play_mode == PlayMode.HOST_MP:
 		if is_connected and MatchSession.is_authority_host():
 			room_code_label.text = "Code: %s" % MatchSession.current_room_code
@@ -1302,6 +1314,7 @@ func _show_solo_summary() -> void:
 	var topic_used := str(_active_settings.get("topic", "All"))
 	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, _session_words.size(), topic_used, _solved_boss, _solved_cefrs)
 	_stats = Platform.load_stats()
+	relay_url_edit.text = Platform.get_saved_relay_url()
 	_refresh_best_stats_label()
 
 	summary_title_label.text = "Session Complete!" if _hearts > 0 else "Out of Diamonds — Game Over"
@@ -1330,6 +1343,7 @@ func _show_solo_summary() -> void:
 func _record_best_stats(session_score: int, session_streak: int) -> void:
 	Platform.record_session_summary(session_score, session_streak, _solved_count, _session_words.size(), "All", _solved_boss, _solved_cefrs)
 	_stats = Platform.load_stats()
+	relay_url_edit.text = Platform.get_saved_relay_url()
 	_refresh_best_stats_label()
 
 

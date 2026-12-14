@@ -1,0 +1,116 @@
+name: Cloud Build & Export (Godot CI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      godot_ci_tag:
+        description: "barichello/godot-ci Docker image tag (e.g. 4.7.2 or 4.8)"
+        required: true
+        default: "4.7.2"
+        type: string
+
+env:
+  EXPORT_NAME: WordSparkESL
+
+jobs:
+  test:
+    name: Headless Import & Automated Tests
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Sync Godot Templates & Config to Container HOME
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot
+          [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
+          [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
+
+      - name: Import Project Resources
+        run: godot --headless --path . --import
+
+      - name: Compile Check & Run Headless Tests
+        timeout-minutes: 5
+        run: |
+          godot --headless --path . --script .agents/skills/godot-gdscript/assets/check_scripts_compile.gd
+          godot --headless --path . --script res://tests/test_runner.gd > test.log 2> test.err
+          godot --headless --path . --script res://tests/test_ui_layout.gd > ui.log 2> ui.err
+
+      - name: Show Test Logs
+        if: always()
+        run: |
+          [ -f test.log ] && cat test.log
+          [ -f test.err ] && cat test.err
+          [ -f ui.log ] && cat ui.log
+          [ -f ui.err ] && cat ui.err
+
+  export-android:
+    name: Export Android Debug APK
+    needs: test
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Export Templates & Android Keystore
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build/android
+          [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
+          [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
+          ls -la ~/.local/share/godot/export_templates ~/.config/godot
+          if [ ! -f /root/debug.keystore ]; then
+            keytool -genkey -v -keystore /root/debug.keystore -alias androiddebugkey \
+              -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Import Project Resources
+        run: godot --headless --path . --import
+
+      - name: Export Android APK
+        run: |
+          godot --headless --verbose --path . --export-debug "Android" "build/android/${{ env.EXPORT_NAME }}-debug.apk"
+          test -s "build/android/${{ env.EXPORT_NAME }}-debug.apk"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordSparkESL-android-debug
+          path: build/android/${{ env.EXPORT_NAME }}-debug.apk
+
+  export-windows:
+    name: Export Windows Standalone EXE
+    needs: test
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Export Templates & Config
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build/windows
+          [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
+          [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
+
+      - name: Import Project Resources
+        run: godot --headless --path . --import
+
+      - name: Export Windows Release EXE
+        run: |
+          godot --headless --verbose --path . --export-release "Windows Desktop" "build/windows/${{ env.EXPORT_NAME }}.exe"
+          test -s "build/windows/${{ env.EXPORT_NAME }}.exe"
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordSparkESL-windows
+          path: build/windows/*
