@@ -66,8 +66,8 @@ func _initialize() -> void:
 		ui.word_book_panel.close_btn.pressed.emit()
 		await process_frame
 
-		# Open & verify HowToPlayPanel across all 3 pages
-		ui._on_help_pressed()
+		# Open & verify HowToPlayPanel across all 3 pages (opened from SetupHelpBtn)
+		ui._on_help_pressed(ui.setup_help_btn)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP1")
 		ui.how_to_play_panel.next_btn.pressed.emit()

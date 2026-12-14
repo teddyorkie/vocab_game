@@ -4,6 +4,7 @@ extends Node
 
 signal lobby_updated(players: Dictionary, host_settings: Dictionary)
 signal room_info_received(info: Dictionary)
+signal relay_availability_checked(available: bool, message: String)
 signal connection_status_changed(status_text: String, is_connected: bool)
 signal round_started(round_index: int, total_rounds: int, word_entry: Dictionary, scrambled_letters: Array, is_boss: bool, settings: Dictionary)
 signal timer_synced(time_left: float, total_time: float)
@@ -11,6 +12,11 @@ signal auto_assist_received(slot_index: int, letter: String)
 signal round_finished(winner_id: int, winner_name: String, points_awarded: int, reason: String, scores: Dictionary, streaks: Dictionary, hearts: Dictionary, word_entry: Dictionary)
 signal player_penalized(peer_id: int, hearts_left: int, lockout_sec: float)
 signal match_ended(scores: Dictionary, streaks: Dictionary, hearts: Dictionary, players: Dictionary, reason: String)
+signal rematch_requested(host_name: String, settings: Dictionary)
+signal rematch_status_updated(status_text: String)
+signal rematch_declined_notice(decliner_names: PackedStringArray, remaining_count: int)
+signal rematch_ready(settings: Dictionary)
+signal rematch_cancelled(reason: String)
 signal session_aborted(reason: String)
 
 enum TransportMode { LAN_ENET, ONLINE_RELAY }
@@ -58,9 +64,14 @@ var _peer_skipped: Dictionary = {}
 var _active_word_entry: Dictionary = {}
 var _feedback_advance_timer := 0.0
 var _waiting_next_round := false
+var _rematch_active := false
+var _rematch_pending_peers: Array[int] = []
+var _rematch_accepted_peers: Array[int] = []
+var _rematch_declined_names: PackedStringArray = PackedStringArray()
 
 
 func _ready() -> void:
+	randomize()
 	_ws_transport = WsRelayTransport.new()
 	_ws_transport.name = "WsRelayTransport"
 	add_child(_ws_transport)
@@ -71,6 +82,7 @@ func _ready() -> void:
 	_ws_transport.peer_left.connect(_on_ws_peer_left)
 	_ws_transport.packet_received.connect(_on_ws_packet_received)
 	_ws_transport.room_info_received.connect(func(info: Dictionary) -> void: room_info_received.emit(info))
+	_ws_transport.relay_availability_checked.connect(func(ok: bool, msg: String) -> void: relay_availability_checked.emit(ok, msg))
 	_ws_transport.transport_error.connect(_on_ws_error)
 	_ws_transport.disconnected.connect(_on_ws_disconnected)
 
@@ -185,11 +197,11 @@ func join_room(player_name: String, code_or_address: String, mode: TransportMode
 			return ERR_INVALID_PARAMETER
 		is_mp_active = true
 		current_room_code = code
-		var err := _ws_transport.join_room(relay_url, code, local_player_name)
-		if err != OK:
+		var ws_err := _ws_transport.join_room(relay_url, code, local_player_name)
+		if ws_err != OK:
 			is_mp_active = false
-			connection_status_changed.emit("Relay error: %s" % error_string(err), false)
-			return err
+			connection_status_changed.emit("Relay error: %s" % error_string(ws_err), false)
+			return ws_err
 		connection_status_changed.emit("Joining room %s via relay..." % code, false)
 		return OK
 
@@ -219,6 +231,10 @@ func leave_room() -> void:
 	_round_active = false
 	_round_resolved = false
 	_waiting_next_round = false
+	_rematch_active = false
+	_rematch_pending_peers.clear()
+	_rematch_accepted_peers.clear()
+	_rematch_declined_names = PackedStringArray()
 	players.clear()
 	_match_roster.clear()
 	_match_in_progress = false
@@ -228,6 +244,15 @@ func leave_room() -> void:
 		_ws_transport.close_transport()
 	if not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+
+func check_relay_availability(custom_relay_url: String = "") -> Error:
+	if not custom_relay_url.strip_edges().is_empty():
+		relay_url = custom_relay_url.strip_edges()
+	var err := _ws_transport.probe_relay(relay_url)
+	if err != OK:
+		relay_availability_checked.emit(false, "Relay server not available. Can only play Solo mode.")
+	return err
 
 
 func query_room_info(code: String, custom_relay_url: String = "") -> Error:
@@ -253,9 +278,26 @@ func update_host_settings(settings: Dictionary) -> void:
 			_ws_transport.update_room_metadata(host_settings)
 
 
+func _format_filter_value(val: Variant) -> String:
+	if val is Array:
+		var arr := val as Array
+		if arr.is_empty():
+			return "All"
+		var parts: PackedStringArray = PackedStringArray()
+		for item: Variant in arr:
+			var s := str(item).strip_edges()
+			if s == "All":
+				return "All"
+			if not s.is_empty():
+				parts.append(s)
+		return "All" if parts.is_empty() else ", ".join(parts)
+	var single := str(val).strip_edges()
+	return "All" if single.is_empty() else single
+
+
 func format_settings_summary(settings: Dictionary) -> String:
-	var cefr := str(settings.get("cefr", "All"))
-	var topic := str(settings.get("topic", "All"))
+	var cefr := _format_filter_value(settings.get("cefr", "All"))
+	var topic := _format_filter_value(settings.get("topic", "All"))
 	var length := int(settings.get("session_length", 5))
 	var timer_on := bool(settings.get("timer_enabled", true))
 	var timer_str := "%ds Timer" % int(settings.get("timer_seconds", 20)) if timer_on else "No Timer"
@@ -284,6 +326,7 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 		var solved_list: Array[String] = []
 		rec["solved_words"] = solved_list
 		_match_roster[pid] = rec.duplicate(true)
+	_broadcast_lobby_sync()
 	advance_to_next_round()
 
 
@@ -376,6 +419,98 @@ func request_next_round() -> void:
 		advance_to_next_round()
 
 
+func request_rematch(updated_settings: Dictionary = {}) -> void:
+	if not is_mp_active or not is_authority_host():
+		return
+	if not updated_settings.is_empty():
+		host_settings = updated_settings.duplicate(true)
+	_rematch_pending_peers.clear()
+	_rematch_accepted_peers.clear()
+	_rematch_declined_names = PackedStringArray()
+	for pid: Variant in players.keys():
+		var peer_id := int(pid)
+		if peer_id != 1:
+			_rematch_pending_peers.append(peer_id)
+
+	if _rematch_pending_peers.is_empty():
+		_rematch_active = false
+		rematch_cancelled.emit("No other players remain in the room.")
+		return
+
+	_rematch_active = true
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({
+			"op": "rematch_invite",
+			"host_name": local_player_name,
+			"settings": host_settings,
+		}, false)
+	else:
+		for peer_id: int in _rematch_pending_peers:
+			_rpc_rematch_invite.rpc_id(peer_id, local_player_name, host_settings)
+	rematch_status_updated.emit("Waiting for %d player(s) to respond..." % _rematch_pending_peers.size())
+
+
+func respond_rematch(accepted: bool) -> void:
+	if not is_mp_active or is_authority_host():
+		return
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.send_to_host({"op": "rematch_reply", "accepted": accepted})
+	else:
+		_rpc_rematch_reply.rpc_id(1, accepted)
+
+
+func _server_handle_rematch_reply(sender_id: int, accepted: bool) -> void:
+	if not is_authority_host() or not _rematch_active:
+		return
+	if not _rematch_pending_peers.has(sender_id):
+		return
+	_rematch_pending_peers.erase(sender_id)
+	if accepted:
+		if not _rematch_accepted_peers.has(sender_id):
+			_rematch_accepted_peers.append(sender_id)
+	else:
+		var pname := str((players.get(sender_id, {}) as Dictionary).get("name", "Player %d" % sender_id))
+		_rematch_declined_names.append(pname)
+		players.erase(sender_id)
+		_broadcast_lobby_sync()
+		if transport_mode == TransportMode.ONLINE_RELAY:
+			_ws_transport.send_to_peer(sender_id, {"op": "rematch_bye"})
+		else:
+			_rpc_rematch_bye.rpc_id(sender_id)
+	_evaluate_rematch_progress()
+
+
+func _handle_rematch_peer_disconnect(peer_id: int, peer_name: String) -> void:
+	if not is_authority_host() or not _rematch_active:
+		return
+	if _rematch_pending_peers.has(peer_id):
+		_rematch_pending_peers.erase(peer_id)
+		_rematch_declined_names.append(peer_name)
+		_evaluate_rematch_progress()
+	elif _rematch_accepted_peers.has(peer_id):
+		_rematch_accepted_peers.erase(peer_id)
+		_rematch_declined_names.append(peer_name)
+		_evaluate_rematch_progress()
+
+
+func _evaluate_rematch_progress() -> void:
+	if not _rematch_active:
+		return
+	if not _rematch_pending_peers.is_empty():
+		rematch_status_updated.emit("Waiting for %d more player(s)..." % _rematch_pending_peers.size())
+		return
+	_rematch_active = false
+	if not _rematch_declined_names.is_empty():
+		rematch_declined_notice.emit(_rematch_declined_names, _rematch_accepted_peers.size())
+	if not _rematch_accepted_peers.is_empty():
+		rematch_ready.emit(host_settings.duplicate(true))
+	else:
+		var reason := "Other players exited the match."
+		if not _rematch_declined_names.is_empty():
+			reason = "%s declined to play again." % ", ".join(_rematch_declined_names)
+		rematch_cancelled.emit(reason)
+
+
 func build_scrambled_letters(word_upper: String, distractors: Array, is_boss: bool) -> Array[String]:
 	var letters: Array[String] = []
 	for i: int in range(word_upper.length()):
@@ -384,7 +519,13 @@ func build_scrambled_letters(word_upper: String, distractors: Array, is_boss: bo
 		var extra_cap := mini(3, distractors.size())
 		for i: int in range(extra_cap):
 			letters.append(str(distractors[i]).to_upper())
-	letters.shuffle()
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for i: int in range(letters.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap_val: String = letters[i]
+		letters[i] = letters[j]
+		letters[j] = swap_val
 	if letters.size() > 1:
 		var joined := "".join(letters)
 		if joined == word_upper:
@@ -705,10 +846,12 @@ func _on_ws_peer_joined(peer_id: int, peer_name: String) -> void:
 func _on_ws_peer_left(peer_id: int) -> void:
 	if not is_mp_active:
 		return
+	var left_name := str((players.get(peer_id, {}) as Dictionary).get("name", "Player %d" % peer_id))
 	if is_authority_host():
 		_archive_leaver_if_needed(peer_id)
 	players.erase(peer_id)
 	if is_authority_host():
+		_handle_rematch_peer_disconnect(peer_id, left_name)
 		_broadcast_lobby_sync()
 		if (_round_active or _waiting_next_round) and players.size() <= 1:
 			_finish_match("Opponent disconnected.")
@@ -747,9 +890,21 @@ func _on_ws_packet_received(sender_id: int, payload: Dictionary) -> void:
 			"skip_round":
 				_server_handle_skip(sender_id)
 				return
+			"rematch_reply":
+				_server_handle_rematch_reply(sender_id, bool(payload.get("accepted", false)))
+				return
 
 	# Authority -> client handlers (also runs locally on host via call_local simulation)
 	match op:
+		"rematch_invite":
+			if not is_authority_host():
+				var inv_settings: Dictionary = (payload.get("settings", host_settings) as Dictionary).duplicate(true)
+				host_settings = inv_settings
+				rematch_requested.emit(str(payload.get("host_name", "Host")), inv_settings)
+		"rematch_bye":
+			if not is_authority_host():
+				leave_room()
+				session_aborted.emit("Left the room after match.")
 		"sync_lobby":
 			players = _normalize_players_dict(payload.get("players", {}))
 			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
@@ -842,10 +997,12 @@ func _on_peer_disconnected(id: int) -> void:
 	print("MP peer_disconnected ", id)
 	if not is_mp_active or transport_mode != TransportMode.LAN_ENET:
 		return
+	var left_name := str((players.get(id, {}) as Dictionary).get("name", "Player %d" % id))
 	if multiplayer.is_server():
 		_archive_leaver_if_needed(id)
 	players.erase(id)
 	if multiplayer.is_server():
+		_handle_rematch_peer_disconnect(id, left_name)
 		_rpc_sync_lobby.rpc(players, host_settings)
 		if (_round_active or _waiting_next_round) and players.size() <= 1:
 			_finish_match("Opponent disconnected.")
@@ -958,3 +1115,25 @@ func _rpc_round_finished(winner_id: int, winner_name: String, points_awarded: in
 func _rpc_match_ended(scores: Dictionary, streaks: Dictionary, hearts: Dictionary, final_players: Dictionary, reason: String) -> void:
 	players = final_players.duplicate(true)
 	match_ended.emit(scores, streaks, hearts, players.duplicate(true), reason)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_rematch_invite(host_name: String, inv_settings: Dictionary) -> void:
+	host_settings = inv_settings.duplicate(true)
+	rematch_requested.emit(host_name, inv_settings.duplicate(true))
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_rematch_reply(accepted: bool) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 0:
+		sender = 1
+	_server_handle_rematch_reply(sender, accepted)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_rematch_bye() -> void:
+	leave_room()
+	session_aborted.emit("Left the room after match.")

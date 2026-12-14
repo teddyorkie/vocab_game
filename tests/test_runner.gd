@@ -25,6 +25,9 @@ func _initialize() -> void:
 		"test_mp_ui_constraints",
 		"test_summary_order_filters_font_and_mp_leaver",
 		"test_how_to_play_modal",
+		"test_multi_filters_lengths_and_rng",
+		"test_solo_hint_fifty_percent_cap",
+		"test_mobile_keyboard_and_rematch_flow",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -170,10 +173,23 @@ func test_hint_quit_and_join_clear() -> bool:
 
 	# Timed game disables Quit button while timer is running; Hint does not fill/lock answer box
 	scene._set_play_mode(scene.PlayMode.SOLO)
+	scene.set_cefr_selection("B2")
 	scene.timer_enabled_check.button_pressed = true
 	scene.timer_duration_option.select(0)  # 10s
 	scene._on_start_pressed()
 	await process_frame
+	# Ensure a >=7-letter word so 2 auto-assists + 1 manual hint stays < 50%
+	var long_entry: Dictionary = {}
+	for w: Dictionary in scene._word_bank:
+		if str(w.get("word", "")).length() >= 7:
+			long_entry = w
+			break
+	if not long_entry.is_empty():
+		var mp_session: Node = root.get_node("MatchSession")
+		var long_word := str(long_entry.get("word", "")).to_upper()
+		var long_scram: Array = mp_session.call("build_scrambled_letters", long_word, [], false)
+		scene._begin_turn_ui(0, 5, long_entry, long_scram, false, scene._gather_settings())
+		await process_frame
 
 	assert_eq(scene.timer_duration_option.get_item_id(0), 10, "timer option 0 is 10s")
 	assert_eq(scene.timer_duration_option.get_item_id(1), 20, "timer option 1 is 20s")
@@ -295,7 +311,7 @@ func test_five_word_solo_loop() -> bool:
 func test_expanded_word_bank_and_review() -> bool:
 	var main_script: Script = load("res://main.gd")
 	var words: Array[Dictionary] = main_script.load_words_from_file("res://data/words.json")
-	assert_eq(words.size(), 120, "expanded words.json has 120 entries")
+	assert_eq(words.size(), 500, "expanded words.json has 500 entries")
 
 	var counts := {"A1": 0, "A2": 0, "B1": 0, "B2": 0, "C1": 0, "C2": 0}
 	var seen_ids := {}
@@ -309,10 +325,12 @@ func test_expanded_word_bank_and_review() -> bool:
 		if counts.has(lvl):
 			counts[lvl] = int(counts[lvl]) + 1
 
-	assert_eq(dup_ids, 0, "all 120 word IDs are unique")
+	assert_eq(dup_ids, 0, "all 500 word IDs are unique")
 	for lvl: String in ["A1", "A2", "B1", "B2", "C1", "C2"]:
 		assert_true(int(counts[lvl]) > 0, "CEFR %s has words" % lvl)
-	var upper_count := int(counts["B1"]) + int(counts["B2"]) + int(counts["C1"]) + int(counts["C2"])
+	var b1_c1 := int(counts["B1"]) + int(counts["B2"]) + int(counts["C1"])
+	assert_true(b1_c1 >= 400, "B1-C1 has 400 words")
+	var upper_count := b1_c1 + int(counts["C2"])
 	var lower_count := int(counts["A1"]) + int(counts["A2"])
 	assert_true(upper_count > lower_count, "B1-C2 has more words than A1-A2")
 
@@ -372,11 +390,16 @@ func test_word_book_and_settings_panels() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# Open My Word Book
+	# Open My Word Book (chunked pagination: 40 per page)
 	scene._on_word_book_pressed()
 	await process_frame
 	assert_true(scene.word_book_panel.visible, "WordBookPanel opens")
-	assert_true(scene.word_book_panel.count_label.text.find("120") != -1, "WordBookPanel lists 120 words")
+	assert_true(scene.word_book_panel.count_label.text.find("500") != -1, "WordBookPanel reports 500 total words")
+	assert_eq(scene.word_book_panel.list_vbox.get_child_count(), 40, "WordBookPanel loads first 40 words initially")
+	assert_true(scene.word_book_panel.load_more_btn.visible, "WordBookPanel shows Load More button")
+	scene.word_book_panel.load_more_btn.pressed.emit()
+	await process_frame
+	assert_eq(scene.word_book_panel.list_vbox.get_child_count(), 80, "Load More appends next 40 words")
 	scene.word_book_panel.close_btn.pressed.emit()
 	await process_frame
 	assert_true(not scene.word_book_panel.visible, "WordBookPanel closes")
@@ -423,39 +446,40 @@ func test_mp_ui_constraints() -> bool:
 	assert_eq(str(platform.call("get_saved_relay_url")), "ws://192.168.1.50:8765", "saved relay URL preserved across settings update")
 	platform.call("update_settings", prev_settings)
 
-	# 1. Email invite UI and functionality removed; Open Room button hidden
+	# 1. Email invite UI removed; Create Room button visible
 	assert_true(scene.get_node_or_null("%EmailInviteEdit") == null, "EmailInviteEdit removed")
 	assert_true(scene.get_node_or_null("%EmailInviteBtn") == null, "EmailInviteBtn removed")
-	assert_true(not scene.create_room_btn.visible, "Open Room button is hidden")
+	assert_true(scene.create_room_btn.visible and scene.create_room_btn.text == "Create Room", "Create Room button visible with label 'Create Room'")
 
-	# 2. Entering Host Match auto-checks relay server & reports unavailable when no server responds
+	# 2. Entering Host Match probes relay server without auto-creating a room
 	scene.relay_url_edit.text = "ws://127.0.0.1:59999"
 	scene._set_play_mode(scene.PlayMode.HOST_MP)
 	assert_true(scene.filters_grid.visible, "Filter grid stays visible in Host Match")
 	var elapsed := 0.0
-	while bool(mp_session.get("is_mp_active")) and elapsed < 4.0:
+	while scene.room_code_label.text == "Code: Not created" and elapsed < 4.0:
 		await create_timer(0.1).timeout
 		elapsed += 0.1
-	assert_true(not bool(mp_session.get("is_mp_active")), "Host check stops when relay is unavailable")
+	assert_true(not bool(mp_session.get("is_mp_active")), "Host probe does not start active session on failure")
 	assert_eq(scene.room_code_label.text, "Code: Unavailable", "Host room code marks Unavailable on failure")
+	assert_true(scene.create_room_btn.disabled, "Create Room disabled when relay is unavailable")
 	assert_true(scene.copy_code_btn.disabled, "Copy code disabled when relay is unavailable")
 	assert_true(scene.start_button.disabled, "Start Match disabled when relay is unavailable")
 	assert_true(scene.lobby_status_label.text.find("Relay server not available") != -1, "Lobby status warns relay server not available")
 
-	# 3. Join Room hides Filter Grid and shows Multiplayer Panel + format_settings_summary
+	# 3. Join Room hides Filter Grid and shows Multiplayer Panel + multi-value format_settings_summary
 	scene._set_play_mode(scene.PlayMode.JOIN_MP)
 	assert_true(not scene.filters_grid.visible, "Filter grid hidden in Join Room")
 	assert_true(scene.mp_lobby_panel.visible, "Multiplayer panel shown in Join Room")
 	var summary_text: String = mp_session.call("format_settings_summary", {
-		"cefr": "B2",
-		"topic": "Technology",
-		"session_length": 10,
+		"cefr": ["B1", "B2"],
+		"topic": ["Food", "Technology"],
+		"session_length": 25,
 		"timer_enabled": true,
 		"timer_seconds": 30,
 		"clue_mode": 0,
 		"wrong_penalty": "lockout",
 	})
-	assert_true(summary_text.find("B2") != -1 and summary_text.find("Technology") != -1 and summary_text.find("30s Timer") != -1, "format_settings_summary includes CEFR, topic, timer")
+	assert_true(summary_text.find("B1, B2") != -1 and summary_text.find("Food, Technology") != -1 and summary_text.find("25 Words") != -1, "format_settings_summary formats multi-select filters & 25 words")
 
 	# 4. Hint button is disabled in multiplayer turns
 	mp_session.set("is_mp_active", true)
@@ -553,14 +577,16 @@ func test_how_to_play_modal() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# ? button visible at top-left in Setup, Game, and Summary screens
-	assert_true(scene.help_btn.visible and scene.help_btn.text == "?", "? Help button visible on SetupView")
-	assert_true(scene.help_btn.global_position.x < 100.0 and scene.help_btn.global_position.y < 100.0, "? button positioned top-left")
+	# ? button sits left of ESL Anagram inside SetupView HeaderHBox, and inside GameView TopHudHBox
+	assert_true(scene.get_node_or_null("%GlobalTopBar") == null, "Standalone GlobalTopBar removed")
+	assert_true(scene.setup_help_btn.is_visible_in_tree() and scene.setup_help_btn.text == "?", "SetupHelpBtn visible on SetupView")
+	var title_lbl := scene.setup_help_btn.get_parent().get_node_or_null("TitleLabel") as Label
+	assert_true(title_lbl != null and scene.setup_help_btn.get_index() < title_lbl.get_index(), "SetupHelpBtn placed to the left of TitleLabel")
 
-	scene._on_help_pressed()
+	scene.setup_help_btn.pressed.emit()
 	await process_frame
 	var panel: Control = scene.how_to_play_panel
-	assert_true(panel.visible, "HowToPlayPanel opens")
+	assert_true(panel.visible, "HowToPlayPanel opens from SetupHelpBtn")
 	assert_eq(int(panel.call("get_page_count")), 3, "HowToPlayPanel has 3 pages")
 	assert_eq(str(panel.page_label.text), "Page 1 / 3", "Starts on Page 1 / 3")
 	assert_true(panel.prev_btn.disabled, "Back disabled on Page 1")
@@ -590,14 +616,172 @@ func test_how_to_play_modal() -> bool:
 	await process_frame
 	assert_true(not panel.visible, "HowToPlayPanel closes cleanly")
 
-	# Verify ? button stays visible on GameView and SummaryView
+	# Verify GameHelpBtn works inside GameView and reuses same HowToPlayPanel
 	scene._on_start_pressed()
 	await process_frame
-	assert_true(scene.help_btn.is_visible_in_tree(), "? button visible in GameView")
-	scene._show_solo_summary()
+	assert_true(scene.game_help_btn.is_visible_in_tree() and scene.game_help_btn.text == "?", "GameHelpBtn visible in GameView")
+	scene.game_help_btn.pressed.emit()
 	await process_frame
-	assert_true(scene.help_btn.is_visible_in_tree(), "? button visible in SummaryView")
+	assert_true(panel.visible, "HowToPlayPanel opens from GameHelpBtn")
+	panel.close_btn.pressed.emit()
+	await process_frame
 
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_multi_filters_lengths_and_rng() -> bool:
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# 1. Session lengths include 5, 10, 25, 40
+	var length_ids: Array[int] = []
+	for i: int in range(scene.length_option.item_count):
+		length_ids.append(scene.length_option.get_item_id(i))
+	assert_eq(length_ids, [5, 10, 25, 40], "Session lengths support 5, 10, 25, 40 words")
+
+	# 2. Multi-select CEFR & mutual exclusion with All
+	assert_eq(scene.get_cefr_selection(), ["All"], "CEFR starts at All")
+	scene.toggle_filter_option(scene.cefr_option, 3)  # B1
+	scene.toggle_filter_option(scene.cefr_option, 4)  # B2
+	assert_eq(scene.get_cefr_selection(), ["B1", "B2"], "Selecting B1 and B2 unchecks All")
+	assert_true(not scene.cefr_option.get_popup().is_item_checked(0), "All item unchecked when B1/B2 picked")
+	scene.toggle_filter_option(scene.cefr_option, 0)  # All
+	assert_eq(scene.get_cefr_selection(), ["All"], "Checking All unchecks B1 and B2")
+
+	# Multi-select Topics + Review Missed mutual exclusion
+	scene.toggle_filter_option(scene.topic_option, 2)
+	scene.toggle_filter_option(scene.topic_option, 3)
+	assert_eq(scene.get_topic_selection().size(), 2, "Multiple topics can be checked together")
+	scene.toggle_filter_option(scene.topic_option, 1)  # Review Missed
+	assert_eq(scene.get_topic_selection(), ["Review Missed"], "Review Missed unchecks other topics")
+	scene.toggle_filter_option(scene.topic_option, 0)  # All
+	assert_eq(scene.get_topic_selection(), ["All"], "All unchecks Review Missed")
+
+	# 3. select_session_words supports multi-CEFR/Topic & prioritizes non-recent words
+	var main_script: Script = load("res://main.gd")
+	var sub_q: Array[Dictionary] = main_script.select_session_words(scene._word_bank, ["B1", "B2"], ["Food", "Technology"], 10)
+	assert_eq(sub_q.size(), 10, "Multi-filter selects 10 words cleanly")
+	for item: Dictionary in sub_q:
+		assert_true(str(item.get("cefr", "")) in ["B1", "B2"] and str(item.get("topic", "")) in ["Food", "Technology"], "Picked word matches multi-select filters")
+
+	var first_ids: Array[String] = []
+	for item: Dictionary in sub_q:
+		first_ids.append(str(item.get("id", "")))
+	var second_q: Array[Dictionary] = main_script.select_session_words(scene._word_bank, ["B1", "B2"], ["Food", "Technology"], 10, {}, first_ids)
+	var overlap := 0
+	for item: Dictionary in second_q:
+		if first_ids.has(str(item.get("id", ""))):
+			overlap += 1
+	assert_eq(overlap, 0, "Recent words excluded while sufficient fresh words remain")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_solo_hint_fifty_percent_cap() -> bool:
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# 4-letter word -> capped after 2 reveals (2/4 == 50%)
+	var w4 := {"id": "test_four", "word": "quiz", "cefr": "B1", "topic": "School", "definition": "Short test", "synonym_hint": "test", "example": "Pop quiz!", "distractors": ["r", "n"], "boss_eligible": false}
+	scene._begin_turn_ui(0, 5, w4, ["Q", "U", "I", "Z"], false, scene._gather_settings())
+	assert_true(not scene.hint_button.disabled, "4-letter word starts with Hint enabled")
+	scene._on_hint_pressed()
+	assert_eq(scene._revealed_count(), 1, "1st Hint reveals 1 letter (1/4)")
+	assert_true(not scene.hint_button.disabled, "Still < 50% (1/4) keeps Hint enabled")
+	scene._on_hint_pressed()
+	assert_eq(scene._revealed_count(), 2, "2nd Hint reveals 2nd letter (2/4)")
+	assert_true(scene.hint_button.disabled, "Hint disabled once 50% (2/4) revealed")
+	scene._on_hint_pressed()
+	assert_eq(scene._revealed_count(), 2, "Extra Hint click ignored when capped")
+
+	# 5-letter word with auto-assist -> disables Hint automatically at 3/5 (>= 50%)
+	var w5 := {"id": "test_five", "word": "apple", "cefr": "A1", "topic": "Food", "definition": "Crisp fruit", "synonym_hint": "fruit", "example": "Red apple", "distractors": ["m", "t"], "boss_eligible": false}
+	scene._begin_turn_ui(0, 5, w5, ["A", "P", "P", "L", "E"], false, scene._gather_settings())
+	scene._trigger_solo_auto_assist()
+	scene._trigger_solo_auto_assist()
+	assert_true(not scene.hint_button.disabled, "2/5 revealed (<50%) still allows 1 Hint")
+	scene._trigger_solo_auto_assist()
+	assert_eq(scene._revealed_count(), 3, "3rd auto-assist brings revealed to 3/5")
+	assert_true(scene.hint_button.disabled, "Auto-assist crossing 50% disables Hint button")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_mobile_keyboard_and_rematch_flow() -> bool:
+	var scene: Control = load("res://main.tscn").instantiate()
+	var mp_session: Node = root.get_node("MatchSession")
+	root.add_child(scene)
+	await process_frame
+
+	# 1. Mobile keyboard lift expands SafeMargin bottom padding & collapses back to 20
+	assert_eq(int(scene.safe_margin.get_theme_constant("margin_bottom")), 20, "Baseline bottom safe margin is 20px")
+	scene._set_play_mode(scene.PlayMode.JOIN_MP)
+	scene.join_code_edit.grab_focus()
+	scene._virtual_keyboard_override_px = 300
+	scene._poll_virtual_keyboard()
+	await process_frame
+	assert_true(int(scene.safe_margin.get_theme_constant("margin_bottom")) >= 320, "Virtual keyboard adds dynamic bottom inset to SafeMargin")
+	scene._virtual_keyboard_override_px = 0
+	scene._poll_virtual_keyboard()
+	await process_frame
+	assert_eq(int(scene.safe_margin.get_theme_constant("margin_bottom")), 20, "Bottom safe margin resets when keyboard closes")
+	scene._virtual_keyboard_override_px = -1
+
+	# 2. Rematch protocol: partial decline continues with remaining players
+	mp_session.call("leave_room")
+	mp_session.set("is_mp_active", true)
+	mp_session.set("transport_mode", mp_session.TransportMode.ONLINE_RELAY)
+	mp_session._ws_transport.set("_is_host", true)
+	mp_session.set("host_settings", scene._gather_settings())
+	mp_session.set("players", {
+		1: mp_session.call("_make_player_record", "Host"),
+		2: mp_session.call("_make_player_record", "Alice"),
+		3: mp_session.call("_make_player_record", "Bob"),
+	})
+	var notice_holder := {"declined": PackedStringArray(), "remaining": -1, "ready_count": 0, "cancelled": ""}
+	var on_declined := func(names: PackedStringArray, rem: int) -> void:
+		notice_holder["declined"] = names
+		notice_holder["remaining"] = rem
+	var on_ready := func(_s: Dictionary) -> void:
+		notice_holder["ready_count"] = int(notice_holder["ready_count"]) + 1
+	var on_cancelled := func(r: String) -> void:
+		notice_holder["cancelled"] = r
+
+	mp_session.rematch_declined_notice.connect(on_declined)
+	mp_session.rematch_ready.connect(on_ready)
+	mp_session.rematch_cancelled.connect(on_cancelled)
+
+	mp_session.call("request_rematch", {})
+	mp_session.call("_server_handle_rematch_reply", 2, true)
+	mp_session.call("_server_handle_rematch_reply", 3, false)
+	assert_eq(Array(notice_holder["declined"]), ["Bob"], "Decliner Bob recorded in notice")
+	assert_eq(int(notice_holder["remaining"]), 1, "1 remaining accepted player triggers rematch_ready")
+	assert_eq(int(notice_holder["ready_count"]), 1, "Rematch proceeds with remaining accepted players")
+	assert_true(not (mp_session.get("players") as Dictionary).has(3), "Decliner removed from room players")
+
+	# 3. Full decline cancels rematch cleanly & OK returns Host to Setup
+	notice_holder["cancelled"] = ""
+	mp_session.call("request_rematch", {})
+	mp_session.call("_server_handle_rematch_reply", 2, false)
+	assert_true(str(notice_holder["cancelled"]).find("Alice") != -1, "All-declined triggers rematch_cancelled")
+	scene._on_mp_rematch_cancelled(str(notice_holder["cancelled"]))
+	assert_true(scene.rematch_notice_overlay.visible, "Host sees RematchNoticeOverlay on full decline")
+	scene._on_rematch_notice_ok_pressed()
+	await process_frame
+	assert_true(scene.setup_view.visible and not scene.rematch_notice_overlay.visible, "Confirming rematch notice returns Host to Setup")
+
+	mp_session.rematch_declined_notice.disconnect(on_declined)
+	mp_session.rematch_ready.disconnect(on_ready)
+	mp_session.rematch_cancelled.disconnect(on_cancelled)
+	mp_session.call("leave_room")
 	scene.queue_free()
 	await process_frame
 	return true

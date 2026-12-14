@@ -62,6 +62,23 @@ static func build_theme(font_scale: float = 1.18) -> Theme:
 	theme.set_color("font_color", "OptionButton", COL_TEXT)
 	theme.set_font_size("font_size", "OptionButton", roundi(18.0 * s))
 
+	theme.set_stylebox("normal", "MenuButton", btn_normal)
+	theme.set_stylebox("hover", "MenuButton", btn_hover)
+	theme.set_stylebox("pressed", "MenuButton", btn_pressed)
+	theme.set_stylebox("focus", "MenuButton", btn_focus)
+	theme.set_stylebox("disabled", "MenuButton", btn_disabled)
+	theme.set_color("font_color", "MenuButton", COL_TEXT)
+	theme.set_font_size("font_size", "MenuButton", roundi(18.0 * s))
+
+	var popup_sb := _make_box(COL_PANEL, COL_PANEL_BORDER, 2, 10, 8)
+	var popup_hover_sb := _make_box(COL_BTN_HOVER, COL_FOCUS, 1, 8, 6)
+	theme.set_stylebox("panel", "PopupMenu", popup_sb)
+	theme.set_stylebox("hover", "PopupMenu", popup_hover_sb)
+	theme.set_color("font_color", "PopupMenu", COL_TEXT)
+	theme.set_color("font_hover_color", "PopupMenu", COL_TEXT)
+	theme.set_font_size("font_size", "PopupMenu", roundi(18.0 * s))
+	theme.set_constant("v_separation", "PopupMenu", 8)
+
 	var edit_sb := _make_box(Color(0.10, 0.19, 0.38), COL_PANEL_BORDER, 2, 12, 10)
 	var edit_focus := _make_box(Color(0.12, 0.23, 0.45), COL_FOCUS, 3, 12, 10)
 	theme.set_stylebox("normal", "LineEdit", edit_sb)

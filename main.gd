@@ -14,7 +14,9 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 
 # Setup / Lobby nodes
 @onready var safe_margin: MarginContainer = %SafeMargin
-@onready var help_btn: Button = %HelpBtn
+@onready var scroll_wrap: ScrollContainer = %ScrollWrap
+@onready var setup_help_btn: Button = %SetupHelpBtn
+@onready var game_help_btn: Button = %GameHelpBtn
 @onready var setup_view: PanelContainer = %SetupView
 @onready var filters_grid: GridContainer = %FiltersGrid
 @onready var best_stats_label: Label = %BestStatsLabel
@@ -24,8 +26,8 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var solo_mode_btn: Button = %SoloModeBtn
 @onready var host_mode_btn: Button = %HostModeBtn
 @onready var join_mode_btn: Button = %JoinModeBtn
-@onready var cefr_option: OptionButton = %CefrOption
-@onready var topic_option: OptionButton = %TopicOption
+@onready var cefr_option: MenuButton = %CefrOption
+@onready var topic_option: MenuButton = %TopicOption
 @onready var clue_option: OptionButton = %ClueOption
 @onready var length_option: OptionButton = %LengthOption
 @onready var timer_enabled_check: CheckButton = %TimerEnabledCheck
@@ -97,6 +99,14 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var quit_confirm_overlay: Control = %QuitConfirmOverlay
 @onready var cancel_quit_btn: Button = %CancelQuitBtn
 @onready var confirm_quit_btn: Button = %ConfirmQuitBtn
+@onready var rematch_confirm_overlay: Control = %RematchConfirmOverlay
+@onready var rematch_invite_body: Label = %RematchInviteBody
+@onready var accept_rematch_btn: Button = %AcceptRematchBtn
+@onready var decline_rematch_btn: Button = %DeclineRematchBtn
+@onready var rematch_notice_overlay: Control = %RematchNoticeOverlay
+@onready var rematch_notice_title: Label = %RematchNoticeTitle
+@onready var rematch_notice_body: Label = %RematchNoticeBody
+@onready var rematch_notice_ok_btn: Button = %RematchNoticeOkBtn
 @onready var fireworks_layer: Control = %FireworksLayer
 @onready var word_book_panel: Control = %WordBookPanel
 @onready var settings_panel: Control = %SettingsPanel
@@ -150,9 +160,23 @@ var _auto_hints_used := 0
 var _lockout_left := 0.0
 var _syncing_settings_ui := false
 var _last_queried_code := ""
+var _selected_cefrs: Array[String] = ["All"]
+var _selected_topics: Array[String] = ["All"]
+var _cefr_items: Array[String] = ["All", "A1", "A2", "B1", "B2", "C1", "C2"]
+var _topic_items: Array[String] = []
+var _recent_word_ids: Array[String] = []
+var _safe_area_margins: Dictionary = {"left": 0, "top": 0, "right": 0, "bottom": 0}
+var _virtual_keyboard_override_px := -1
+var _last_kb_bottom_px := -1
+var _help_return_btn: Button
+var _relay_available := false
+var _rematch_cancelled_exit := false
+var _pending_decline_exit := false
+var _last_rematch_notice := ""
 
 
 func _ready() -> void:
+	randomize()
 	_apply_accessibility_settings(Platform.get_settings())
 	_sfx_streams = SoundBank.build_all()
 	if music_player != null and _sfx_streams.has(&"chill_bgm"):
@@ -168,7 +192,8 @@ func _ready() -> void:
 	skip_button.add_theme_stylebox_override("normal", GameUITheme.make_skip_button_style())
 	play_again_button.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
 	boss_badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
-	help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+	setup_help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+	game_help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
 	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
 	_load_word_bank()
@@ -194,6 +219,7 @@ func _apply_accessibility_settings(s: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	_poll_virtual_keyboard()
 	if not _round_active:
 		return
 	if not MatchSession.is_mp_active and (how_to_play_panel.visible or quit_confirm_overlay.visible):
@@ -303,31 +329,96 @@ static func load_words_from_file(path: String) -> Array[Dictionary]:
 	return result
 
 
-static func select_session_words(bank: Array[Dictionary], cefr_filter: String, topic_filter: String, count: int, mastery_map: Dictionary = {}) -> Array[Dictionary]:
+static func _normalize_filter_list(raw: Variant) -> Array[String]:
+	var out: Array[String] = []
+	if raw is Array:
+		for item: Variant in (raw as Array):
+			var s := str(item).strip_edges()
+			if s == "All":
+				return ["All"]
+			if not s.is_empty() and not out.has(s):
+				out.append(s)
+	else:
+		var single := str(raw).strip_edges()
+		if single.is_empty() or single == "All":
+			return ["All"]
+		if single.contains(","):
+			for piece: String in single.split(","):
+				var clean := piece.strip_edges()
+				if not clean.is_empty() and not out.has(clean):
+					out.append(clean)
+		else:
+			out.append(single)
+	if out.is_empty():
+		return ["All"]
+	return out
+
+
+static func _shuffle_with_rng(items: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var out := items.duplicate()
+	for i: int in range(out.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Dictionary = out[i]
+		out[i] = out[j]
+		out[j] = tmp
+	return out
+
+
+static func _prioritize_non_recent(items: Array[Dictionary], recent_ids: Array[String], rng: RandomNumberGenerator, preserve_order: bool = false) -> Array[Dictionary]:
+	if recent_ids.is_empty():
+		return items.duplicate() if preserve_order else _shuffle_with_rng(items, rng)
+	var fresh: Array[Dictionary] = []
+	var stale: Array[Dictionary] = []
+	for entry: Dictionary in items:
+		var wid := str(entry.get("id", ""))
+		if not wid.is_empty() and recent_ids.has(wid):
+			stale.append(entry)
+		else:
+			fresh.append(entry)
+	if not preserve_order:
+		fresh = _shuffle_with_rng(fresh, rng)
+		stale = _shuffle_with_rng(stale, rng)
+	var combined: Array[Dictionary] = []
+	combined.append_array(fresh)
+	combined.append_array(stale)
+	return combined
+
+
+static func select_session_words(bank: Array[Dictionary], cefr_filter: Variant, topic_filter: Variant, count: int, mastery_map: Dictionary = {}, recent_ids: Array[String] = []) -> Array[Dictionary]:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+
+	var cefr_list := _normalize_filter_list(cefr_filter)
+	var topic_list := _normalize_filter_list(topic_filter)
+	var cefr_all := (cefr_list.size() == 1 and cefr_list[0] == "All")
+	var topic_all := (topic_list.size() == 1 and topic_list[0] == "All")
+	var review_missed := (topic_list.has("Review Missed"))
+
 	var pool: Array[Dictionary] = []
-	if topic_filter == "Review Missed":
+	if review_missed:
 		var missed_pool: Array[Dictionary] = []
 		for entry: Dictionary in bank:
-			var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
+			var c_ok := cefr_all or cefr_list.has(str(entry.get("cefr", "")))
 			if not c_ok:
 				continue
 			var rec: Dictionary = mastery_map.get(str(entry.get("id", "")), {})
 			if int(rec.get("missed", 0)) > int(rec.get("solved", 0)) or int(rec.get("missed", 0)) > 0:
 				missed_pool.append(entry)
-		missed_pool.shuffle()
+		missed_pool = _prioritize_non_recent(missed_pool, recent_ids, rng, false)
 		pool.append_array(missed_pool)
 		if pool.size() < count:
 			var extra_boss: Array[Dictionary] = []
 			var extra_norm: Array[Dictionary] = []
 			for entry: Dictionary in bank:
-				var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
+				var c_ok := cefr_all or cefr_list.has(str(entry.get("cefr", "")))
 				if c_ok and not pool.has(entry):
 					if bool(entry.get("boss_eligible", false)):
 						extra_boss.append(entry)
 					else:
 						extra_norm.append(entry)
-			extra_norm.shuffle()
-			extra_boss.shuffle()
+			extra_norm = _prioritize_non_recent(extra_norm, recent_ids, rng, false)
+			extra_boss = _prioritize_non_recent(extra_boss, recent_ids, rng, false)
+			extra_boss.reverse()
 			for entry: Dictionary in extra_norm:
 				if pool.size() >= count - 1:
 					break
@@ -341,8 +432,8 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: String, t
 					pool.append(extra_norm.pop_back())
 	else:
 		for entry: Dictionary in bank:
-			var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
-			var t_ok := (topic_filter == "All" or str(entry.get("topic", "")) == topic_filter)
+			var c_ok := cefr_all or cefr_list.has(str(entry.get("cefr", "")))
+			var t_ok := topic_all or topic_list.has(str(entry.get("topic", "")))
 			if c_ok and t_ok:
 				pool.append(entry)
 
@@ -351,7 +442,7 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: String, t
 		for entry: Dictionary in bank:
 			if not pool.has(entry):
 				fallback.append(entry)
-		fallback.shuffle()
+		fallback = _prioritize_non_recent(fallback, recent_ids, rng, false)
 		pool.append_array(fallback)
 
 	var boss_candidates: Array[Dictionary] = []
@@ -362,12 +453,10 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: String, t
 		else:
 			normal_candidates.append(entry)
 
-	if topic_filter != "Review Missed":
-		normal_candidates.shuffle()
-		boss_candidates.shuffle()
-	else:
-		# pop_back() reads from the end; reverse so missed boss words stay first among bosses
-		boss_candidates.reverse()
+	if not review_missed:
+		normal_candidates = _prioritize_non_recent(normal_candidates, recent_ids, rng, false)
+		boss_candidates = _prioritize_non_recent(boss_candidates, recent_ids, rng, false)
+	boss_candidates.reverse()  # pop_back() picks priority item from the end
 
 	var chosen: Array[Dictionary] = []
 	var target_count := mini(count, pool.size())
@@ -390,21 +479,19 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: String, t
 
 
 func _populate_setup_options() -> void:
-	cefr_option.clear()
-	for lvl: String in ["All", "A1", "A2", "B1", "B2", "C1", "C2"]:
-		cefr_option.add_item(lvl)
+	_cefr_items = ["All", "A1", "A2", "B1", "B2", "C1", "C2"]
+	_setup_multi_menu(cefr_option, _cefr_items, true)
 
-	topic_option.clear()
-	topic_option.add_item("All")
-	topic_option.add_item("Review Missed")
+	_topic_items = ["All", "Review Missed"]
 	var seen_topics: Array[String] = []
 	for entry: Dictionary in _word_bank:
 		var t := str(entry.get("topic", ""))
 		if not t.is_empty() and not seen_topics.has(t):
 			seen_topics.append(t)
 	seen_topics.sort()
-	for t: String in seen_topics:
-		topic_option.add_item(t)
+	_topic_items.append_array(seen_topics)
+	_setup_multi_menu(topic_option, _topic_items, false)
+	_refresh_multi_filter_ui()
 
 	transport_option.clear()
 	transport_option.add_item("Online (Relay)", MatchSession.TransportMode.ONLINE_RELAY)
@@ -421,6 +508,8 @@ func _populate_setup_options() -> void:
 	length_option.clear()
 	length_option.add_item("5 Words (Test)", 5)
 	length_option.add_item("10 Words", 10)
+	length_option.add_item("25 Words", 25)
+	length_option.add_item("40 Words", 40)
 	length_option.select(0)
 
 	timer_duration_option.clear()
@@ -446,7 +535,8 @@ func _connect_ui_signals() -> void:
 	host_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.HOST_MP))
 	join_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.JOIN_MP))
 	sound_toggle_btn.toggled.connect(_on_sound_toggled)
-	help_btn.pressed.connect(_on_help_pressed)
+	setup_help_btn.pressed.connect(_on_help_pressed.bind(setup_help_btn))
+	game_help_btn.pressed.connect(_on_help_pressed.bind(game_help_btn))
 	word_book_btn.pressed.connect(_on_word_book_pressed)
 	settings_btn.pressed.connect(_on_settings_pressed)
 	how_to_play_panel.closed.connect(_on_help_closed)
@@ -455,8 +545,6 @@ func _connect_ui_signals() -> void:
 	transport_option.item_selected.connect(_on_transport_changed)
 
 	timer_enabled_check.toggled.connect(_on_timer_enabled_toggled)
-	cefr_option.item_selected.connect(_on_any_setting_changed)
-	topic_option.item_selected.connect(_on_any_setting_changed)
 	clue_option.item_selected.connect(_on_any_setting_changed)
 	length_option.item_selected.connect(_on_any_setting_changed)
 	timer_duration_option.item_selected.connect(_on_any_setting_changed)
@@ -465,6 +553,9 @@ func _connect_ui_signals() -> void:
 
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	copy_code_btn.pressed.connect(_on_copy_code_pressed)
+	player_name_edit.focus_entered.connect(_on_setup_edit_focus_entered.bind(player_name_edit))
+	relay_url_edit.focus_entered.connect(_on_setup_edit_focus_entered.bind(relay_url_edit))
+	join_code_edit.focus_entered.connect(_on_setup_edit_focus_entered.bind(join_code_edit))
 	relay_url_edit.text_submitted.connect(_on_relay_url_submitted)
 	relay_url_edit.focus_exited.connect(_on_relay_url_focus_exited)
 	join_code_edit.text_changed.connect(_on_join_code_changed)
@@ -475,6 +566,9 @@ func _connect_ui_signals() -> void:
 	quit_match_button.pressed.connect(_on_quit_match_pressed)
 	cancel_quit_btn.pressed.connect(_on_cancel_quit_pressed)
 	confirm_quit_btn.pressed.connect(_on_confirm_quit_pressed)
+	accept_rematch_btn.pressed.connect(_on_accept_rematch_pressed)
+	decline_rematch_btn.pressed.connect(_on_decline_rematch_pressed)
+	rematch_notice_ok_btn.pressed.connect(_on_rematch_notice_ok_pressed)
 	feedback_audio_button.pressed.connect(_on_audio_pressed)
 	clear_button.pressed.connect(_on_clear_pressed)
 	hint_button.pressed.connect(_on_hint_pressed)
@@ -495,6 +589,7 @@ func _connect_platform_and_network() -> void:
 		vp.size_changed.connect(_on_local_viewport_resized)
 
 	MatchSession.connection_status_changed.connect(_on_mp_status_changed)
+	MatchSession.relay_availability_checked.connect(_on_relay_availability_checked)
 	MatchSession.lobby_updated.connect(_on_mp_lobby_updated)
 	MatchSession.room_info_received.connect(_on_mp_room_info_received)
 	MatchSession.round_started.connect(_on_mp_round_started)
@@ -503,6 +598,11 @@ func _connect_platform_and_network() -> void:
 	MatchSession.round_finished.connect(_on_mp_round_finished)
 	MatchSession.player_penalized.connect(_on_mp_player_penalized)
 	MatchSession.match_ended.connect(_on_mp_match_ended)
+	MatchSession.rematch_requested.connect(_on_mp_rematch_requested)
+	MatchSession.rematch_status_updated.connect(_on_mp_rematch_status_updated)
+	MatchSession.rematch_declined_notice.connect(_on_mp_rematch_declined_notice)
+	MatchSession.rematch_ready.connect(_on_mp_rematch_ready)
+	MatchSession.rematch_cancelled.connect(_on_mp_rematch_cancelled)
 	MatchSession.session_aborted.connect(_on_mp_session_aborted)
 
 
@@ -511,6 +611,7 @@ func _handle_cli_args() -> void:
 	if "--host" in args:
 		_select_option_by_id(transport_option, MatchSession.TransportMode.LAN_ENET)
 		_set_play_mode(PlayMode.HOST_MP)
+		_on_create_room_pressed()
 	elif "--join" in args:
 		var idx := args.find("--join")
 		var addr := args[idx + 1] if idx + 1 < args.size() else "127.0.0.1"
@@ -530,11 +631,68 @@ func _handle_cli_args() -> void:
 
 
 func _apply_safe_area_margins(margins: Dictionary) -> void:
-	safe_margin.add_theme_constant_override("margin_left", BASE_SAFE_MARGIN + int(margins.get("left", 0)))
-	safe_margin.add_theme_constant_override("margin_top", BASE_SAFE_MARGIN + int(margins.get("top", 0)))
-	safe_margin.add_theme_constant_override("margin_right", BASE_SAFE_MARGIN + int(margins.get("right", 0)))
-	safe_margin.add_theme_constant_override("margin_bottom", BASE_SAFE_MARGIN + int(margins.get("bottom", 0)))
+	_safe_area_margins = margins.duplicate(true)
+	safe_margin.add_theme_constant_override("margin_left", BASE_SAFE_MARGIN + int(_safe_area_margins.get("left", 0)))
+	safe_margin.add_theme_constant_override("margin_top", BASE_SAFE_MARGIN + int(_safe_area_margins.get("top", 0)))
+	safe_margin.add_theme_constant_override("margin_right", BASE_SAFE_MARGIN + int(_safe_area_margins.get("right", 0)))
+	_refresh_bottom_safe_margin()
 	_on_local_viewport_resized()
+
+
+func _get_effective_keyboard_height_ui() -> int:
+	var kb_px := _virtual_keyboard_override_px
+	if kb_px < 0:
+		if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+			kb_px = DisplayServer.virtual_keyboard_get_height()
+		else:
+			kb_px = 0
+	if kb_px <= 0:
+		return 0
+	var vp := get_viewport()
+	var scale_y := 1.0
+	var win_h := DisplayServer.window_get_size().y
+	if _virtual_keyboard_override_px < 0 and vp != null and win_h > 0:
+		scale_y = vp.get_visible_rect().size.y / float(win_h)
+	return maxi(0, roundi(float(kb_px) * scale_y))
+
+
+func _refresh_bottom_safe_margin() -> void:
+	var base_bottom := int(_safe_area_margins.get("bottom", 0))
+	var kb_ui := _get_effective_keyboard_height_ui()
+	safe_margin.add_theme_constant_override("margin_bottom", BASE_SAFE_MARGIN + maxi(base_bottom, kb_ui))
+
+
+func _poll_virtual_keyboard() -> void:
+	var kb_ui := _get_effective_keyboard_height_ui()
+	if kb_ui != _last_kb_bottom_px:
+		_last_kb_bottom_px = kb_ui
+		_refresh_bottom_safe_margin()
+		if kb_ui > 0:
+			_ensure_focused_edit_visible.call_deferred()
+
+
+func _on_setup_edit_focus_entered(ctrl: Control) -> void:
+	_ensure_focused_edit_visible.call_deferred(ctrl)
+	if is_inside_tree():
+		var ctrl_ref: WeakRef = weakref(ctrl)
+		get_tree().create_timer(0.18).timeout.connect(func() -> void:
+			var target: Variant = ctrl_ref.get_ref()
+			if target is Control and is_instance_valid(target) and (target as Control).has_focus():
+				_poll_virtual_keyboard()
+				_ensure_focused_edit_visible(target as Control)
+		)
+
+
+func _ensure_focused_edit_visible(target_ctrl: Control = null) -> void:
+	if scroll_wrap == null or not is_inside_tree():
+		return
+	var ctrl := target_ctrl
+	if ctrl == null:
+		var vp := get_viewport()
+		if vp != null:
+			ctrl = vp.gui_get_focus_owner()
+	if ctrl != null and is_instance_valid(ctrl) and ctrl.is_visible_in_tree():
+		scroll_wrap.ensure_control_visible(ctrl)
 
 
 func _on_local_viewport_resized() -> void:
@@ -595,15 +753,46 @@ func _set_play_mode(mode: PlayMode) -> void:
 	elif mode == PlayMode.HOST_MP:
 		start_button.text = "Start Multiplayer Match"
 		start_button.disabled = true
-		room_code_label.text = "Code: Checking server..."
 		copy_code_btn.disabled = true
 		lobby_players_label.text = "Players: None"
 		_refresh_transport_ui()
-		_on_create_room_pressed()
+		_prepare_host_lobby()
 	else:
 		start_button.text = "Waiting for Host to Start..."
 		start_button.disabled = true
 		_refresh_transport_ui()
+
+
+func _prepare_host_lobby() -> void:
+	create_room_btn.visible = true
+	create_room_btn.text = "Create Room"
+	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
+	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
+		_relay_available = false
+		create_room_btn.disabled = true
+		room_code_label.text = "Code: Not created"
+		lobby_status_label.text = "Checking relay server..."
+		MatchSession.check_relay_availability(relay_url_edit.text)
+	else:
+		_relay_available = true
+		create_room_btn.disabled = false
+		room_code_label.text = "Code: Not created"
+		lobby_status_label.text = "Set your name & filters, then tap Create Room."
+
+
+func _on_relay_availability_checked(available: bool, message: String) -> void:
+	if _play_mode != PlayMode.HOST_MP or MatchSession.is_mp_active:
+		return
+	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
+	if mode_id != MatchSession.TransportMode.ONLINE_RELAY:
+		return
+	_relay_available = available
+	create_room_btn.disabled = not available
+	lobby_status_label.text = message
+	if not available:
+		room_code_label.text = "Code: Unavailable"
+	else:
+		room_code_label.text = "Code: Not created"
 
 
 func _set_settings_editable(editable: bool) -> void:
@@ -618,9 +807,108 @@ func _set_settings_editable(editable: bool) -> void:
 	wrong_penalty_option.disabled = not editable
 
 
+func _setup_multi_menu(btn: MenuButton, items: Array[String], is_cefr: bool) -> void:
+	var popup := btn.get_popup()
+	popup.clear()
+	popup.hide_on_checkable_item_selection = false
+	for i: int in range(items.size()):
+		popup.add_check_item(items[i], i)
+	if is_cefr:
+		if not popup.index_pressed.is_connected(_on_cefr_menu_index_pressed):
+			popup.index_pressed.connect(_on_cefr_menu_index_pressed)
+	else:
+		if not popup.index_pressed.is_connected(_on_topic_menu_index_pressed):
+			popup.index_pressed.connect(_on_topic_menu_index_pressed)
+
+
+func _on_cefr_menu_index_pressed(idx: int) -> void:
+	toggle_filter_option(cefr_option, idx)
+
+
+func _on_topic_menu_index_pressed(idx: int) -> void:
+	toggle_filter_option(topic_option, idx)
+
+
+func toggle_filter_option(btn: MenuButton, idx: int) -> void:
+	var popup := btn.get_popup()
+	if idx < 0 or idx >= popup.item_count:
+		return
+	var label := popup.get_item_text(idx)
+	var is_cefr := (btn == cefr_option)
+	var selected_list: Array[String] = _selected_cefrs if is_cefr else _selected_topics
+
+	if label == "All":
+		selected_list = ["All"]
+	elif not is_cefr and label == "Review Missed":
+		selected_list = ["Review Missed"]
+	else:
+		selected_list.erase("All")
+		if not is_cefr:
+			selected_list.erase("Review Missed")
+		if selected_list.has(label):
+			selected_list.erase(label)
+		else:
+			selected_list.append(label)
+		if selected_list.is_empty():
+			selected_list = ["All"]
+
+	if is_cefr:
+		_selected_cefrs = selected_list
+	else:
+		_selected_topics = selected_list
+	_refresh_multi_filter_ui()
+	_on_any_setting_changed(0)
+
+
+func set_cefr_selection(raw: Variant) -> void:
+	_selected_cefrs = _normalize_filter_list(raw)
+	_refresh_multi_filter_ui()
+
+
+func set_topic_selection(raw: Variant) -> void:
+	_selected_topics = _normalize_filter_list(raw)
+	_refresh_multi_filter_ui()
+
+
+func get_cefr_selection() -> Array[String]:
+	return _selected_cefrs.duplicate()
+
+
+func get_topic_selection() -> Array[String]:
+	return _selected_topics.duplicate()
+
+
+func _refresh_multi_filter_ui() -> void:
+	_sync_menu_checks(cefr_option, _selected_cefrs)
+	_sync_menu_checks(topic_option, _selected_topics)
+	if _selected_cefrs == ["All"] or _selected_cefrs.is_empty():
+		cefr_option.text = "All Levels"
+	elif _selected_cefrs.size() <= 2:
+		cefr_option.text = ", ".join(_selected_cefrs)
+	else:
+		cefr_option.text = "%s +%d" % [_selected_cefrs[0], _selected_cefrs.size() - 1]
+
+	if _selected_topics == ["All"] or _selected_topics.is_empty():
+		topic_option.text = "All Topics"
+	elif _selected_topics.size() == 1:
+		topic_option.text = _selected_topics[0]
+	elif _selected_topics.size() == 2:
+		var two := ", ".join(_selected_topics)
+		topic_option.text = two if two.length() <= 18 else "2 Topics"
+	else:
+		topic_option.text = "%d Topics" % _selected_topics.size()
+
+
+func _sync_menu_checks(btn: MenuButton, selected_list: Array[String]) -> void:
+	var popup := btn.get_popup()
+	for i: int in range(popup.item_count):
+		var item_txt := popup.get_item_text(i)
+		popup.set_item_checked(i, selected_list.has(item_txt))
+
+
 func _gather_settings() -> Dictionary:
-	var cefr := cefr_option.get_item_text(cefr_option.selected)
-	var topic := topic_option.get_item_text(topic_option.selected)
+	var cefr_val: Variant = _selected_cefrs[0] if _selected_cefrs.size() == 1 else _selected_cefrs.duplicate()
+	var topic_val: Variant = _selected_topics[0] if _selected_topics.size() == 1 else _selected_topics.duplicate()
 	var clue_mode := clue_option.get_item_id(clue_option.selected)
 	var length := length_option.get_item_id(length_option.selected)
 	var timer_on := timer_enabled_check.button_pressed
@@ -634,8 +922,8 @@ func _gather_settings() -> Dictionary:
 			auto_mode = "semi_order"
 	var penalty := "heart" if wrong_penalty_option.get_item_id(wrong_penalty_option.selected) == 0 else "lockout"
 	return {
-		"cefr": cefr,
-		"topic": topic,
+		"cefr": cefr_val,
+		"topic": topic_val,
 		"clue_mode": clue_mode,
 		"session_length": length,
 		"timer_enabled": timer_on,
@@ -647,8 +935,9 @@ func _gather_settings() -> Dictionary:
 
 func _apply_settings_to_ui(settings: Dictionary) -> void:
 	_syncing_settings_ui = true
-	_select_option_by_text(cefr_option, str(settings.get("cefr", "All")))
-	_select_option_by_text(topic_option, str(settings.get("topic", "All")))
+	_selected_cefrs = _normalize_filter_list(settings.get("cefr", "All"))
+	_selected_topics = _normalize_filter_list(settings.get("topic", "All"))
+	_refresh_multi_filter_ui()
 	_select_option_by_id(clue_option, int(settings.get("clue_mode", ClueMode.BOTH)))
 	_select_option_by_id(length_option, int(settings.get("session_length", 5)))
 	var timer_on := bool(settings.get("timer_enabled", true))
@@ -697,13 +986,17 @@ func _on_any_setting_changed(_arg: Variant) -> void:
 func _on_transport_changed(_idx: int) -> void:
 	_refresh_transport_ui()
 	if _play_mode == PlayMode.HOST_MP:
-		_on_create_room_pressed()
+		if MatchSession.is_mp_active:
+			MatchSession.leave_room()
+		_prepare_host_lobby()
 
 
 func _on_relay_url_submitted(_text: String) -> void:
 	Platform.set_saved_relay_url(relay_url_edit.text)
 	if _play_mode == PlayMode.HOST_MP:
-		_on_create_room_pressed()
+		if MatchSession.is_mp_active:
+			MatchSession.leave_room()
+		_prepare_host_lobby()
 
 
 func _on_relay_url_focus_exited() -> void:
@@ -852,11 +1145,13 @@ func _on_start_pressed() -> void:
 		var settings := _gather_settings()
 		var queue := select_session_words(
 			_word_bank,
-			str(settings["cefr"]),
-			str(settings["topic"]),
+			settings["cefr"],
+			settings["topic"],
 			int(settings["session_length"]),
-			Platform.get_word_mastery_map()
+			Platform.get_word_mastery_map(),
+			_recent_word_ids
 		)
+		_record_recent_words(queue)
 		MatchSession.start_match(queue, settings)
 
 
@@ -864,11 +1159,13 @@ func _start_solo_session() -> void:
 	_active_settings = _gather_settings()
 	_session_words = select_session_words(
 		_word_bank,
-		str(_active_settings["cefr"]),
-		str(_active_settings["topic"]),
+		_active_settings["cefr"],
+		_active_settings["topic"],
 		int(_active_settings["session_length"]),
-		Platform.get_word_mastery_map()
+		Platform.get_word_mastery_map(),
+		_recent_word_ids
 	)
+	_record_recent_words(_session_words)
 	_current_word_idx = -1
 	_score = 0
 	_streak = 0
@@ -882,6 +1179,17 @@ func _start_solo_session() -> void:
 	mp_score_strip.hide()
 	_show_screen(&"game")
 	_advance_solo_word()
+
+
+func _record_recent_words(entries: Array[Dictionary]) -> void:
+	for entry: Dictionary in entries:
+		var wid := str(entry.get("id", ""))
+		if wid.is_empty():
+			continue
+		_recent_word_ids.erase(wid)
+		_recent_word_ids.append(wid)
+	while _recent_word_ids.size() > 160:
+		_recent_word_ids.pop_front()
 
 
 func _advance_solo_word() -> void:
@@ -942,8 +1250,8 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	action_hbox.show()
 	status_banner_label.hide()
 	check_button.disabled = false
-	hint_button.disabled = MatchSession.is_mp_active
 	skip_button.disabled = false
+	_update_hint_button_state()
 
 	_apply_clue_mode(entry, int(settings.get("clue_mode", ClueMode.BOTH)))
 	_rebuild_slots_and_tiles(scrambled)
@@ -1111,6 +1419,7 @@ func _reveal_letter_at(slot_idx: int, animate: bool) -> void:
 			lbl.text = _target_word.substr(slot_idx, 1)
 		if animate:
 			_spawn_hint_circle(cell)
+	_update_hint_button_state()
 
 
 func _spawn_hint_circle(cell: Control) -> void:
@@ -1162,8 +1471,26 @@ func _on_clear_pressed() -> void:
 		_release_slot(i)
 
 
+func _revealed_count() -> int:
+	var count := 0
+	for flag: bool in _revealed_positions:
+		if flag:
+			count += 1
+	return count
+
+
+func _is_hint_limit_reached() -> bool:
+	if _target_word.is_empty():
+		return true
+	return _revealed_count() * 2 >= _target_word.length()
+
+
+func _update_hint_button_state() -> void:
+	hint_button.disabled = (not _round_active) or MatchSession.is_mp_active or _is_hint_limit_reached()
+
+
 func _on_hint_pressed() -> void:
-	if not _round_active or MatchSession.is_mp_active:
+	if not _round_active or MatchSession.is_mp_active or _is_hint_limit_reached():
 		return
 	var pick_info := MatchSession.pick_next_reveal_index("random", _revealed_positions, -1)
 	var pick := int(pick_info.get("index", -1))
@@ -1174,8 +1501,6 @@ func _on_hint_pressed() -> void:
 	_reveal_letter_at(pick, true)
 	Platform.trigger_haptic(&"tap")
 	_play_sfx(&"hint", 0.02)
-	if MatchSession.is_mp_active:
-		MatchSession.report_manual_hint()
 
 
 func _trigger_solo_auto_assist() -> void:
@@ -1332,7 +1657,8 @@ func _on_next_word_pressed() -> void:
 
 func _show_solo_summary() -> void:
 	_round_active = false
-	var topic_used := str(_active_settings.get("topic", "All"))
+	var topic_list := _normalize_filter_list(_active_settings.get("topic", "All"))
+	var topic_used := topic_list[0] if topic_list.size() == 1 else "All"
 	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, _session_words.size(), topic_used, _solved_boss, _solved_cefrs)
 	_stats = Platform.load_stats()
 	relay_url_edit.text = Platform.get_saved_relay_url()
@@ -1493,7 +1819,8 @@ func _on_confirm_quit_pressed() -> void:
 	_show_screen(&"setup")
 
 
-func _on_help_pressed() -> void:
+func _on_help_pressed(source_btn: Button = null) -> void:
+	_help_return_btn = source_btn
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	how_to_play_panel.call("open_guide", 0)
@@ -1507,8 +1834,12 @@ func _on_help_closed() -> void:
 			if not bool(tile_item["used"]):
 				(tile_item["btn"] as Button).grab_focus()
 				return
-	if is_instance_valid(help_btn):
-		help_btn.grab_focus()
+	if is_instance_valid(_help_return_btn) and _help_return_btn.is_visible_in_tree():
+		_help_return_btn.grab_focus()
+	elif setup_view.visible and is_instance_valid(setup_help_btn):
+		setup_help_btn.grab_focus()
+	elif game_view.visible and is_instance_valid(game_help_btn):
+		game_help_btn.grab_focus()
 
 
 func _on_word_book_pressed() -> void:
@@ -1564,11 +1895,107 @@ func _on_pronunciation_requested(_word_text: String, _ipa: String, audio_path: S
 func _on_play_again_pressed() -> void:
 	if MatchSession.is_mp_active:
 		if MatchSession.is_authority_host():
-			_on_start_pressed()
+			_last_rematch_notice = ""
+			_rematch_cancelled_exit = false
+			safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+			safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+			rematch_notice_title.text = "Inviting Players..."
+			rematch_notice_body.text = "Asking connected players to play again..."
+			rematch_notice_ok_btn.hide()
+			rematch_notice_overlay.show()
+			MatchSession.request_rematch(_gather_settings())
 		else:
 			_show_screen(&"setup")
 	else:
 		_start_solo_session()
+
+
+func _on_mp_rematch_requested(host_name: String, inv_settings: Dictionary) -> void:
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	rematch_invite_body.text = "%s wants to play again!\nRules: %s" % [host_name, MatchSession.format_settings_summary(inv_settings)]
+	rematch_confirm_overlay.show()
+	accept_rematch_btn.grab_focus()
+
+
+func _on_accept_rematch_pressed() -> void:
+	rematch_confirm_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	summary_title_label.text = "Accepted! Waiting for Host to start..."
+	play_again_button.hide()
+	MatchSession.respond_rematch(true)
+
+
+func _on_decline_rematch_pressed() -> void:
+	rematch_confirm_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	_pending_decline_exit = true
+	MatchSession.respond_rematch(false)
+	if is_inside_tree():
+		var self_ref: WeakRef = weakref(self)
+		get_tree().create_timer(0.35).timeout.connect(func() -> void:
+			var inst: Variant = self_ref.get_ref()
+			if inst is Node and is_instance_valid(inst) and inst._pending_decline_exit and (inst as Node).is_inside_tree():
+				inst._pending_decline_exit = false
+				if MatchSession.is_mp_active:
+					MatchSession.leave_room()
+				inst._on_mp_session_aborted("You exited the multiplayer rematch.")
+		)
+
+
+func _on_mp_rematch_status_updated(status_text: String) -> void:
+	if rematch_notice_overlay.visible:
+		rematch_notice_body.text = status_text
+
+
+func _on_mp_rematch_declined_notice(decliner_names: PackedStringArray, remaining_count: int) -> void:
+	if remaining_count > 0:
+		_last_rematch_notice = "%s exited — starting with %d remaining player(s)." % [", ".join(decliner_names), remaining_count]
+	else:
+		_last_rematch_notice = "%s declined to play again." % ", ".join(decliner_names)
+
+
+func _on_mp_rematch_ready(settings: Dictionary) -> void:
+	rematch_notice_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	var queue := select_session_words(
+		_word_bank,
+		settings.get("cefr", "All"),
+		settings.get("topic", "All"),
+		int(settings.get("session_length", 5)),
+		Platform.get_word_mastery_map(),
+		_recent_word_ids
+	)
+	_record_recent_words(queue)
+	MatchSession.start_match(queue, settings)
+
+
+func _on_mp_rematch_cancelled(reason: String) -> void:
+	_rematch_cancelled_exit = true
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	rematch_notice_title.text = "Rematch Ended"
+	rematch_notice_body.text = reason
+	rematch_notice_ok_btn.show()
+	rematch_notice_overlay.show()
+	rematch_notice_ok_btn.grab_focus()
+
+
+func _on_rematch_notice_ok_pressed() -> void:
+	rematch_notice_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	if _rematch_cancelled_exit:
+		_rematch_cancelled_exit = false
+		var reason := rematch_notice_body.text
+		if MatchSession.is_mp_active:
+			MatchSession.leave_room()
+		_set_play_mode(PlayMode.SOLO)
+		lobby_status_label.text = reason
+		_show_screen(&"setup")
 
 
 func _on_change_filters_pressed() -> void:
@@ -1589,10 +2016,18 @@ func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Diction
 		_solved_count = 0
 		_solved_boss = false
 		_solved_cefrs.clear()
+		var wid := str(word_entry.get("id", ""))
+		if not wid.is_empty():
+			_recent_word_ids.erase(wid)
+			_recent_word_ids.append(wid)
 	_show_screen(&"game")
 	mp_score_strip.show()
 	_refresh_mp_strip()
 	_begin_turn_ui(round_idx, total_rounds, word_entry, scrambled, is_boss, settings)
+	if round_idx == 0 and not _last_rematch_notice.is_empty():
+		status_banner_label.text = _last_rematch_notice
+		status_banner_label.show()
+		_last_rematch_notice = ""
 
 
 func _on_mp_timer_synced(time_left: float, total_time: float) -> void:
@@ -1749,6 +2184,12 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 
 
 func _on_mp_session_aborted(reason: String) -> void:
+	_pending_decline_exit = false
+	_rematch_cancelled_exit = false
+	rematch_confirm_overlay.hide()
+	rematch_notice_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
 	_round_active = false
 	_set_play_mode(PlayMode.SOLO)
 	lobby_status_label.text = reason
@@ -1788,9 +2229,11 @@ func _play_fireworks() -> void:
 		if delay <= 0.0:
 			_spawn_firework_burst(pos, col)
 		else:
+			var self_ref: WeakRef = weakref(self)
 			get_tree().create_timer(delay).timeout.connect(func() -> void:
-				if is_inside_tree():
-					_spawn_firework_burst(pos, col)
+				var inst: Variant = self_ref.get_ref()
+				if inst is Node and is_instance_valid(inst) and (inst as Node).is_inside_tree():
+					inst._spawn_firework_burst(pos, col)
 			)
 
 
@@ -1821,7 +2264,9 @@ func _spawn_firework_burst(pos: Vector2, base_color: Color) -> void:
 	fireworks_layer.add_child(p)
 	p.emitting = true
 	_play_sfx(&"firework_pop", 0.12)
+	var p_ref: WeakRef = weakref(p)
 	get_tree().create_timer(1.4).timeout.connect(func() -> void:
-		if is_instance_valid(p):
-			p.queue_free()
+		var node_ref: Variant = p_ref.get_ref()
+		if node_ref is Node and is_instance_valid(node_ref):
+			(node_ref as Node).queue_free()
 	)

@@ -8,6 +8,7 @@ signal peer_joined(peer_id: int, peer_name: String)
 signal peer_left(peer_id: int)
 signal packet_received(sender_id: int, payload: Dictionary)
 signal room_info_received(info: Dictionary)
+signal relay_availability_checked(available: bool, message: String)
 signal transport_error(message: String)
 signal disconnected(reason: String)
 
@@ -29,6 +30,7 @@ var _probe_ws: WebSocketPeer
 var _probe_active := false
 var _probe_sent := false
 var _probe_code := ""
+var _probe_mode := "room_info"  # "room_info" | "availability"
 var _probe_elapsed := 0.0
 
 
@@ -85,6 +87,21 @@ func update_room_metadata(metadata: Dictionary) -> void:
 		_send_json({"type": "update_room_meta", "metadata": _pending_metadata})
 
 
+func probe_relay(relay_url: String) -> Error:
+	close_probe()
+	_probe_ws = WebSocketPeer.new()
+	var err := _probe_ws.connect_to_url(relay_url)
+	if err != OK:
+		_probe_ws = null
+		return err
+	_probe_active = true
+	_probe_sent = false
+	_probe_mode = "availability"
+	_probe_code = "__PING__"
+	_probe_elapsed = 0.0
+	return OK
+
+
 func query_room_info(relay_url: String, code: String) -> Error:
 	close_probe()
 	var clean_code := code.strip_edges().to_upper()
@@ -97,6 +114,7 @@ func query_room_info(relay_url: String, code: String) -> Error:
 		return err
 	_probe_active = true
 	_probe_sent = false
+	_probe_mode = "room_info"
 	_probe_code = clean_code
 	_probe_elapsed = 0.0
 	return OK
@@ -108,6 +126,7 @@ func close_probe() -> void:
 	_probe_ws = null
 	_probe_active = false
 	_probe_sent = false
+	_probe_mode = "room_info"
 	_probe_code = ""
 	_probe_elapsed = 0.0
 
@@ -159,19 +178,31 @@ func _poll_probe(delta: float) -> void:
 			if parsed is Dictionary:
 				var msg := parsed as Dictionary
 				if str(msg.get("type", "")) == "room_info":
+					var p_mode := _probe_mode
 					close_probe()
-					room_info_received.emit(msg)
+					if p_mode == "availability":
+						relay_availability_checked.emit(true, "Relay server ready — set your name & filters, then tap Create Room.")
+					else:
+						room_info_received.emit(msg)
 					return
 	elif state == WebSocketPeer.STATE_CLOSED:
 		var q_code := _probe_code
+		var p_mode := _probe_mode
 		close_probe()
-		room_info_received.emit({"found": false, "code": q_code, "unreachable": true, "message": "Relay server not available. Can only play Solo mode."})
+		if p_mode == "availability":
+			relay_availability_checked.emit(false, "Relay server not available. Can only play Solo mode.")
+		else:
+			room_info_received.emit({"found": false, "code": q_code, "unreachable": true, "message": "Relay server not available. Can only play Solo mode."})
 	elif not _probe_sent:
 		_probe_elapsed += delta
 		if _probe_elapsed >= CONNECT_TIMEOUT_SEC:
 			var q_code := _probe_code
+			var p_mode := _probe_mode
 			close_probe()
-			room_info_received.emit({"found": false, "code": q_code, "unreachable": true, "message": "Relay server not available. Can only play Solo mode."})
+			if p_mode == "availability":
+				relay_availability_checked.emit(false, "Relay server not available. Can only play Solo mode.")
+			else:
+				room_info_received.emit({"found": false, "code": q_code, "unreachable": true, "message": "Relay server not available. Can only play Solo mode."})
 
 
 func is_host() -> bool:

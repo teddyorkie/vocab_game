@@ -3,14 +3,18 @@ extends Control
 
 signal closed
 
+const PAGE_SIZE := 40
+
 @onready var cefr_filter: OptionButton = %BookCefrOption
 @onready var status_filter: OptionButton = %BookStatusOption
 @onready var count_label: Label = %BookCountLabel
 @onready var list_vbox: VBoxContainer = %BookListVBox
+@onready var load_more_btn: Button = %BookLoadMoreBtn
 @onready var close_btn: Button = %BookCloseBtn
 
 var _word_bank: Array[Dictionary] = []
 var _mastery_map: Dictionary = {}
+var _display_limit: int = PAGE_SIZE
 
 
 func _ready() -> void:
@@ -25,18 +29,26 @@ func _ready() -> void:
 
 	cefr_filter.item_selected.connect(_on_filter_changed)
 	status_filter.item_selected.connect(_on_filter_changed)
+	load_more_btn.pressed.connect(_on_load_more_pressed)
 	close_btn.pressed.connect(_on_close_pressed)
 
 
 func open_book(word_bank: Array[Dictionary], mastery_map: Dictionary) -> void:
 	_word_bank = word_bank
 	_mastery_map = mastery_map
+	_display_limit = PAGE_SIZE
 	_rebuild_list()
 	show()
 	close_btn.grab_focus()
 
 
 func _on_filter_changed(_idx: int) -> void:
+	_display_limit = PAGE_SIZE
+	_rebuild_list()
+
+
+func _on_load_more_pressed() -> void:
+	_display_limit += PAGE_SIZE
 	_rebuild_list()
 
 
@@ -46,7 +58,7 @@ func _rebuild_list() -> void:
 
 	var target_cefr := cefr_filter.get_item_text(cefr_filter.selected)
 	var target_status := status_filter.get_item_id(status_filter.selected)
-	var shown := 0
+	var matched: Array[Dictionary] = []
 
 	for entry: Dictionary in _word_bank:
 		var wid := str(entry.get("id", ""))
@@ -67,10 +79,28 @@ func _rebuild_list() -> void:
 		if target_status == 3 and seen > 0:
 			continue
 
-		shown += 1
+		matched.append(entry)
+
+	var visible_count := mini(matched.size(), _display_limit)
+	for i: int in range(visible_count):
+		var entry: Dictionary = matched[i]
+		var wid := str(entry.get("id", ""))
+		var rec: Dictionary = _mastery_map.get(wid, {})
+		var seen := int(rec.get("seen", 0))
+		var solved := int(rec.get("solved", 0))
+		var missed := int(rec.get("missed", 0))
+		var is_mastered := solved > 0 and solved >= missed
 		list_vbox.add_child(_make_word_row(entry, seen, solved, is_mastered))
 
-	count_label.text = "Showing %d of %d words" % [shown, _word_bank.size()]
+	var remaining := matched.size() - visible_count
+	load_more_btn.visible = remaining > 0
+	if remaining > 0:
+		load_more_btn.text = "Load More (+%d) — %d remaining" % [mini(PAGE_SIZE, remaining), remaining]
+
+	if matched.size() == _word_bank.size():
+		count_label.text = "Showing %d of %d words" % [visible_count, _word_bank.size()]
+	else:
+		count_label.text = "Showing %d of %d matching (%d total)" % [visible_count, matched.size(), _word_bank.size()]
 
 
 func _make_word_row(entry: Dictionary, seen: int, solved: int, is_mastered: bool) -> PanelContainer:
