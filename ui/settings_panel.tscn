@@ -36,7 +36,7 @@ theme_override_constants/margin_bottom = 20
 layout_mode = 2
 
 [node name="Card" type="PanelContainer" parent="MarginWrap/CenterWrap"]
-custom_minimum_size = Vector2(360, 0)
+custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 
 [node name="VBox" type="VBoxContainer" parent="MarginWrap/CenterWrap/Card"]
@@ -48,6 +48,7 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "⚙ Sound & Accessibility"
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="Grid" type="GridContainer" parent="MarginWrap/CenterWrap/Card/VBox"]
 layout_mode = 2
@@ -117,15 +118,17 @@ horizontal_alignment = 2
 
 [node name="ReduceMotionCheck" type="CheckButton" parent="MarginWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(280, 44)
 layout_mode = 2
-text = "Reduce Motion (Skip Fireworks & Pops)"
+text = "Reduce Motion (Skip Fireworks)"
+autowrap_mode = 3
 
 [node name="LargeTextCheck" type="CheckButton" parent="MarginWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(280, 44)
 layout_mode = 2
 text = "Large Text Mode"
+autowrap_mode = 3
 
 [node name="SettingsCloseBtn" type="Button" parent="MarginWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true

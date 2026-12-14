@@ -7,14 +7,16 @@ extends MarginContainer
 @export var dot_radius: float = 2.6
 @export var dot_spacing: float = 12.0
 @export var corner_radius: float = 18.0
+@export var pad_x: int = 24
+@export var pad_y: int = 22
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_theme_constant_override("margin_left", 24)
-	add_theme_constant_override("margin_top", 22)
-	add_theme_constant_override("margin_right", 24)
-	add_theme_constant_override("margin_bottom", 22)
+	add_theme_constant_override("margin_left", pad_x)
+	add_theme_constant_override("margin_top", pad_y)
+	add_theme_constant_override("margin_right", pad_x)
+	add_theme_constant_override("margin_bottom", pad_y)
 
 
 func _draw() -> void:

@@ -39,6 +39,8 @@ var host_settings: Dictionary = {}
 
 var _ws_transport: WsRelayTransport
 var _word_queue: Array[Dictionary] = []
+var _match_roster: Dictionary = {}  # peer_id (int) -> full player record kept even if peer leaves midgame
+var _match_in_progress := false
 var _round_index := -1
 var _round_active := false
 var _round_resolved := false
@@ -218,6 +220,8 @@ func leave_room() -> void:
 	_round_resolved = false
 	_waiting_next_round = false
 	players.clear()
+	_match_roster.clear()
+	_match_in_progress = false
 	_word_queue.clear()
 	current_room_code = ""
 	if _ws_transport != null:
@@ -268,12 +272,18 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 	_word_queue = queue.duplicate(true)
 	_round_index = -1
 	_waiting_next_round = false
+	_match_in_progress = true
+	_match_roster.clear()
 	for pid: int in players.keys():
 		var rec: Dictionary = players[pid]
 		rec["score"] = 0
 		rec["streak"] = 0
 		rec["best_streak"] = 0
 		rec["hearts"] = MAX_HEARTS
+		rec["left"] = false
+		var solved_list: Array[String] = []
+		rec["solved_words"] = solved_list
+		_match_roster[pid] = rec.duplicate(true)
 	advance_to_next_round()
 
 
@@ -454,12 +464,15 @@ func pick_next_reveal_index(mode: String, revealed: Array[bool], semi_cursor: in
 
 
 func _make_player_record(p_name: String) -> Dictionary:
+	var solved_list: Array[String] = []
 	return {
 		"name": p_name,
 		"score": 0,
 		"streak": 0,
 		"best_streak": 0,
 		"hearts": MAX_HEARTS,
+		"left": false,
+		"solved_words": solved_list,
 	}
 
 
@@ -551,24 +564,47 @@ func _finish_match(reason: String) -> void:
 	_round_active = false
 	_round_resolved = true
 	_waiting_next_round = false
+	_match_in_progress = false
+	var final_players := _build_final_players_snapshot()
 	var scores := {}
 	var streaks := {}
 	var hearts := {}
-	for pid: int in players.keys():
-		scores[pid] = int(players[pid].get("score", 0))
-		streaks[pid] = int(players[pid].get("best_streak", 0))
-		hearts[pid] = int(players[pid].get("hearts", 0))
+	for pid: int in final_players.keys():
+		scores[pid] = int(final_players[pid].get("score", 0))
+		streaks[pid] = int(final_players[pid].get("best_streak", 0))
+		hearts[pid] = int(final_players[pid].get("hearts", 0))
 	if transport_mode == TransportMode.ONLINE_RELAY:
 		_ws_transport.broadcast_from_host({
 			"op": "match_ended",
 			"scores": scores,
 			"streaks": streaks,
 			"hearts": hearts,
-			"players": players,
+			"players": final_players,
 			"reason": reason,
 		})
 	else:
-		_rpc_match_ended.rpc(scores, streaks, hearts, players, reason)
+		_rpc_match_ended.rpc(scores, streaks, hearts, final_players, reason)
+
+
+func _build_final_players_snapshot() -> Dictionary:
+	var out := {}
+	for pid: Variant in _match_roster.keys():
+		out[int(pid)] = (_match_roster[pid] as Dictionary).duplicate(true)
+	for pid: Variant in players.keys():
+		out[int(pid)] = (players[pid] as Dictionary).duplicate(true)
+	return out
+
+
+func _sync_player_to_roster(pid: int) -> void:
+	if _match_in_progress and players.has(pid):
+		_match_roster[pid] = (players[pid] as Dictionary).duplicate(true)
+
+
+func _archive_leaver_if_needed(pid: int) -> void:
+	if _match_in_progress and players.has(pid):
+		var rec := (players[pid] as Dictionary).duplicate(true)
+		rec["left"] = true
+		_match_roster[pid] = rec
 
 
 func _server_handle_submit_answer(sender: int, guess: String) -> void:
@@ -597,11 +633,16 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 			is_boss
 		)
 		p_rec["score"] = int(p_rec.get("score", 0)) + pts
+		var solved_arr: Array = p_rec.get("solved_words", [])
+		solved_arr.append(target)
+		p_rec["solved_words"] = solved_arr
 		if is_boss and str(host_settings.get("wrong_penalty", "heart")) == "heart":
 			p_rec["hearts"] = mini(MAX_HEARTS, int(p_rec.get("hearts", MAX_HEARTS)) + 1)
+		_sync_player_to_roster(sender)
 		for pid: int in players.keys():
 			if pid != sender:
 				players[pid]["streak"] = 0
+				_sync_player_to_roster(pid)
 		_broadcast_round_finished(sender, str(p_rec.get("name", "Player")), pts, "solved")
 	else:
 		p_rec["streak"] = 0
@@ -664,10 +705,12 @@ func _on_ws_peer_joined(peer_id: int, peer_name: String) -> void:
 func _on_ws_peer_left(peer_id: int) -> void:
 	if not is_mp_active:
 		return
+	if is_authority_host():
+		_archive_leaver_if_needed(peer_id)
 	players.erase(peer_id)
 	if is_authority_host():
 		_broadcast_lobby_sync()
-		if _round_active and players.size() <= 1:
+		if (_round_active or _waiting_next_round) and players.size() <= 1:
 			_finish_match("Opponent disconnected.")
 
 
@@ -778,6 +821,13 @@ func _normalize_players_dict(raw: Variant) -> Dictionary:
 			rec["streak"] = int(rec.get("streak", 0))
 			rec["best_streak"] = int(rec.get("best_streak", 0))
 			rec["hearts"] = int(rec.get("hearts", MAX_HEARTS))
+			rec["left"] = bool(rec.get("left", false))
+			var sw_raw: Variant = rec.get("solved_words", [])
+			var sw_out: Array[String] = []
+			if sw_raw is Array:
+				for item: Variant in (sw_raw as Array):
+					sw_out.append(str(item))
+			rec["solved_words"] = sw_out
 			out[int(k)] = rec
 	return out
 
@@ -792,10 +842,12 @@ func _on_peer_disconnected(id: int) -> void:
 	print("MP peer_disconnected ", id)
 	if not is_mp_active or transport_mode != TransportMode.LAN_ENET:
 		return
+	if multiplayer.is_server():
+		_archive_leaver_if_needed(id)
 	players.erase(id)
 	if multiplayer.is_server():
 		_rpc_sync_lobby.rpc(players, host_settings)
-		if _round_active and players.size() <= 1:
+		if (_round_active or _waiting_next_round) and players.size() <= 1:
 			_finish_match("Opponent disconnected.")
 
 

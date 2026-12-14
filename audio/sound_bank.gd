@@ -4,6 +4,7 @@ extends RefCounted
 ## so audio works out-of-the-box without external asset files.
 
 const SAMPLE_RATE := 22050
+const GUARD_FRAMES := 16
 
 
 static func build_all() -> Dictionary:
@@ -169,17 +170,28 @@ static func _make_chill_bgm_loop() -> AudioStreamWAV:
 			var mixed := clampf(existing + wave * attack * decay * 0.14, -1.0, 1.0)
 			pcm.encode_s16(idx * 2, roundi(mixed * 32767.0))
 
-	var wav := _wrap_wav(pcm)
+	# Append seamless wrap-around guard frames so cubic resamplers never read past buffer end.
+	pcm.resize((total + GUARD_FRAMES) * 2)
+	for g: int in range(GUARD_FRAMES):
+		var src_sample := pcm.decode_s16(g * 2)
+		pcm.encode_s16((total + g) * 2, src_sample)
+
+	var wav := _wrap_wav(pcm, false)
 	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	wav.loop_begin = 0
-	wav.loop_end = total
+	wav.loop_end = total - 1
 	return wav
 
 
-static func _wrap_wav(pcm: PackedByteArray) -> AudioStreamWAV:
+static func _wrap_wav(pcm: PackedByteArray, add_guard_tail: bool = true) -> AudioStreamWAV:
+	var final_pcm := pcm
+	if add_guard_tail:
+		var base_len := pcm.size()
+		final_pcm = pcm.duplicate()
+		final_pcm.resize(base_len + GUARD_FRAMES * 2)
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = SAMPLE_RATE
 	wav.stereo = false
-	wav.data = pcm
+	wav.data = final_pcm
 	return wav

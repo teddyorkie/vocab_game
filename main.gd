@@ -6,6 +6,8 @@ const BASE_SAFE_MARGIN := 20
 const LOCKOUT_SECONDS := 1.5
 const TILE_MIN_SIZE := Vector2(64, 64)
 const TILE_FONT_SIZE := 28
+const DEFAULT_FONT_SCALE := 1.18
+const LARGE_FONT_SCALE := 1.35
 
 enum PlayMode { SOLO, HOST_MP, JOIN_MP }
 enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
@@ -87,6 +89,8 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var accuracy_label: Label = %AccuracyLabel
 @onready var rewards_label: Label = %RewardsLabel
 @onready var mp_standings_label: Label = %MpStandingsLabel
+@onready var summary_words_title: Label = %SummaryWordsTitle
+@onready var summary_words_vbox: VBoxContainer = %SummaryWordsVBox
 @onready var play_again_button: Button = %PlayAgainButton
 @onready var change_filters_button: Button = %ChangeFiltersButton
 @onready var quit_confirm_overlay: Control = %QuitConfirmOverlay
@@ -119,8 +123,9 @@ var _hearts := MatchSession.MAX_HEARTS
 var _solved_count := 0
 var _solved_boss := false
 var _solved_cefrs: Array[String] = []
+var _session_history: Array[Dictionary] = []
 var _reduce_motion := false
-var _last_font_scale := 1.0
+var _last_font_scale := 0.0
 
 # Active round state
 var _round_active := false
@@ -179,7 +184,7 @@ func _ready() -> void:
 
 func _apply_accessibility_settings(s: Dictionary) -> void:
 	_reduce_motion = bool(s.get("reduce_motion", false))
-	var scale_val := 1.18 if bool(s.get("large_text", false)) else 1.0
+	var scale_val := LARGE_FONT_SCALE if bool(s.get("large_text", false)) else DEFAULT_FONT_SCALE
 	if theme == null or not is_equal_approx(_last_font_scale, scale_val):
 		_last_font_scale = scale_val
 		theme = GameUITheme.build_theme(scale_val)
@@ -529,7 +534,7 @@ func _on_local_viewport_resized() -> void:
 	var vp := get_viewport()
 	if vp != null and filters_grid != null:
 		var w := vp.get_visible_rect().size.x
-		filters_grid.columns = 1 if w < 640.0 else 2
+		filters_grid.columns = 1 if w < 440.0 else 2
 
 
 func _show_screen(which: StringName) -> void:
@@ -865,6 +870,7 @@ func _start_solo_session() -> void:
 	_solved_count = 0
 	_solved_boss = false
 	_solved_cefrs.clear()
+	_session_history.clear()
 	rewards_label.hide()
 	mp_score_strip.hide()
 	_show_screen(&"game")
@@ -1247,9 +1253,17 @@ func _on_check_pressed() -> void:
 		status_banner_label.show()
 
 
-func _finish_solo_turn(won: bool, headline: String, _pts: int) -> void:
+func _finish_solo_turn(won: bool, headline: String, pts: int) -> void:
 	_round_active = false
 	Platform.record_word_result(str(_current_entry.get("id", "")), won)
+	_session_history.append({
+		"word": str(_current_entry.get("word", "")).to_upper(),
+		"definition": str(_current_entry.get("definition", "")),
+		"cefr": str(_current_entry.get("cefr", "")),
+		"solved": won,
+		"points": pts if won else 0,
+		"winner_name": "",
+	})
 	if won:
 		_play_fireworks()
 	else:
@@ -1336,12 +1350,75 @@ func _show_solo_summary() -> void:
 		rewards_label.show()
 
 	mp_standings_label.hide()
+	_populate_summary_words()
 	play_again_button.show()
 	_show_screen(&"summary")
 
 
+static func sort_summary_words(items: Array[Dictionary]) -> Array[Dictionary]:
+	var sorted := items.duplicate(true)
+	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var a_solved := bool(a.get("solved", false))
+		var b_solved := bool(b.get("solved", false))
+		if a_solved != b_solved:
+			return not a_solved
+		var len_a := str(a.get("word", "")).length()
+		var len_b := str(b.get("word", "")).length()
+		if len_a != len_b:
+			return len_a < len_b
+		return int(a.get("points", 0)) < int(b.get("points", 0))
+	)
+	return sorted
+
+
+func _populate_summary_words() -> void:
+	for child: Node in summary_words_vbox.get_children():
+		child.queue_free()
+
+	var ordered := sort_summary_words(_session_history)
+	summary_words_title.visible = not ordered.is_empty()
+	summary_words_vbox.visible = not ordered.is_empty()
+
+	for item: Dictionary in ordered:
+		var word_up := str(item.get("word", "")).to_upper()
+		var cefr := str(item.get("cefr", ""))
+		var pts := int(item.get("points", 0))
+		var solved := bool(item.get("solved", false))
+		var solver := str(item.get("winner_name", ""))
+		var def_text := str(item.get("definition", ""))
+
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 3)
+		card.add_child(vb)
+
+		var header := Label.new()
+		header.custom_minimum_size = Vector2(180, 0)
+		header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if not solved:
+			header.add_theme_color_override("font_color", Color(1.0, 0.44, 0.44))
+			header.text = "✘ %s (%s • 0 pts)" % [word_up, cefr]
+		else:
+			header.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
+			var by_str := " • %s" % solver if not solver.is_empty() else ""
+			header.text = "✔ %s (%s • +%d pts%s)" % [word_up, cefr, pts, by_str]
+		vb.add_child(header)
+
+		var def_lbl := Label.new()
+		def_lbl.custom_minimum_size = Vector2(180, 0)
+		def_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		def_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		def_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.72) if not solved else GameUITheme.COL_TEXT_MUTED)
+		def_lbl.text = def_text
+		vb.add_child(def_lbl)
+
+		summary_words_vbox.add_child(card)
+
+
 func _record_best_stats(session_score: int, session_streak: int) -> void:
-	Platform.record_session_summary(session_score, session_streak, _solved_count, _session_words.size(), "All", _solved_boss, _solved_cefrs)
+	Platform.record_session_summary(session_score, session_streak, _solved_count, maxi(1, _session_history.size()), "All", _solved_boss, _solved_cefrs)
 	_stats = Platform.load_stats()
 	relay_url_edit.text = Platform.get_saved_relay_url()
 	_refresh_best_stats_label()
@@ -1479,6 +1556,14 @@ func _on_change_filters_pressed() -> void:
 # --- Multiplayer event handlers ---
 
 func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
+	if round_idx == 0:
+		_session_history.clear()
+		_score = 0
+		_streak = 0
+		_best_streak = 0
+		_solved_count = 0
+		_solved_boss = false
+		_solved_cefrs.clear()
 	_show_screen(&"game")
 	mp_score_strip.show()
 	_refresh_mp_strip()
@@ -1535,6 +1620,14 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 	_hearts = int(hearts.get(my_id, _hearts))
 	var i_won := (winner_id == my_id)
 	Platform.record_word_result(str(word_entry.get("id", "")), i_won)
+	_session_history.append({
+		"word": str(word_entry.get("word", "")).to_upper(),
+		"definition": str(word_entry.get("definition", "")),
+		"cefr": str(word_entry.get("cefr", "")),
+		"solved": winner_id > 0,
+		"points": points_awarded if winner_id > 0 else 0,
+		"winner_name": winner_name if winner_id > 0 else "",
+	})
 	if i_won:
 		_solved_count += 1
 		if _is_boss_round:
@@ -1562,22 +1655,60 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 
 
 func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _hearts: Dictionary, final_players: Dictionary, reason: String) -> void:
+	if _round_active and not _current_entry.is_empty():
+		var cur_word := str(_current_entry.get("word", "")).to_upper()
+		var already := false
+		for h_item: Dictionary in _session_history:
+			if str(h_item.get("word", "")) == cur_word:
+				already = true
+				break
+		if not already:
+			_session_history.append({
+				"word": cur_word,
+				"definition": str(_current_entry.get("definition", "")),
+				"cefr": str(_current_entry.get("cefr", "")),
+				"solved": false,
+				"points": 0,
+				"winner_name": "",
+			})
 	_round_active = false
 	var my_id := MatchSession.get_local_peer_id()
 	_score = int(scores.get(my_id, _score))
 	_best_streak = maxi(_best_streak, int(streaks.get(my_id, _best_streak)))
 	_record_best_stats(_score, _best_streak)
 
+	var sorted_recs: Array[Dictionary] = []
 	var best_pid := 0
 	var best_pts := -1
-	var lines: Array[String] = []
 	for pid: Variant in final_players.keys():
-		var rec: Dictionary = final_players[pid]
+		var rec: Dictionary = (final_players[pid] as Dictionary).duplicate(true)
 		var pts := int(rec.get("score", 0))
 		if pts > best_pts:
 			best_pts = pts
 			best_pid = int(pid)
-		lines.append("%s: %d pts (Best 🔥%d)" % [str(rec.get("name", "Player")), pts, int(rec.get("best_streak", 0))])
+		sorted_recs.append(rec)
+	sorted_recs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("score", 0)) > int(b.get("score", 0))
+	)
+
+	var lines: Array[String] = []
+	for rec: Dictionary in sorted_recs:
+		var pts := int(rec.get("score", 0))
+		var left_tag := " (Left)" if bool(rec.get("left", false)) else ""
+		var sw_raw: Variant = rec.get("solved_words", [])
+		var sw_arr: Array[String] = []
+		if sw_raw is Array:
+			for w: Variant in (sw_raw as Array):
+				sw_arr.append(str(w))
+		var solved_txt := ", ".join(sw_arr) if not sw_arr.is_empty() else "None"
+		lines.append("%s%s: %d pts (Best 🔥%d) — Solved (%d): %s" % [
+			str(rec.get("name", "Player")),
+			left_tag,
+			pts,
+			int(rec.get("best_streak", 0)),
+			sw_arr.size(),
+			solved_txt,
+		])
 
 	var winner_label := str(final_players.get(best_pid, {}).get("name", "Winner"))
 	summary_title_label.text = "%s Wins! (%s)" % [winner_label, reason]
@@ -1586,6 +1717,8 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _hearts: Dictio
 	accuracy_label.text = "Rounds You Won: %d" % _solved_count
 	mp_standings_label.text = "Standings:\n" + "\n".join(lines)
 	mp_standings_label.show()
+	rewards_label.hide()
+	_populate_summary_words()
 	play_again_button.visible = MatchSession.is_authority_host()
 	_show_screen(&"summary")
 

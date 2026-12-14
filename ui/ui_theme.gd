@@ -23,9 +23,9 @@ const TILE_PALETTE: Array[Array] = [
 ]
 
 
-static func build_theme(font_scale: float = 1.0) -> Theme:
+static func build_theme(font_scale: float = 1.18) -> Theme:
 	var theme := Theme.new()
-	var s := clampf(font_scale, 0.9, 1.35)
+	var s := clampf(font_scale, 0.9, 1.45)
 
 	theme.default_font_size = roundi(19.0 * s)
 	theme.set_color("font_color", "Label", COL_TEXT)
@@ -74,6 +74,25 @@ static func build_theme(font_scale: float = 1.0) -> Theme:
 	var bar_fill := _make_box(Color(0.20, 0.84, 0.56), Color(0.58, 0.98, 0.78), 0, 10, 2)
 	theme.set_stylebox("background", "ProgressBar", bar_bg)
 	theme.set_stylebox("fill", "ProgressBar", bar_fill)
+
+	# Touch-friendly mobile scrollbars (26px track/grabber)
+	var vscroll_bg := _make_scrollbar_box(Color(0.08, 0.16, 0.34, 0.88), Color(0.28, 0.52, 0.82), 1, 13, 13.0, 6.0)
+	var vscroll_grab := _make_scrollbar_box(Color(0.36, 0.78, 0.98), Color(0.78, 0.96, 1.0), 2, 13, 13.0, 12.0)
+	var vscroll_hover := _make_scrollbar_box(COL_FOCUS, Color(1.0, 0.95, 0.68), 2, 13, 13.0, 12.0)
+	var vscroll_press := _make_scrollbar_box(COL_PRIMARY, COL_PRIMARY_BORDER, 2, 13, 13.0, 12.0)
+	theme.set_stylebox("scroll", "VScrollBar", vscroll_bg)
+	theme.set_stylebox("scroll_focus", "VScrollBar", vscroll_bg)
+	theme.set_stylebox("grabber", "VScrollBar", vscroll_grab)
+	theme.set_stylebox("grabber_highlight", "VScrollBar", vscroll_hover)
+	theme.set_stylebox("grabber_pressed", "VScrollBar", vscroll_press)
+
+	var hscroll_bg := _make_scrollbar_box(Color(0.08, 0.16, 0.34, 0.88), Color(0.28, 0.52, 0.82), 1, 13, 6.0, 13.0)
+	var hscroll_grab := _make_scrollbar_box(Color(0.36, 0.78, 0.98), Color(0.78, 0.96, 1.0), 2, 13, 12.0, 13.0)
+	theme.set_stylebox("scroll", "HScrollBar", hscroll_bg)
+	theme.set_stylebox("scroll_focus", "HScrollBar", hscroll_bg)
+	theme.set_stylebox("grabber", "HScrollBar", hscroll_grab)
+	theme.set_stylebox("grabber_highlight", "HScrollBar", vscroll_hover)
+	theme.set_stylebox("grabber_pressed", "HScrollBar", vscroll_press)
 
 	return theme
 
@@ -126,4 +145,13 @@ static func _make_box(bg: Color, border: Color, border_w: int, radius: int, pad:
 static func _make_chunky_box(bg: Color, border: Color, border_w: int, bottom_w: int, radius: int, pad: int) -> StyleBoxFlat:
 	var sb := _make_box(bg, border, border_w, radius, pad)
 	sb.border_width_bottom = bottom_w
+	return sb
+
+
+static func _make_scrollbar_box(bg: Color, border: Color, border_w: int, radius: int, pad_x: float, pad_y: float) -> StyleBoxFlat:
+	var sb := _make_box(bg, border, border_w, radius, 0)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
 	return sb

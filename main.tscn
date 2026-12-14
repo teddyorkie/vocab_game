@@ -97,32 +97,39 @@ custom_minimum_size = Vector2(118, 44)
 layout_mode = 2
 text = "⚙ Settings"
 
-[node name="ModeHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=1441857559]
+[node name="ModeFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=1441857558]
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("2_dotted")
+pad_x = 18
+pad_y = 14
+
+[node name="ModeHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeFrame" unique_id=1441857559]
 layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 8
 alignment = 1
 
-[node name="SoloModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeHBox" unique_id=2061917726]
+[node name="SoloModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeFrame/ModeHBox" unique_id=2061917726]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(140, 48)
+custom_minimum_size = Vector2(120, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 toggle_mode = true
 button_pressed = true
 text = "Solo Play"
 
-[node name="HostModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeHBox" unique_id=1220599987]
+[node name="HostModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeFrame/ModeHBox" unique_id=1220599987]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(170, 48)
+custom_minimum_size = Vector2(140, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 toggle_mode = true
 text = "Host Match"
 
-[node name="JoinModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeHBox" unique_id=269806806]
+[node name="JoinModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeFrame/ModeHBox" unique_id=269806806]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(140, 48)
+custom_minimum_size = Vector2(120, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 toggle_mode = true
@@ -135,31 +142,16 @@ theme_override_constants/h_separation = 14
 theme_override_constants/v_separation = 10
 columns = 2
 
-[node name="CefrLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=644757318]
+[node name="CefrCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=644757317]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="CefrLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/CefrCell" unique_id=644757318]
 layout_mode = 2
 text = "CEFR Level"
 
-[node name="CefrOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1218427555]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="TopicLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1529769835]
-layout_mode = 2
-text = "Topic"
-
-[node name="TopicOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1875510268]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="ClueLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=485779560]
-layout_mode = 2
-text = "Clue Mode"
-
-[node name="ClueOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1798356352]
+[node name="CefrOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/CefrCell" unique_id=1218427555]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
@@ -167,43 +159,85 @@ size_flags_horizontal = 3
 clip_text = true
 fit_to_longest_item = false
 
-[node name="LengthLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1776947049]
+[node name="TopicCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1529769834]
 layout_mode = 2
-text = "Session Length"
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
 
-[node name="LengthOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1056290124]
+[node name="TopicLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/TopicCell" unique_id=1529769835]
+layout_mode = 2
+text = "Topic"
+
+[node name="TopicOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/TopicCell" unique_id=1875510268]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
 
-[node name="TimerToggleLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1464164802]
+[node name="ClueCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=485779559]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="ClueLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/ClueCell" unique_id=485779560]
+layout_mode = 2
+text = "Clue Mode"
+
+[node name="ClueOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/ClueCell" unique_id=1798356352]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="LengthCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1776947048]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="LengthLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/LengthCell" unique_id=1776947049]
+layout_mode = 2
+text = "Session Length"
+
+[node name="LengthOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/LengthCell" unique_id=1056290124]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="TimerToggleCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1464164801]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="TimerToggleLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/TimerToggleCell" unique_id=1464164802]
 layout_mode = 2
 text = "Countdown Timer"
 
-[node name="TimerEnabledCheck" type="CheckButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1271256864]
+[node name="TimerEnabledCheck" type="CheckButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/TimerToggleCell" unique_id=1271256864]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 button_pressed = true
 text = "Timer ON"
+clip_text = true
 
-[node name="TimerDurationLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2064647444]
+[node name="TimerDurationCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2064647443]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="TimerDurationLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/TimerDurationCell" unique_id=2064647444]
 layout_mode = 2
 text = "Timer Seconds"
 
-[node name="TimerDurationOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=433421589]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="AutoAssistLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2067370514]
-layout_mode = 2
-text = "Auto-Assist Letters"
-
-[node name="AutoAssistOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=267299699]
+[node name="TimerDurationOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/TimerDurationCell" unique_id=433421589]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
@@ -211,11 +245,33 @@ size_flags_horizontal = 3
 clip_text = true
 fit_to_longest_item = false
 
-[node name="PenaltyLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1574299005]
+[node name="AutoAssistCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2067370513]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="AutoAssistLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/AutoAssistCell" unique_id=2067370514]
+layout_mode = 2
+text = "Auto-Assist Letters"
+
+[node name="AutoAssistOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/AutoAssistCell" unique_id=267299699]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="PenaltyCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1574299004]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="PenaltyLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/PenaltyCell" unique_id=1574299005]
 layout_mode = 2
 text = "Wrong Penalty"
 
-[node name="WrongPenaltyOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1883638162]
+[node name="WrongPenaltyOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid/PenaltyCell" unique_id=1883638162]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
@@ -673,6 +729,17 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Match Standings"
 autowrap_mode = 3
+
+[node name="SummaryWordsTitle" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=343065507]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Words Played:"
+
+[node name="SummaryWordsVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=343065508]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
 
 [node name="SummaryButtonsHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=896315357]
 layout_mode = 2

@@ -23,6 +23,7 @@ func _initialize() -> void:
 		"test_word_book_and_settings_panels",
 		"test_deep_link_parser",
 		"test_mp_ui_constraints",
+		"test_summary_order_filters_font_and_mp_leaver",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -136,8 +137,17 @@ func test_sound_bank_and_mute() -> bool:
 	var bank: Dictionary = sb_script.build_all()
 	for sfx_name: StringName in [&"tap", &"undo", &"hint", &"wrong", &"boss", &"win_fanfare", &"firework_pop", &"voice_cue", &"chill_bgm"]:
 		assert_true(bank.has(sfx_name) and bank[sfx_name] is AudioStreamWAV, "SoundBank includes %s" % sfx_name)
+		var wav_item := bank[sfx_name] as AudioStreamWAV
+		assert_true(wav_item.data.size() > 32 and wav_item.data.size() % 2 == 0, "%s PCM size valid & aligned" % sfx_name)
 	var bgm: AudioStreamWAV = bank[&"chill_bgm"] as AudioStreamWAV
+	var bgm_frames: int = bgm.data.size() / 2
 	assert_eq(bgm.loop_mode, AudioStreamWAV.LOOP_FORWARD, "chill_bgm loops forward")
+	assert_true(bgm.loop_begin >= 0 and bgm.loop_end <= bgm_frames - 8, "chill_bgm loop_end (%d) keeps >= 8 guard frames inside buffer (%d)" % [bgm.loop_end, bgm_frames])
+
+	var theme_script: Script = load("res://ui/ui_theme.gd")
+	var built_theme: Theme = theme_script.build_theme(1.0)
+	var vbar_sb := built_theme.get_stylebox("scroll", "VScrollBar")
+	assert_true(vbar_sb != null and (vbar_sb.content_margin_left + vbar_sb.content_margin_right) >= 24.0, "VScrollBar width >= 24px for mobile")
 	var platform: Node = root.get_node("Platform")
 	platform.call("set_sound_muted", true)
 	assert_true(bool(platform.call("is_sound_muted")), "Master bus mutes")
@@ -274,6 +284,7 @@ func test_five_word_solo_loop() -> bool:
 		await process_frame
 
 	assert_true(scene.summary_view.visible, "SummaryView shown after 5 words")
+	assert_eq(scene.summary_words_vbox.get_child_count(), 5, "SummaryView lists all 5 words played")
 	assert_true(scene._score > 0, "Final score > 0 after solving 5 words")
 	scene.queue_free()
 	await process_frame
@@ -456,6 +467,81 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(not scene.hint_row.visible, "Hint row not triggered in multiplayer mode")
 
 	mp_session.call("leave_room")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_summary_order_filters_font_and_mp_leaver() -> bool:
+	var platform: Node = root.get_node("Platform")
+	var mp_session: Node = root.get_node("MatchSession")
+	var main_script: Script = load("res://main.gd")
+	var prev_settings: Dictionary = (platform.call("get_settings") as Dictionary).duplicate(true)
+
+	# 1. Summary word sorting: unsolved first, then shorter -> longer (more points) later
+	var sample_history: Array[Dictionary] = [
+		{"word": "UBIQUITOUS", "definition": "Everywhere", "cefr": "C2", "solved": true, "points": 220, "winner_name": "Host"},
+		{"word": "CAT", "definition": "Small pet", "cefr": "A1", "solved": true, "points": 80, "winner_name": "Guest"},
+		{"word": "RESILIENT", "definition": "Bounces back", "cefr": "B2", "solved": false, "points": 0, "winner_name": ""},
+		{"word": "ECHO", "definition": "Repeated sound", "cefr": "A2", "solved": false, "points": 0, "winner_name": ""},
+	]
+	var sorted: Array[Dictionary] = main_script.sort_summary_words(sample_history)
+	assert_eq(str(sorted[0]["word"]), "ECHO", "Shorter unsolved word comes first")
+	assert_eq(str(sorted[1]["word"]), "RESILIENT", "Longer unsolved word comes second")
+	assert_eq(str(sorted[2]["word"]), "CAT", "Shorter solved word comes after unsolved")
+	assert_eq(str(sorted[3]["word"]), "UBIQUITOUS", "Longest solved word (more points) comes last")
+
+	# 2. 2-column filters, ModeFrame DottedFrame, and default/large font scales
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	assert_eq(scene.filters_grid.columns, 2, "FiltersGrid uses 2 columns of options")
+	assert_true(scene.solo_mode_btn.get_parent().get_parent() is DottedFrame, "3 mode buttons wrapped in DottedFrame")
+	assert_true(is_equal_approx(float(scene._last_font_scale), 1.18), "Default text scale matches prior Large Text Mode (1.18)")
+	platform.call("update_settings", {"large_text": true})
+	await process_frame
+	assert_true(float(scene._last_font_scale) > 1.18, "Large Text Mode is even bigger than new default")
+
+	# 3. Unsolved summary word card uses red color & MP preserves leaving player's score + solved words
+	scene._session_history = sample_history.duplicate(true)
+	scene._populate_summary_words()
+	await process_frame
+	assert_eq(scene.summary_words_vbox.get_child_count(), 4, "Summary words VBox renders all 4 entries")
+	var first_card := scene.summary_words_vbox.get_child(0) as PanelContainer
+	var first_hdr := first_card.get_child(0).get_child(0) as Label
+	var hdr_col := first_hdr.get_theme_color("font_color")
+	assert_true(hdr_col.r > hdr_col.g and hdr_col.r > hdr_col.b, "Unsolved summary word shown in red")
+
+	var fake_players := {
+		1: {"name": "Alice", "score": 220, "best_streak": 1, "hearts": 3, "left": false, "solved_words": ["UBIQUITOUS"]},
+		2: {"name": "Bob", "score": 80, "best_streak": 1, "hearts": 3, "left": true, "solved_words": ["CAT"]},
+	}
+	mp_session.set("is_mp_active", true)
+	scene._on_mp_match_ended({1: 220, 2: 80}, {1: 1, 2: 1}, {1: 3, 2: 3}, fake_players, "Opponent disconnected.")
+	await process_frame
+	assert_true(scene.mp_standings_label.text.find("Bob (Left): 80 pts") != -1, "Standings keep leaving player's name, (Left) tag, and score")
+	assert_true(scene.mp_standings_label.text.find("Solved (1): CAT") != -1, "Standings show words solved by leaving player")
+	assert_true(scene.mp_standings_label.text.find("Solved (1): UBIQUITOUS") != -1, "Standings show words solved by staying player")
+
+	# 4. Verify MatchSession roster archives midgame leaver directly
+	mp_session.call("leave_room")
+	var p_map := {
+		1: mp_session.call("_make_player_record", "HostA"),
+		2: mp_session.call("_make_player_record", "GuestB"),
+	}
+	mp_session.set("players", p_map)
+	mp_session.set("_match_in_progress", true)
+	mp_session.set("_match_roster", p_map.duplicate(true))
+	p_map[2]["score"] = 140
+	(p_map[2]["solved_words"] as Array).append("APPLE")
+	mp_session.call("_archive_leaver_if_needed", 2)
+	p_map.erase(2)
+	var snap: Dictionary = mp_session.call("_build_final_players_snapshot")
+	assert_true(snap.has(2) and bool(snap[2]["left"]) and int(snap[2]["score"]) == 140, "MatchSession archives leaver score and left flag")
+	assert_eq((snap[2]["solved_words"] as Array).size(), 1, "MatchSession archives leaver solved_words")
+
+	mp_session.call("leave_room")
+	platform.call("update_settings", prev_settings)
 	scene.queue_free()
 	await process_frame
 	return true

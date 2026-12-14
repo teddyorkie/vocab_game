@@ -72,6 +72,16 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
 
+		# Verify SummaryView with mixed solved/unsolved session words
+		var sample_hist: Array[Dictionary] = [
+			{"word": "RESILIENT", "definition": "Able to recover quickly from difficulties.", "cefr": "B2", "solved": false, "points": 0, "winner_name": ""},
+			{"word": "APPLE", "definition": "A crisp sweet fruit.", "cefr": "A1", "solved": true, "points": 90, "winner_name": ""},
+		]
+		ui._session_history = sample_hist
+		ui._show_solo_summary()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "SummaryView")
+
 		vp.queue_free()
 		await process_frame
 
