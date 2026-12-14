@@ -121,30 +121,40 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=${KEYSTORE_ALIAS}" >> "$GITHUB_ENV"
             echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
 
-            SDKMGR="$(command -v sdkmanager || find /usr/lib/android-sdk -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
-            if [ -n "$SDKMGR" ]; then
-              yes | "$SDKMGR" "platforms;android-${TARGET_SDK}" >/dev/null || true
+            SDK_ROOT="${ANDROID_HOME:-/usr/lib/android-sdk}"
+            if [ ! -d "${SDK_ROOT}/platforms/android-${TARGET_SDK}" ]; then
+              SDKMGR="$(command -v sdkmanager || find "${SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+              if [ -n "$SDKMGR" ]; then
+                yes | "$SDKMGR" "platforms;android-${TARGET_SDK}" >/dev/null 2>&1 || true
+              fi
             fi
 
-            python3 .github/scripts/prepare_android_export.py \
-              --build-mode play_store_aab \
-              --version-code "$VCODE" \
-              --version-name "$VERSION_NAME" \
-              --target-sdk "$TARGET_SDK" \
-              --keystore-path "/tmp/playstore-upload.keystore" \
-              --keystore-user "$KEYSTORE_ALIAS" \
-              --templates-root "$HOME/.local/share/godot/export_templates"
+            ANDROID_ZIP="$(find "$HOME/.local/share/godot/export_templates" -name 'android_source.zip' -type f 2>/dev/null | head -n 1 || true)"
+            if [ -z "$ANDROID_ZIP" ]; then
+              echo "::error::android_source.zip not found under $HOME/.local/share/godot/export_templates"
+              exit 1
+            fi
+
+            godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
+              --build-mode=play_store_aab \
+              --version-code="$VCODE" \
+              --version-name="$VERSION_NAME" \
+              --target-sdk="$TARGET_SDK" \
+              --keystore-path="/tmp/playstore-upload.keystore" \
+              --keystore-user="$KEYSTORE_ALIAS" \
+              --android-zip="$ANDROID_ZIP"
+            [ -f android/build/gradlew ] && chmod +x android/build/gradlew
           else
             if [ ! -f /root/debug.keystore ]; then
               keytool -genkey -v -keystore /root/debug.keystore -alias androiddebugkey \
                 -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
-            python3 .github/scripts/prepare_android_export.py \
-              --build-mode debug_apk \
-              --version-code "$VCODE" \
-              --version-name "$VERSION_NAME" \
-              --target-sdk "$TARGET_SDK"
+            godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
+              --build-mode=debug_apk \
+              --version-code="$VCODE" \
+              --version-name="$VERSION_NAME" \
+              --target-sdk="$TARGET_SDK"
           fi
 
       - name: Import Project Resources
