@@ -1,0 +1,737 @@
+[gd_scene format=3 uid="uid://cjgyhgp3s2i6j"]
+
+[ext_resource type="Script" uid="uid://bbv1p1p5xxcr6" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://60lykiqh2o7l" path="res://ui/dotted_frame.gd" id="2_dotted"]
+[ext_resource type="Script" uid="uid://d0grycqf4ouek" path="res://ui/diamond_icon.gd" id="3_diamond"]
+
+[node name="Main" type="Control" unique_id=464017742]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_main")
+
+[node name="Background" type="ColorRect" parent="." unique_id=181100330]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.11, 0.22, 0.44, 1)
+
+[node name="SafeMargin" type="MarginContainer" parent="." unique_id=1483036417]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="ScrollWrap" type="ScrollContainer" parent="SafeMargin" unique_id=1475991922]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ContentCenter" type="VBoxContainer" parent="SafeMargin/ScrollWrap" unique_id=1838494161]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="SetupView" type="PanelContainer" parent="SafeMargin/ScrollWrap/ContentCenter" unique_id=370338329]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="SetupVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView" unique_id=1903610142]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="HeaderHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=1870094509]
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 4
+
+[node name="TitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=520974534]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "ESL Anagram & Trivia"
+
+[node name="BestStatsLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=1205982338]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Best: 0 pts"
+
+[node name="SoundToggleBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983337]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 44)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "🔊 Sound ON"
+
+[node name="ModeHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=1441857559]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+alignment = 1
+
+[node name="SoloModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeHBox" unique_id=2061917726]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+button_pressed = true
+text = "Solo Play"
+
+[node name="HostModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeHBox" unique_id=1220599987]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(170, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Host Match"
+
+[node name="JoinModeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/ModeHBox" unique_id=269806806]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Join Room"
+
+[node name="FiltersGrid" type="GridContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=698703841]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 10
+columns = 2
+
+[node name="CefrLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=644757318]
+layout_mode = 2
+text = "CEFR Level"
+
+[node name="CefrOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1218427555]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TopicLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1529769835]
+layout_mode = 2
+text = "Topic"
+
+[node name="TopicOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1875510268]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ClueLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=485779560]
+layout_mode = 2
+text = "Clue Mode"
+
+[node name="ClueOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1798356352]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="LengthLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1776947049]
+layout_mode = 2
+text = "Session Length"
+
+[node name="LengthOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1056290124]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TimerToggleLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1464164802]
+layout_mode = 2
+text = "Countdown Timer"
+
+[node name="TimerEnabledCheck" type="CheckButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1271256864]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+button_pressed = true
+text = "Timer ON"
+
+[node name="TimerDurationLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2064647444]
+layout_mode = 2
+text = "Timer Seconds"
+
+[node name="TimerDurationOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=433421589]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AutoAssistLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2067370514]
+layout_mode = 2
+text = "Auto-Assist Letters"
+
+[node name="AutoAssistOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=267299699]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="PenaltyLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1574299005]
+layout_mode = 2
+text = "Wrong Penalty"
+
+[node name="WrongPenaltyOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1883638162]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="MpLobbyPanel" type="PanelContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=812142840]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="MpLobbyVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel" unique_id=662747604]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PlayerNameHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=8350396]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PlayerNameLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/PlayerNameHBox" unique_id=1879983773]
+layout_mode = 2
+text = "Your Name"
+
+[node name="PlayerNameEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/PlayerNameHBox" unique_id=1036803962]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Player 1"
+placeholder_text = "Enter display name"
+
+[node name="HostControlsVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=718908293]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RoomCodeHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox" unique_id=2134951641]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CreateRoomBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/RoomCodeHBox" unique_id=2084092565]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Open Room"
+
+[node name="RoomCodeLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/RoomCodeHBox" unique_id=1158772387]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Code: Not hosted"
+
+[node name="CopyCodeBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/RoomCodeHBox" unique_id=1677977092]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+disabled = true
+text = "Copy"
+
+[node name="EmailInviteHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox" unique_id=1393979919]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="EmailInviteEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/EmailInviteHBox" unique_id=936250131]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Friend's email (optional)"
+
+[node name="EmailInviteBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/HostControlsVBox/EmailInviteHBox" unique_id=1614894940]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+disabled = true
+text = "Invite Email"
+
+[node name="JoinControlsHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=1265639364]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="JoinCodeEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/JoinControlsHBox" unique_id=384518187]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Enter Room Code or IP (e.g. 127.0.0.1)"
+
+[node name="JoinRoomBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/JoinControlsHBox" unique_id=684900379]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "Join"
+
+[node name="LobbyStatusLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=969152865]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Ready"
+autowrap_mode = 3
+
+[node name="LobbyPlayersLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=950882409]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Players: None"
+autowrap_mode = 3
+
+[node name="StartButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox" unique_id=1403158994]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+text = "Start Session"
+
+[node name="GameView" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter" unique_id=1749300463]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="TopHudHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=57186607]
+layout_mode = 2
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 6
+
+[node name="ProgressLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox" unique_id=1292971624]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Word 1 / 5"
+
+[node name="LivesHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox" unique_id=249038926]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 4
+
+[node name="Diamond1" type="Control" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox/LivesHBox" unique_id=101001]
+custom_minimum_size = Vector2(34, 34)
+layout_mode = 2
+script = ExtResource("3_diamond")
+
+[node name="Diamond2" type="Control" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox/LivesHBox" unique_id=101002]
+custom_minimum_size = Vector2(34, 34)
+layout_mode = 2
+script = ExtResource("3_diamond")
+
+[node name="Diamond3" type="Control" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox/LivesHBox" unique_id=101003]
+custom_minimum_size = Vector2(34, 34)
+layout_mode = 2
+script = ExtResource("3_diamond")
+
+[node name="InfiniteLivesLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox/LivesHBox" unique_id=101004]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "∞"
+
+[node name="StreakLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox" unique_id=1220384666]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "🔥 0"
+
+[node name="ScoreLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox" unique_id=1861306171]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "Score: 0"
+
+[node name="QuitMatchButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TopHudHBox" unique_id=1347975659]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 44)
+layout_mode = 2
+text = "✖ Quit"
+
+[node name="MpScoreStrip" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=103527640]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Standings: ..."
+autowrap_mode = 3
+
+[node name="TimerHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=991630851]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TimerBar" type="ProgressBar" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TimerHBox" unique_id=1421935325]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 20.0
+value = 20.0
+show_percentage = false
+
+[node name="TimerLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TimerHBox" unique_id=1547024338]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(76, 0)
+layout_mode = 2
+text = "20.0s"
+horizontal_alignment = 2
+
+[node name="BossBadge" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TimerHBox" unique_id=2129592622]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "⚡ BOSS 2x"
+
+[node name="CluePanel" type="PanelContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=767535014]
+layout_mode = 2
+
+[node name="ClueVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/CluePanel" unique_id=1052662183]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MetaHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/CluePanel/ClueVBox" unique_id=1795464514]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 6
+
+[node name="MetaLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/CluePanel/ClueVBox/MetaHBox" unique_id=661425136]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "B1 • Mindset • Both"
+
+[node name="DefinitionLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/CluePanel/ClueVBox" unique_id=334333742]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Definition appears here."
+autowrap_mode = 3
+
+[node name="SecondaryClueLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/CluePanel/ClueVBox" unique_id=938284942]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Synonym clue appears here."
+autowrap_mode = 3
+
+[node name="HintRow" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=1751815457]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="HintPrefixLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/HintRow" unique_id=1751815459]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.96, 0.68, 1)
+theme_override_font_sizes/font_size = 22
+text = "Hint:"
+
+[node name="HintLettersFlow" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/HintRow" unique_id=1751815458]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
+alignment = 1
+
+[node name="AnswerSlotsFlow" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=1745220275]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+alignment = 1
+
+[node name="TileBankFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=2099183779]
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("2_dotted")
+
+[node name="TileBankFlow" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/TileBankFrame" unique_id=544419094]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+alignment = 1
+
+[node name="StatusBannerLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=691171592]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Try again!"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ActionHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=1539152861]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 8
+alignment = 1
+
+[node name="ClearButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/ActionHBox" unique_id=61633379]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "🧹 Clear"
+
+[node name="HintButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/ActionHBox" unique_id=415403956]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "💡 Hint"
+
+[node name="SkipButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/ActionHBox" unique_id=1316142194]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "⏭ Skip"
+
+[node name="CheckButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/ActionHBox" unique_id=422844375]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(114, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "✔ Check"
+
+[node name="FeedbackPanel" type="PanelContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView" unique_id=368838048]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="FeedbackVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel" unique_id=1246645017]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ResultTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel/FeedbackVBox" unique_id=852808850]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "Correct! +150 pts"
+
+[node name="WordInfoLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel/FeedbackVBox" unique_id=1736910095]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "RESILIENT /rɪˈzɪliənt/"
+autowrap_mode = 3
+
+[node name="ExampleRichLabel" type="RichTextLabel" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel/FeedbackVBox" unique_id=557966369]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/default_color = Color(0.5, 0.96, 0.64, 1)
+bbcode_enabled = true
+text = "Example sentence goes here."
+fit_content = true
+
+[node name="FeedbackActionsHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel/FeedbackVBox" unique_id=1744247365]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="FeedbackAudioButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel/FeedbackVBox/FeedbackActionsHBox" unique_id=1487356860]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "🔊 Pronunciation"
+
+[node name="NextWordButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/GameView/FeedbackPanel/FeedbackVBox/FeedbackActionsHBox" unique_id=539556602]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Next Word →"
+
+[node name="SummaryView" type="PanelContainer" parent="SafeMargin/ScrollWrap/ContentCenter" unique_id=258646317]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="SummaryVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView" unique_id=566195626]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="SummaryTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=1501852396]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "Session Complete!"
+
+[node name="FinalScoreLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=695241531]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Final Score: 0"
+
+[node name="BestStreakLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=597015831]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Best Streak: 🔥 0"
+
+[node name="AccuracyLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=1406853282]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Words Solved: 0 / 5"
+
+[node name="MpStandingsLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=343065506]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Match Standings"
+autowrap_mode = 3
+
+[node name="SummaryButtonsHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox" unique_id=896315357]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="PlayAgainButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox/SummaryButtonsHBox" unique_id=35125260]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Play Again"
+
+[node name="ChangeFiltersButton" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SummaryView/SummaryVBox/SummaryButtonsHBox" unique_id=1129032850]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Setup & Filters"
+
+[node name="QuitConfirmOverlay" type="Control" parent="." unique_id=23802377]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dimmer" type="ColorRect" parent="QuitConfirmOverlay" unique_id=794271476]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.03, 0.06, 0.72)
+
+[node name="CenterWrap" type="CenterContainer" parent="QuitConfirmOverlay" unique_id=863513905]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ConfirmPanel" type="PanelContainer" parent="QuitConfirmOverlay/CenterWrap" unique_id=2074979750]
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+
+[node name="ConfirmVBox" type="VBoxContainer" parent="QuitConfirmOverlay/CenterWrap/ConfirmPanel" unique_id=1784870396]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="ConfirmTitle" type="Label" parent="QuitConfirmOverlay/CenterWrap/ConfirmPanel/ConfirmVBox" unique_id=518587858]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "Quit Match?"
+horizontal_alignment = 1
+
+[node name="ConfirmBody" type="Label" parent="QuitConfirmOverlay/CenterWrap/ConfirmPanel/ConfirmVBox" unique_id=763202090]
+layout_mode = 2
+text = "Return to Setup? Current match progress will be lost."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ConfirmButtons" type="HBoxContainer" parent="QuitConfirmOverlay/CenterWrap/ConfirmPanel/ConfirmVBox" unique_id=1714312098]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="CancelQuitBtn" type="Button" parent="QuitConfirmOverlay/CenterWrap/ConfirmPanel/ConfirmVBox/ConfirmButtons" unique_id=1909678339]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Stay"
+
+[node name="ConfirmQuitBtn" type="Button" parent="QuitConfirmOverlay/CenterWrap/ConfirmPanel/ConfirmVBox/ConfirmButtons" unique_id=835229086]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Quit to Setup"
+
+[node name="FireworksLayer" type="Control" parent="." unique_id=1430994613]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="SfxPlayer" type="AudioStreamPlayer" parent="." unique_id=1266283008]
+unique_name_in_owner = true
+max_polyphony = 8
+
+[node name="VoicePlayer" type="AudioStreamPlayer" parent="." unique_id=1998166637]
+unique_name_in_owner = true
+max_polyphony = 2
+
+[node name="MusicPlayer" type="AudioStreamPlayer" parent="." unique_id=1143644770]
+unique_name_in_owner = true

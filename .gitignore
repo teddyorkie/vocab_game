@@ -1,0 +1,26 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+/ios/
+export_credentials.cfg
+
+# Exported builds and logs
+/build/
+/builds/
+*.apk
+*.aab
+*.ipa
+*.pck
+*.log
+
+# Mobile signing keys & provisioning profiles (Play Store / App Store)
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+
+# OS & agent tooling metadata
+.agent/
+.agents/
+.DS_Store
+Thumbs.db

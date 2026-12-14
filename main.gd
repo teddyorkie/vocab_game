@@ -1,0 +1,1406 @@
+extends Control
+## Main game controller for Solo & Multiplayer ESL Anagram & Trivia prototype.
+
+const WORDS_PATH := "res://data/words.json"
+const BASE_SAFE_MARGIN := 20
+const LOCKOUT_SECONDS := 1.5
+const TILE_MIN_SIZE := Vector2(64, 64)
+const TILE_FONT_SIZE := 28
+
+enum PlayMode { SOLO, HOST_MP, JOIN_MP }
+enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
+
+# Setup / Lobby nodes
+@onready var safe_margin: MarginContainer = %SafeMargin
+@onready var setup_view: PanelContainer = %SetupView
+@onready var filters_grid: GridContainer = %FiltersGrid
+@onready var best_stats_label: Label = %BestStatsLabel
+@onready var sound_toggle_btn: Button = %SoundToggleBtn
+@onready var solo_mode_btn: Button = %SoloModeBtn
+@onready var host_mode_btn: Button = %HostModeBtn
+@onready var join_mode_btn: Button = %JoinModeBtn
+@onready var cefr_option: OptionButton = %CefrOption
+@onready var topic_option: OptionButton = %TopicOption
+@onready var clue_option: OptionButton = %ClueOption
+@onready var length_option: OptionButton = %LengthOption
+@onready var timer_enabled_check: CheckButton = %TimerEnabledCheck
+@onready var timer_duration_option: OptionButton = %TimerDurationOption
+@onready var auto_assist_option: OptionButton = %AutoAssistOption
+@onready var wrong_penalty_option: OptionButton = %WrongPenaltyOption
+@onready var mp_lobby_panel: PanelContainer = %MpLobbyPanel
+@onready var player_name_edit: LineEdit = %PlayerNameEdit
+@onready var host_controls_vbox: VBoxContainer = %HostControlsVBox
+@onready var create_room_btn: Button = %CreateRoomBtn
+@onready var room_code_label: Label = %RoomCodeLabel
+@onready var copy_code_btn: Button = %CopyCodeBtn
+@onready var email_invite_edit: LineEdit = %EmailInviteEdit
+@onready var email_invite_btn: Button = %EmailInviteBtn
+@onready var join_controls_hbox: HBoxContainer = %JoinControlsHBox
+@onready var join_code_edit: LineEdit = %JoinCodeEdit
+@onready var join_room_btn: Button = %JoinRoomBtn
+@onready var lobby_status_label: Label = %LobbyStatusLabel
+@onready var lobby_players_label: Label = %LobbyPlayersLabel
+@onready var start_button: Button = %StartButton
+
+# Game nodes
+@onready var game_view: VBoxContainer = %GameView
+@onready var progress_label: Label = %ProgressLabel
+@onready var lives_hbox: HBoxContainer = %LivesHBox
+@onready var infinite_lives_label: Label = %InfiniteLivesLabel
+@onready var streak_label: Label = %StreakLabel
+@onready var score_label: Label = %ScoreLabel
+@onready var quit_match_button: Button = %QuitMatchButton
+@onready var mp_score_strip: Label = %MpScoreStrip
+@onready var timer_hbox: HBoxContainer = %TimerHBox
+@onready var timer_bar: ProgressBar = %TimerBar
+@onready var timer_label: Label = %TimerLabel
+@onready var boss_badge: Label = %BossBadge
+@onready var meta_label: Label = %MetaLabel
+@onready var definition_label: Label = %DefinitionLabel
+@onready var secondary_clue_label: Label = %SecondaryClueLabel
+@onready var hint_row: HBoxContainer = %HintRow
+@onready var hint_letters_flow: HFlowContainer = %HintLettersFlow
+@onready var answer_slots_flow: HFlowContainer = %AnswerSlotsFlow
+@onready var clear_button: Button = %ClearButton
+@onready var tile_bank_flow: HFlowContainer = %TileBankFlow
+@onready var status_banner_label: Label = %StatusBannerLabel
+@onready var action_hbox: HFlowContainer = %ActionHBox
+@onready var hint_button: Button = %HintButton
+@onready var skip_button: Button = %SkipButton
+@onready var check_button: Button = %CheckButton
+@onready var feedback_panel: PanelContainer = %FeedbackPanel
+@onready var result_title_label: Label = %ResultTitleLabel
+@onready var word_info_label: Label = %WordInfoLabel
+@onready var example_rich_label: RichTextLabel = %ExampleRichLabel
+@onready var feedback_audio_button: Button = %FeedbackAudioButton
+@onready var next_word_button: Button = %NextWordButton
+
+# Summary nodes
+@onready var summary_view: PanelContainer = %SummaryView
+@onready var summary_title_label: Label = %SummaryTitleLabel
+@onready var final_score_label: Label = %FinalScoreLabel
+@onready var best_streak_label: Label = %BestStreakLabel
+@onready var accuracy_label: Label = %AccuracyLabel
+@onready var mp_standings_label: Label = %MpStandingsLabel
+@onready var play_again_button: Button = %PlayAgainButton
+@onready var change_filters_button: Button = %ChangeFiltersButton
+@onready var quit_confirm_overlay: Control = %QuitConfirmOverlay
+@onready var cancel_quit_btn: Button = %CancelQuitBtn
+@onready var confirm_quit_btn: Button = %ConfirmQuitBtn
+@onready var fireworks_layer: Control = %FireworksLayer
+@onready var sfx_player: AudioStreamPlayer = %SfxPlayer
+@onready var voice_player: AudioStreamPlayer = %VoicePlayer
+@onready var music_player: AudioStreamPlayer = %MusicPlayer
+
+var _word_bank: Array[Dictionary] = []
+var _play_mode: PlayMode = PlayMode.SOLO
+var _stats: Dictionary = {}
+var _sfx_streams: Dictionary = {}
+var _tile_styles: Array[StyleBoxFlat] = []
+var _tile_hover_styles: Array[StyleBoxFlat] = []
+var _slot_style: StyleBoxFlat
+var _slot_hover_style: StyleBoxFlat
+
+# Active session state (Solo + Shared Turn UI)
+var _session_words: Array[Dictionary] = []
+var _active_settings: Dictionary = {}
+var _current_word_idx := 0
+var _score := 0
+var _streak := 0
+var _best_streak := 0
+var _hearts := MatchSession.MAX_HEARTS
+var _solved_count := 0
+
+# Active round state
+var _round_active := false
+var _is_boss_round := false
+var _current_entry: Dictionary = {}
+var _target_word := ""
+var _slots: Array[Dictionary] = []  # { "letter": String, "locked": bool, "tile_idx": int, "btn": Button }
+var _tiles: Array[Dictionary] = []  # { "letter": String, "used": bool, "btn": Button }
+var _time_left := 20.0
+var _total_time := 20.0
+var _auto_assist_elapsed := 0.0
+var _auto_assist_interval := 0.0
+var _auto_assist_remaining := 0
+var _revealed_positions: Array[bool] = []
+var _hint_letter_cells: Array[Control] = []
+var _hint_anim_shown := false
+var _semi_cursor := -1
+var _manual_hints_used := 0
+var _auto_hints_used := 0
+var _lockout_left := 0.0
+var _syncing_settings_ui := false
+
+
+func _ready() -> void:
+	theme = GameUITheme.build_theme()
+	_sfx_streams = SoundBank.build_all()
+	if music_player != null and _sfx_streams.has(&"chill_bgm"):
+		music_player.stream = _sfx_streams[&"chill_bgm"] as AudioStream
+	for i: int in range(GameUITheme.TILE_PALETTE.size()):
+		_tile_styles.append(GameUITheme.make_letter_tile_style(i))
+		_tile_hover_styles.append(GameUITheme.make_letter_tile_hover_style(i))
+	_slot_style = GameUITheme.make_answer_slot_style()
+	_slot_hover_style = GameUITheme.make_answer_slot_hover_style()
+	start_button.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
+	check_button.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
+	hint_button.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+	skip_button.add_theme_stylebox_override("normal", GameUITheme.make_skip_button_style())
+	play_again_button.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
+	boss_badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
+
+	_load_word_bank()
+	_populate_setup_options()
+	_connect_ui_signals()
+	_connect_platform_and_network()
+
+	_stats = Platform.load_stats()
+	_refresh_best_stats_label()
+	_apply_safe_area_margins(Platform.get_safe_area_margins())
+	_set_play_mode(PlayMode.SOLO)
+	_show_screen(&"setup")
+	_handle_cli_args()
+
+
+func _process(delta: float) -> void:
+	if not _round_active:
+		return
+
+	if _lockout_left > 0.0:
+		_lockout_left = maxf(0.0, _lockout_left - delta)
+		if _lockout_left <= 0.0:
+			status_banner_label.hide()
+			check_button.disabled = false
+
+	var timer_on := bool(_active_settings.get("timer_enabled", true))
+	if not timer_on:
+		return
+
+	# In multiplayer, the server broadcasts authoritative time ticks and auto-assist events;
+	# clients interpolate locally between 0.25s sync packets.
+	_time_left = maxf(0.0, _time_left - delta)
+	_update_timer_ui()
+	_update_quit_button_state()
+
+	if not MatchSession.is_mp_active:
+		var auto_mode := str(_active_settings.get("auto_assist_mode", "random"))
+		if auto_mode != "off" and _auto_assist_remaining > 0 and _auto_assist_interval > 0.0:
+			_auto_assist_elapsed += delta
+			if _auto_assist_elapsed >= _auto_assist_interval:
+				_auto_assist_elapsed -= _auto_assist_interval
+				_trigger_solo_auto_assist()
+		if _time_left <= 0.0:
+			_finish_solo_turn(false, "Time's Up!", 0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not game_view.visible or not _round_active or quit_confirm_overlay.visible:
+		return
+	if not (event is InputEventKey):
+		return
+	var key_ev := event as InputEventKey
+	if not key_ev.pressed or key_ev.echo:
+		return
+
+	if key_ev.keycode == KEY_BACKSPACE or key_ev.keycode == KEY_DELETE:
+		_clear_tile_focus()
+		if _remove_last_filled_slot():
+			Platform.trigger_haptic(&"tap")
+			_play_sfx(&"undo", 0.04)
+		var vp := get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+		return
+
+	if key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER:
+		_on_check_pressed()
+		var vp := get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+		return
+
+	var uc := key_ev.unicode
+	if (uc >= 65 and uc <= 90) or (uc >= 97 and uc <= 122):
+		_clear_tile_focus()
+		var ch := String.chr(uc).to_upper()
+		var t_idx := _find_unused_tile_for(ch)
+		if t_idx != -1:
+			_on_tile_clicked(t_idx)
+		var vp := get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+
+
+func _clear_tile_focus() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var owner_ctrl := vp.gui_get_focus_owner()
+	if owner_ctrl != null and owner_ctrl.get_parent() == tile_bank_flow:
+		owner_ctrl.release_focus()
+
+
+func _remove_last_filled_slot() -> bool:
+	for i: int in range(_slots.size() - 1, -1, -1):
+		if not str(_slots[i]["letter"]).is_empty():
+			_release_slot(i)
+			return true
+	return false
+
+
+func _load_word_bank() -> void:
+	_word_bank = load_words_from_file(WORDS_PATH)
+
+
+static func load_words_from_file(path: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not FileAccess.file_exists(path):
+		push_error("Missing word bank file: %s" % path)
+		return result
+	var raw := FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(raw)
+	if not (parsed is Dictionary):
+		push_error("Invalid JSON format in %s" % path)
+		return result
+	var raw_words: Variant = (parsed as Dictionary).get("words", [])
+	if raw_words is Array:
+		for item: Variant in raw_words:
+			if item is Dictionary:
+				result.append(item as Dictionary)
+	return result
+
+
+static func select_session_words(bank: Array[Dictionary], cefr_filter: String, topic_filter: String, count: int) -> Array[Dictionary]:
+	var pool: Array[Dictionary] = []
+	for entry: Dictionary in bank:
+		var c_ok := (cefr_filter == "All" or str(entry.get("cefr", "")) == cefr_filter)
+		var t_ok := (topic_filter == "All" or str(entry.get("topic", "")) == topic_filter)
+		if c_ok and t_ok:
+			pool.append(entry)
+
+	if pool.size() < count:
+		var fallback: Array[Dictionary] = []
+		for entry: Dictionary in bank:
+			if not pool.has(entry):
+				fallback.append(entry)
+		fallback.shuffle()
+		pool.append_array(fallback)
+
+	var boss_candidates: Array[Dictionary] = []
+	var normal_candidates: Array[Dictionary] = []
+	for entry: Dictionary in pool:
+		if bool(entry.get("boss_eligible", false)):
+			boss_candidates.append(entry)
+		else:
+			normal_candidates.append(entry)
+
+	normal_candidates.shuffle()
+	boss_candidates.shuffle()
+
+	var chosen: Array[Dictionary] = []
+	var target_count := mini(count, pool.size())
+	for entry: Dictionary in normal_candidates:
+		if chosen.size() >= target_count - 1:
+			break
+		chosen.append(entry)
+	while chosen.size() < target_count - 1 and not boss_candidates.is_empty():
+		chosen.append(boss_candidates.pop_back())
+
+	if not boss_candidates.is_empty():
+		chosen.append(boss_candidates.pop_back())
+	elif chosen.size() < target_count:
+		for entry: Dictionary in pool:
+			if not chosen.has(entry):
+				chosen.append(entry)
+				break
+
+	return chosen
+
+
+func _populate_setup_options() -> void:
+	cefr_option.clear()
+	for lvl: String in ["All", "B1", "B2", "C1", "C2"]:
+		cefr_option.add_item(lvl)
+
+	topic_option.clear()
+	topic_option.add_item("All")
+	var seen_topics: Array[String] = []
+	for entry: Dictionary in _word_bank:
+		var t := str(entry.get("topic", ""))
+		if not t.is_empty() and not seen_topics.has(t):
+			seen_topics.append(t)
+	seen_topics.sort()
+	for t: String in seen_topics:
+		topic_option.add_item(t)
+
+	clue_option.clear()
+	clue_option.add_item("English Definition", ClueMode.DEFINITION)
+	clue_option.add_item("Synonym Clue", ClueMode.SYNONYM)
+	clue_option.add_item("Both", ClueMode.BOTH)
+	clue_option.add_item("No Hint", ClueMode.NO_HINT)
+	clue_option.select(2)
+
+	length_option.clear()
+	length_option.add_item("5 Words (Test)", 5)
+	length_option.add_item("10 Words", 10)
+	length_option.select(0)
+
+	timer_duration_option.clear()
+	timer_duration_option.add_item("10 Seconds", 10)
+	timer_duration_option.add_item("20 Seconds", 20)
+	timer_duration_option.add_item("30 Seconds", 30)
+	timer_duration_option.select(1)
+
+	auto_assist_option.clear()
+	auto_assist_option.add_item("Off", 0)
+	auto_assist_option.add_item("Random Reveal", 1)
+	auto_assist_option.add_item("Semi-Order", 2)
+	auto_assist_option.select(1)
+
+	wrong_penalty_option.clear()
+	wrong_penalty_option.add_item("Lose 1 Diamond", 0)
+	wrong_penalty_option.add_item("1.5s Lockout Only", 1)
+	wrong_penalty_option.select(0)
+
+
+func _connect_ui_signals() -> void:
+	solo_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.SOLO))
+	host_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.HOST_MP))
+	join_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.JOIN_MP))
+	sound_toggle_btn.toggled.connect(_on_sound_toggled)
+
+	timer_enabled_check.toggled.connect(_on_timer_enabled_toggled)
+	cefr_option.item_selected.connect(_on_any_setting_changed)
+	topic_option.item_selected.connect(_on_any_setting_changed)
+	clue_option.item_selected.connect(_on_any_setting_changed)
+	length_option.item_selected.connect(_on_any_setting_changed)
+	timer_duration_option.item_selected.connect(_on_any_setting_changed)
+	auto_assist_option.item_selected.connect(_on_any_setting_changed)
+	wrong_penalty_option.item_selected.connect(_on_any_setting_changed)
+
+	create_room_btn.pressed.connect(_on_create_room_pressed)
+	copy_code_btn.pressed.connect(_on_copy_code_pressed)
+	email_invite_btn.pressed.connect(_on_email_invite_pressed)
+	join_room_btn.pressed.connect(_on_join_room_pressed)
+	start_button.pressed.connect(_on_start_pressed)
+
+	quit_match_button.pressed.connect(_on_quit_match_pressed)
+	cancel_quit_btn.pressed.connect(_on_cancel_quit_pressed)
+	confirm_quit_btn.pressed.connect(_on_confirm_quit_pressed)
+	feedback_audio_button.pressed.connect(_on_audio_pressed)
+	clear_button.pressed.connect(_on_clear_pressed)
+	hint_button.pressed.connect(_on_hint_pressed)
+	skip_button.pressed.connect(_on_skip_pressed)
+	check_button.pressed.connect(_on_check_pressed)
+	next_word_button.pressed.connect(_on_next_word_pressed)
+
+	play_again_button.pressed.connect(_on_play_again_pressed)
+	change_filters_button.pressed.connect(_on_change_filters_pressed)
+
+
+func _connect_platform_and_network() -> void:
+	Platform.safe_area_changed.connect(_apply_safe_area_margins)
+	Platform.pronunciation_requested.connect(_on_pronunciation_requested)
+	var vp := get_viewport()
+	if vp != null:
+		vp.size_changed.connect(_on_local_viewport_resized)
+
+	MatchSession.connection_status_changed.connect(_on_mp_status_changed)
+	MatchSession.lobby_updated.connect(_on_mp_lobby_updated)
+	MatchSession.round_started.connect(_on_mp_round_started)
+	MatchSession.timer_synced.connect(_on_mp_timer_synced)
+	MatchSession.auto_assist_received.connect(_on_mp_auto_assist)
+	MatchSession.round_finished.connect(_on_mp_round_finished)
+	MatchSession.player_penalized.connect(_on_mp_player_penalized)
+	MatchSession.match_ended.connect(_on_mp_match_ended)
+	MatchSession.session_aborted.connect(_on_mp_session_aborted)
+
+
+func _handle_cli_args() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--host" in args:
+		_set_play_mode(PlayMode.HOST_MP)
+		_on_create_room_pressed()
+	elif "--join" in args:
+		var idx := args.find("--join")
+		var addr := args[idx + 1] if idx + 1 < args.size() else "127.0.0.1"
+		_set_play_mode(PlayMode.JOIN_MP)
+		join_code_edit.text = addr
+		_on_join_room_pressed()
+
+
+func _apply_safe_area_margins(margins: Dictionary) -> void:
+	safe_margin.add_theme_constant_override("margin_left", BASE_SAFE_MARGIN + int(margins.get("left", 0)))
+	safe_margin.add_theme_constant_override("margin_top", BASE_SAFE_MARGIN + int(margins.get("top", 0)))
+	safe_margin.add_theme_constant_override("margin_right", BASE_SAFE_MARGIN + int(margins.get("right", 0)))
+	safe_margin.add_theme_constant_override("margin_bottom", BASE_SAFE_MARGIN + int(margins.get("bottom", 0)))
+	_on_local_viewport_resized()
+
+
+func _on_local_viewport_resized() -> void:
+	var vp := get_viewport()
+	if vp != null and filters_grid != null:
+		var w := vp.get_visible_rect().size.x
+		filters_grid.columns = 1 if w < 640.0 else 2
+
+
+func _show_screen(which: StringName) -> void:
+	setup_view.visible = (which == &"setup")
+	game_view.visible = (which == &"game")
+	summary_view.visible = (which == &"summary")
+	if music_player != null:
+		if which == &"setup":
+			if music_player.stream != null and not music_player.playing:
+				music_player.play()
+		elif music_player.playing:
+			music_player.stop()
+	match which:
+		&"setup":
+			start_button.grab_focus()
+		&"summary":
+			play_again_button.grab_focus()
+
+
+func _set_play_mode(mode: PlayMode) -> void:
+	var mode_changed := (mode != _play_mode)
+	_play_mode = mode
+	solo_mode_btn.set_pressed_no_signal(mode == PlayMode.SOLO)
+	host_mode_btn.set_pressed_no_signal(mode == PlayMode.HOST_MP)
+	join_mode_btn.set_pressed_no_signal(mode == PlayMode.JOIN_MP)
+
+	if mode_changed and MatchSession.is_mp_active:
+		MatchSession.leave_room()
+	if mode != PlayMode.HOST_MP:
+		room_code_label.text = "Code: Not hosted"
+		copy_code_btn.disabled = true
+		email_invite_btn.disabled = true
+	if mode == PlayMode.JOIN_MP:
+		join_code_edit.text = ""
+		lobby_status_label.text = "Enter host room code or IP to join."
+		lobby_players_label.text = "Players: None"
+
+	mp_lobby_panel.visible = (mode != PlayMode.SOLO)
+	host_controls_vbox.visible = (mode == PlayMode.HOST_MP)
+	join_controls_hbox.visible = (mode == PlayMode.JOIN_MP)
+
+	var editable := (mode != PlayMode.JOIN_MP)
+	_set_settings_editable(editable)
+
+	if mode == PlayMode.SOLO:
+		start_button.text = "Start Session"
+		start_button.disabled = false
+	elif mode == PlayMode.HOST_MP:
+		start_button.text = "Start Multiplayer Match"
+		start_button.disabled = not (MatchSession.is_mp_active and multiplayer.is_server())
+	else:
+		start_button.text = "Waiting for Host to Start..."
+		start_button.disabled = true
+
+
+func _set_settings_editable(editable: bool) -> void:
+	cefr_option.disabled = not editable
+	topic_option.disabled = not editable
+	clue_option.disabled = not editable
+	length_option.disabled = not editable
+	timer_enabled_check.disabled = not editable
+	var timer_on := timer_enabled_check.button_pressed
+	timer_duration_option.disabled = (not editable) or (not timer_on)
+	auto_assist_option.disabled = (not editable) or (not timer_on)
+	wrong_penalty_option.disabled = not editable
+
+
+func _gather_settings() -> Dictionary:
+	var cefr := cefr_option.get_item_text(cefr_option.selected)
+	var topic := topic_option.get_item_text(topic_option.selected)
+	var clue_mode := clue_option.get_item_id(clue_option.selected)
+	var length := length_option.get_item_id(length_option.selected)
+	var timer_on := timer_enabled_check.button_pressed
+	var timer_sec := timer_duration_option.get_item_id(timer_duration_option.selected)
+	var auto_id := auto_assist_option.get_item_id(auto_assist_option.selected)
+	var auto_mode := "off"
+	if timer_on:
+		if auto_id == 1:
+			auto_mode = "random"
+		elif auto_id == 2:
+			auto_mode = "semi_order"
+	var penalty := "heart" if wrong_penalty_option.get_item_id(wrong_penalty_option.selected) == 0 else "lockout"
+	return {
+		"cefr": cefr,
+		"topic": topic,
+		"clue_mode": clue_mode,
+		"session_length": length,
+		"timer_enabled": timer_on,
+		"timer_seconds": timer_sec,
+		"auto_assist_mode": auto_mode,
+		"wrong_penalty": penalty,
+	}
+
+
+func _apply_settings_to_ui(settings: Dictionary) -> void:
+	_syncing_settings_ui = true
+	_select_option_by_text(cefr_option, str(settings.get("cefr", "All")))
+	_select_option_by_text(topic_option, str(settings.get("topic", "All")))
+	_select_option_by_id(clue_option, int(settings.get("clue_mode", ClueMode.BOTH)))
+	_select_option_by_id(length_option, int(settings.get("session_length", 5)))
+	var timer_on := bool(settings.get("timer_enabled", true))
+	timer_enabled_check.button_pressed = timer_on
+	timer_enabled_check.text = "Timer ON" if timer_on else "Timer OFF"
+	_select_option_by_id(timer_duration_option, int(settings.get("timer_seconds", 20)))
+	var auto_mode := str(settings.get("auto_assist_mode", "random"))
+	var auto_id := 0
+	if auto_mode == "random":
+		auto_id = 1
+	elif auto_mode == "semi_order":
+		auto_id = 2
+	_select_option_by_id(auto_assist_option, auto_id)
+	_select_option_by_id(wrong_penalty_option, 0 if str(settings.get("wrong_penalty", "heart")) == "heart" else 1)
+	_set_settings_editable(_play_mode != PlayMode.JOIN_MP)
+	_syncing_settings_ui = false
+
+
+func _select_option_by_text(opt: OptionButton, target: String) -> void:
+	for i: int in range(opt.item_count):
+		if opt.get_item_text(i) == target:
+			opt.select(i)
+			return
+
+
+func _select_option_by_id(opt: OptionButton, id_val: int) -> void:
+	for i: int in range(opt.item_count):
+		if opt.get_item_id(i) == id_val:
+			opt.select(i)
+			return
+
+
+func _on_timer_enabled_toggled(toggled_on: bool) -> void:
+	timer_enabled_check.text = "Timer ON" if toggled_on else "Timer OFF"
+	_set_settings_editable(_play_mode != PlayMode.JOIN_MP)
+	_on_any_setting_changed(0)
+
+
+func _on_any_setting_changed(_arg: Variant) -> void:
+	if _syncing_settings_ui:
+		return
+	if _play_mode == PlayMode.HOST_MP and MatchSession.is_mp_active and multiplayer.is_server():
+		MatchSession.update_host_settings(_gather_settings())
+
+
+func _on_create_room_pressed() -> void:
+	var err := MatchSession.host_room(player_name_edit.text, _gather_settings())
+	if err == OK:
+		room_code_label.text = "Code: %s" % MatchSession.current_room_code
+		copy_code_btn.disabled = false
+		email_invite_btn.disabled = false
+		start_button.disabled = false
+
+
+func _on_copy_code_pressed() -> void:
+	if not MatchSession.current_room_code.is_empty():
+		DisplayServer.clipboard_set(MatchSession.current_room_code)
+		lobby_status_label.text = "Copied room code: %s" % MatchSession.current_room_code
+
+
+func _on_email_invite_pressed() -> void:
+	if MatchSession.current_room_code.is_empty():
+		return
+	var err := Platform.send_email_invite(email_invite_edit.text, MatchSession.current_room_code, player_name_edit.text)
+	lobby_status_label.text = "Opened email invite for code %s." % MatchSession.current_room_code if err == OK else "Invite fallback: Share code %s" % MatchSession.current_room_code
+
+
+func _on_join_room_pressed() -> void:
+	MatchSession.join_room(player_name_edit.text, join_code_edit.text)
+
+
+func _on_mp_status_changed(status_text: String, _is_connected: bool) -> void:
+	lobby_status_label.text = status_text
+
+
+func _on_mp_lobby_updated(synced_players: Dictionary, synced_settings: Dictionary) -> void:
+	var names: Array[String] = []
+	for pid: Variant in synced_players.keys():
+		var rec: Dictionary = synced_players[pid]
+		var tag := " (Host)" if int(pid) == 1 else ""
+		names.append("• %s%s" % [str(rec.get("name", "Player")), tag])
+	lobby_players_label.text = "Players (%d): %s" % [names.size(), "  ".join(names)]
+	if _play_mode == PlayMode.JOIN_MP:
+		_apply_settings_to_ui(synced_settings)
+
+
+func _on_start_pressed() -> void:
+	if _play_mode == PlayMode.SOLO:
+		_start_solo_session()
+	elif _play_mode == PlayMode.HOST_MP and MatchSession.is_mp_active and multiplayer.is_server():
+		var settings := _gather_settings()
+		var queue := select_session_words(
+			_word_bank,
+			str(settings["cefr"]),
+			str(settings["topic"]),
+			int(settings["session_length"])
+		)
+		MatchSession.start_match(queue, settings)
+
+
+func _start_solo_session() -> void:
+	_active_settings = _gather_settings()
+	_session_words = select_session_words(
+		_word_bank,
+		str(_active_settings["cefr"]),
+		str(_active_settings["topic"]),
+		int(_active_settings["session_length"])
+	)
+	_current_word_idx = -1
+	_score = 0
+	_streak = 0
+	_best_streak = 0
+	_hearts = MatchSession.MAX_HEARTS
+	_solved_count = 0
+	mp_score_strip.hide()
+	_show_screen(&"game")
+	_advance_solo_word()
+
+
+func _advance_solo_word() -> void:
+	_current_word_idx += 1
+	var total := _session_words.size()
+	var use_hearts := str(_active_settings.get("wrong_penalty", "heart")) == "heart"
+	if _current_word_idx >= total or (use_hearts and _hearts <= 0):
+		_show_solo_summary()
+		return
+
+	var entry := _session_words[_current_word_idx]
+	var is_boss := (_current_word_idx == total - 1) or (total >= 10 and _current_word_idx == 4)
+	var target := str(entry.get("word", "")).to_upper()
+	var scrambled := MatchSession.build_scrambled_letters(target, entry.get("distractors", []), is_boss)
+	_begin_turn_ui(_current_word_idx, total, entry, scrambled, is_boss, _active_settings)
+
+	if bool(_active_settings.get("timer_enabled", true)):
+		_total_time = float(_active_settings.get("timer_seconds", 20))
+		_time_left = _total_time
+		var auto_mode := str(_active_settings.get("auto_assist_mode", "random"))
+		if auto_mode != "off" and _target_word.length() > 1:
+			var max_auto := mini(_target_word.length() - 1, maxi(1, roundi(_total_time / 5.0)))
+			_auto_assist_remaining = max_auto
+			_auto_assist_interval = _total_time / float(max_auto + 1)
+			_auto_assist_elapsed = 0.0
+		else:
+			_auto_assist_remaining = 0
+			_auto_assist_interval = 0.0
+	else:
+		_total_time = 0.0
+		_time_left = 0.0
+		_auto_assist_remaining = 0
+	_update_timer_ui()
+	_update_quit_button_state()
+
+
+func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
+	_active_settings = settings.duplicate(true)
+	_current_entry = entry.duplicate(true)
+	_target_word = str(entry.get("word", "")).to_upper()
+	_is_boss_round = is_boss
+	_round_active = true
+	_manual_hints_used = 0
+	_auto_hints_used = 0
+	_lockout_left = 0.0
+	_semi_cursor = -1
+	_hint_anim_shown = false
+	_revealed_positions.clear()
+	for _i: int in range(_target_word.length()):
+		_revealed_positions.append(false)
+
+	progress_label.text = "Word %d / %d" % [word_idx + 1, total]
+	_refresh_hud_counters()
+	boss_badge.visible = is_boss
+	timer_hbox.visible = bool(settings.get("timer_enabled", true))
+	hint_row.hide()
+	feedback_panel.hide()
+	action_hbox.show()
+	status_banner_label.hide()
+	check_button.disabled = false
+	hint_button.disabled = false
+	skip_button.disabled = false
+
+	_apply_clue_mode(entry, int(settings.get("clue_mode", ClueMode.BOTH)))
+	_rebuild_slots_and_tiles(scrambled)
+	_update_quit_button_state()
+	if is_boss:
+		_play_sfx(&"boss")
+
+	if not _tiles.is_empty():
+		(_tiles[0]["btn"] as Button).grab_focus()
+
+
+func _apply_clue_mode(entry: Dictionary, clue_mode: int) -> void:
+	var clue_names := ["English Definition", "Synonym Clue", "Both", "No Hint"]
+	var mode_name: String = clue_names[clampi(clue_mode, 0, clue_names.size() - 1)]
+	meta_label.text = "%s • %s • %s" % [str(entry.get("cefr", "")), str(entry.get("topic", "")), mode_name]
+
+	var def_text := str(entry.get("definition", ""))
+	var syn_text := str(entry.get("synonym_hint", ""))
+
+	match clue_mode:
+		ClueMode.DEFINITION:
+			definition_label.text = def_text
+			definition_label.show()
+			secondary_clue_label.hide()
+		ClueMode.SYNONYM:
+			definition_label.hide()
+			secondary_clue_label.text = "Synonym clue: %s" % syn_text
+			secondary_clue_label.show()
+		ClueMode.BOTH:
+			definition_label.text = def_text
+			definition_label.show()
+			secondary_clue_label.text = "Synonym clue: %s" % syn_text
+			secondary_clue_label.show()
+		ClueMode.NO_HINT:
+			definition_label.text = "No Hint Mode — unscramble the letters!"
+			definition_label.show()
+			secondary_clue_label.hide()
+
+
+func _rebuild_slots_and_tiles(scrambled: Array) -> void:
+	for child: Node in hint_letters_flow.get_children():
+		child.queue_free()
+	for child: Node in answer_slots_flow.get_children():
+		child.queue_free()
+	for child: Node in tile_bank_flow.get_children():
+		child.queue_free()
+	_hint_letter_cells.clear()
+	_slots.clear()
+	_tiles.clear()
+
+	for i: int in range(_target_word.length()):
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(40, 44)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var lbl := Label.new()
+		lbl.name = "Letter"
+		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 24)
+		lbl.add_theme_color_override("font_color", Color(0.50, 0.96, 0.64))
+		lbl.text = "_"
+		cell.add_child(lbl)
+		hint_letters_flow.add_child(cell)
+		_hint_letter_cells.append(cell)
+
+		var slot_btn := Button.new()
+		slot_btn.custom_minimum_size = TILE_MIN_SIZE
+		slot_btn.text = "_"
+		slot_btn.add_theme_font_size_override("font_size", TILE_FONT_SIZE)
+		slot_btn.add_theme_stylebox_override("normal", _slot_style)
+		slot_btn.add_theme_stylebox_override("hover", _slot_hover_style)
+		slot_btn.pressed.connect(_on_slot_clicked.bind(i))
+		answer_slots_flow.add_child(slot_btn)
+		_slots.append({"letter": "", "tile_idx": -1, "btn": slot_btn})
+
+	for j: int in range(scrambled.size()):
+		var letter := str(scrambled[j]).to_upper()
+		var tile_btn := Button.new()
+		tile_btn.custom_minimum_size = TILE_MIN_SIZE
+		tile_btn.text = letter
+		var style_idx := posmod(j, _tile_styles.size())
+		tile_btn.add_theme_font_size_override("font_size", TILE_FONT_SIZE)
+		tile_btn.add_theme_stylebox_override("normal", _tile_styles[style_idx])
+		tile_btn.add_theme_stylebox_override("hover", _tile_hover_styles[style_idx])
+		tile_btn.pressed.connect(_on_tile_clicked.bind(j))
+		tile_bank_flow.add_child(tile_btn)
+		_tiles.append({"letter": letter, "used": false, "btn": tile_btn})
+
+
+func _on_tile_clicked(tile_idx: int) -> void:
+	if not _round_active or tile_idx < 0 or tile_idx >= _tiles.size():
+		return
+	var tile: Dictionary = _tiles[tile_idx]
+	if bool(tile["used"]):
+		return
+	var open_idx := _find_first_empty_slot()
+	if open_idx == -1:
+		return
+	Platform.trigger_haptic(&"tap")
+	_play_sfx(&"tap", 0.06)
+	_assign_tile_to_slot(tile_idx, open_idx)
+
+
+func _on_slot_clicked(slot_idx: int) -> void:
+	if not _round_active or slot_idx < 0 or slot_idx >= _slots.size():
+		return
+	var slot: Dictionary = _slots[slot_idx]
+	if str(slot["letter"]).is_empty():
+		return
+	Platform.trigger_haptic(&"tap")
+	_play_sfx(&"undo", 0.04)
+	_release_slot(slot_idx)
+
+
+func _find_first_empty_slot() -> int:
+	for i: int in range(_slots.size()):
+		if str(_slots[i]["letter"]).is_empty():
+			return i
+	return -1
+
+
+func _assign_tile_to_slot(tile_idx: int, slot_idx: int) -> void:
+	var tile: Dictionary = _tiles[tile_idx]
+	var slot: Dictionary = _slots[slot_idx]
+	tile["used"] = true
+	var t_btn := tile["btn"] as Button
+	t_btn.disabled = true
+	t_btn.text = ""
+	t_btn.modulate = Color(1.0, 1.0, 1.0, 0.22)
+	t_btn.focus_mode = Control.FOCUS_NONE
+	if t_btn.has_focus():
+		t_btn.release_focus()
+
+	slot["letter"] = str(tile["letter"])
+	slot["tile_idx"] = tile_idx
+	var s_btn := slot["btn"] as Button
+	s_btn.text = str(tile["letter"])
+
+
+func _release_slot(slot_idx: int) -> void:
+	var slot: Dictionary = _slots[slot_idx]
+	var tile_idx := int(slot["tile_idx"])
+	if tile_idx >= 0 and tile_idx < _tiles.size():
+		_tiles[tile_idx]["used"] = false
+		var t_btn := _tiles[tile_idx]["btn"] as Button
+		t_btn.disabled = false
+		t_btn.text = str(_tiles[tile_idx]["letter"])
+		t_btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		t_btn.focus_mode = Control.FOCUS_ALL
+	slot["letter"] = ""
+	slot["tile_idx"] = -1
+	(slot["btn"] as Button).text = "_"
+
+
+func _reveal_letter_at(slot_idx: int, animate: bool) -> void:
+	if slot_idx < 0 or slot_idx >= _revealed_positions.size():
+		return
+	_revealed_positions[slot_idx] = true
+	hint_row.show()
+	if slot_idx < _hint_letter_cells.size():
+		var cell: Control = _hint_letter_cells[slot_idx]
+		var lbl := cell.get_node_or_null("Letter") as Label
+		if lbl != null:
+			lbl.text = _target_word.substr(slot_idx, 1)
+		if animate:
+			_spawn_hint_circle(cell)
+
+
+func _spawn_hint_circle(cell: Control) -> void:
+	if not is_inside_tree():
+		return
+	var ring := Panel.new()
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ring.pivot_offset_ratio = Vector2(0.5, 0.5)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.90, 0.30, 0.16)
+	sb.border_color = Color(1.0, 0.88, 0.25, 1.0)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(24)
+	ring.add_theme_stylebox_override("panel", sb)
+	ring.scale = Vector2(0.35, 0.35)
+	ring.modulate.a = 1.0
+	cell.add_child(ring)
+
+	var tw := ring.create_tween()
+	tw.tween_property(ring, "scale", Vector2(1.18, 1.18), 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ring, "scale", Vector2(1.0, 1.0), 0.12)
+	tw.parallel().tween_property(ring, "modulate:a", 0.0, 0.35).set_delay(0.15)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(ring):
+			ring.queue_free()
+	)
+
+
+func _find_unused_tile_for(letter: String) -> int:
+	for i: int in range(_tiles.size()):
+		if not bool(_tiles[i]["used"]) and str(_tiles[i]["letter"]) == letter:
+			return i
+	return -1
+
+
+func _current_guess() -> String:
+	var out := ""
+	for slot: Dictionary in _slots:
+		out += str(slot["letter"])
+	return out
+
+
+func _on_clear_pressed() -> void:
+	if not _round_active:
+		return
+	_play_sfx(&"undo", 0.04)
+	for i: int in range(_slots.size()):
+		_release_slot(i)
+
+
+func _on_hint_pressed() -> void:
+	if not _round_active:
+		return
+	var pick_info := MatchSession.pick_next_reveal_index("random", _revealed_positions, -1)
+	var pick := int(pick_info.get("index", -1))
+	if pick == -1:
+		return
+	_manual_hints_used += 1
+	_hint_anim_shown = true
+	_reveal_letter_at(pick, true)
+	Platform.trigger_haptic(&"tap")
+	_play_sfx(&"hint", 0.02)
+	if MatchSession.is_mp_active:
+		MatchSession.report_manual_hint()
+
+
+func _trigger_solo_auto_assist() -> void:
+	var mode := str(_active_settings.get("auto_assist_mode", "random"))
+	var pick_info := MatchSession.pick_next_reveal_index(mode, _revealed_positions, _semi_cursor)
+	var pick := int(pick_info.get("index", -1))
+	if pick == -1:
+		return
+	_semi_cursor = int(pick_info.get("next_cursor", -1))
+	_auto_assist_remaining -= 1
+	_auto_hints_used += 1
+	var show_anim := not _hint_anim_shown
+	_hint_anim_shown = true
+	_reveal_letter_at(pick, show_anim)
+	_play_sfx(&"hint", 0.02)
+
+
+func _on_skip_pressed() -> void:
+	if not _round_active:
+		return
+	if MatchSession.is_mp_active:
+		skip_button.disabled = true
+		status_banner_label.text = "Skipped — waiting for opponent or timer..."
+		status_banner_label.show()
+		MatchSession.submit_skip()
+	else:
+		_finish_solo_turn(false, "Word Skipped", 0)
+
+
+func _on_check_pressed() -> void:
+	if not _round_active or _lockout_left > 0.0:
+		return
+	var guess := _current_guess()
+	if guess.length() < _target_word.length():
+		status_banner_label.text = "Fill all letter slots first!"
+		status_banner_label.show()
+		return
+
+	if MatchSession.is_mp_active:
+		MatchSession.submit_guess(guess)
+		return
+
+	if guess == _target_word:
+		_streak += 1
+		_best_streak = maxi(_best_streak, _streak)
+		_solved_count += 1
+		var pts := MatchSession.compute_turn_score(
+			str(_current_entry.get("cefr", "B1")),
+			bool(_active_settings.get("timer_enabled", true)),
+			_time_left,
+			_streak,
+			_manual_hints_used,
+			_auto_hints_used,
+			_is_boss_round
+		)
+		_score += pts
+		if _is_boss_round and str(_active_settings.get("wrong_penalty", "heart")) == "heart":
+			_hearts = mini(MatchSession.MAX_HEARTS, _hearts + 1)
+		Platform.trigger_haptic(&"success")
+		_finish_solo_turn(true, "Correct! +%d pts" % pts, pts)
+	else:
+		_streak = 0
+		Platform.trigger_haptic(&"error")
+		_play_sfx(&"wrong")
+		var use_hearts := str(_active_settings.get("wrong_penalty", "heart")) == "heart"
+		if use_hearts:
+			_hearts = maxi(0, _hearts - 1)
+			_refresh_hud_counters()
+			if _hearts <= 0:
+				_finish_solo_turn(false, "Out of Diamonds!", 0)
+				return
+			status_banner_label.text = "Not quite! -1 💎 (Streak reset)"
+		else:
+			_lockout_left = LOCKOUT_SECONDS
+			check_button.disabled = true
+			status_banner_label.text = "Not quite! Wait 1.5s..."
+		status_banner_label.show()
+
+
+func _finish_solo_turn(won: bool, headline: String, _pts: int) -> void:
+	_round_active = false
+	if won:
+		_play_fireworks()
+	else:
+		_streak = 0
+		if headline == "Time's Up!" or headline == "Word Skipped":
+			if str(_active_settings.get("wrong_penalty", "heart")) == "heart":
+				_hearts = maxi(0, _hearts - 1)
+	_refresh_hud_counters()
+	_update_quit_button_state()
+	_show_turn_feedback(headline, _current_entry, false, won)
+
+
+func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celebrate: bool = false) -> void:
+	action_hbox.hide()
+	feedback_panel.show()
+	if celebrate and is_inside_tree():
+		feedback_panel.pivot_offset_ratio = Vector2(0.5, 0.5)
+		feedback_panel.scale = Vector2(0.88, 0.88)
+		var tw := create_tween()
+		tw.tween_property(feedback_panel, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	result_title_label.text = headline
+	var word_up := str(entry.get("word", "")).to_upper()
+	var ipa := str(entry.get("ipa", ""))
+	word_info_label.text = "%s  %s" % [word_up, ipa]
+
+	var example := str(entry.get("example", ""))
+	var lower_ex := example.to_lower()
+	var lower_w := word_up.to_lower()
+	var pos := lower_ex.find(lower_w)
+	if pos != -1:
+		var matched := example.substr(pos, lower_w.length())
+		var highlighted := "%s[b][color=#FFD166]%s[/color][/b]%s" % [
+			example.substr(0, pos),
+			matched,
+			example.substr(pos + lower_w.length()),
+		]
+		example_rich_label.text = "Example: %s" % highlighted
+	else:
+		example_rich_label.text = "Example: %s" % example
+
+	if is_mp:
+		next_word_button.text = "Next Round Now →" if multiplayer.is_server() else "Next Round Starting Soon..."
+		next_word_button.disabled = not multiplayer.is_server()
+	else:
+		var is_last := (_current_word_idx >= _session_words.size() - 1) or (str(_active_settings.get("wrong_penalty", "heart")) == "heart" and _hearts <= 0)
+		next_word_button.text = "See Summary →" if is_last else "Next Word →"
+		next_word_button.disabled = false
+	if not next_word_button.disabled:
+		next_word_button.grab_focus()
+
+
+func _on_next_word_pressed() -> void:
+	if MatchSession.is_mp_active:
+		MatchSession.request_next_round()
+	else:
+		_advance_solo_word()
+
+
+func _show_solo_summary() -> void:
+	_round_active = false
+	_record_best_stats(_score, _best_streak)
+	summary_title_label.text = "Session Complete!" if _hearts > 0 else "Out of Diamonds — Game Over"
+	final_score_label.text = "Final Score: %d pts" % _score
+	best_streak_label.text = "Best Streak: 🔥 %d" % _best_streak
+	accuracy_label.text = "Words Solved: %d / %d" % [_solved_count, _session_words.size()]
+	mp_standings_label.hide()
+	play_again_button.show()
+	_show_screen(&"summary")
+
+
+func _record_best_stats(session_score: int, session_streak: int) -> void:
+	_stats["best_score"] = maxi(int(_stats.get("best_score", 0)), session_score)
+	_stats["best_streak"] = maxi(int(_stats.get("best_streak", 0)), session_streak)
+	_stats["sessions_played"] = int(_stats.get("sessions_played", 0)) + 1
+	Platform.save_stats(_stats)
+	_refresh_best_stats_label()
+
+
+func _refresh_best_stats_label() -> void:
+	best_stats_label.text = "Best: %d pts | 🔥 %d" % [int(_stats.get("best_score", 0)), int(_stats.get("best_streak", 0))]
+
+
+func _refresh_hud_counters() -> void:
+	var use_hearts := str(_active_settings.get("wrong_penalty", "heart")) == "heart"
+	var diamond_idx := 0
+	for child: Node in lives_hbox.get_children():
+		if child is DiamondIcon:
+			var icon := child as DiamondIcon
+			if use_hearts:
+				icon.visible = true
+				icon.filled = (diamond_idx < _hearts)
+			else:
+				icon.visible = (diamond_idx == 0)
+				icon.filled = true
+			diamond_idx += 1
+	infinite_lives_label.visible = not use_hearts
+	streak_label.text = "🔥 %d" % _streak
+	score_label.text = "Score: %d" % _score
+
+
+func _update_timer_ui() -> void:
+	timer_bar.max_value = maxf(1.0, _total_time)
+	timer_bar.value = _time_left
+	timer_label.text = "%.1fs" % _time_left
+
+
+func _update_quit_button_state() -> void:
+	var timer_running := _round_active and bool(_active_settings.get("timer_enabled", true)) and _time_left > 0.0
+	quit_match_button.disabled = timer_running
+
+
+func _on_quit_match_pressed() -> void:
+	if quit_match_button.disabled:
+		return
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	quit_confirm_overlay.show()
+	cancel_quit_btn.grab_focus()
+
+
+func _on_cancel_quit_pressed() -> void:
+	quit_confirm_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	quit_match_button.grab_focus()
+
+
+func _on_confirm_quit_pressed() -> void:
+	quit_confirm_overlay.hide()
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	_round_active = false
+	_lockout_left = 0.0
+	if MatchSession.is_mp_active:
+		MatchSession.leave_room()
+	_set_play_mode(PlayMode.SOLO)
+	_show_screen(&"setup")
+
+
+func _on_sound_toggled(sound_on: bool) -> void:
+	Platform.set_sound_muted(not sound_on)
+	sound_toggle_btn.text = "🔊 Sound ON" if sound_on else "🔇 Muted"
+
+
+func _play_sfx(sfx_name: StringName, pitch_jitter: float = 0.0) -> void:
+	if sfx_player == null or not _sfx_streams.has(sfx_name):
+		return
+	sfx_player.stream = _sfx_streams[sfx_name] as AudioStream
+	sfx_player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	sfx_player.play()
+
+
+func _on_audio_pressed() -> void:
+	Platform.play_pronunciation(
+		str(_current_entry.get("word", "")),
+		str(_current_entry.get("ipa", "")),
+		str(_current_entry.get("audio_path", ""))
+	)
+
+
+func _on_pronunciation_requested(_word_text: String, _ipa: String, audio_path: String, mode: String) -> void:
+	if mode == "stream" and ResourceLoader.exists(audio_path):
+		voice_player.stream = load(audio_path) as AudioStream
+		voice_player.play()
+	elif mode != "tts":
+		if voice_player != null and _sfx_streams.has(&"voice_cue"):
+			voice_player.stream = _sfx_streams[&"voice_cue"] as AudioStream
+			voice_player.play()
+
+
+func _on_play_again_pressed() -> void:
+	if MatchSession.is_mp_active:
+		if multiplayer.is_server():
+			_on_start_pressed()
+		else:
+			_show_screen(&"setup")
+	else:
+		_start_solo_session()
+
+
+func _on_change_filters_pressed() -> void:
+	if MatchSession.is_mp_active:
+		MatchSession.leave_room()
+		_set_play_mode(PlayMode.SOLO)
+	_show_screen(&"setup")
+
+
+# --- Multiplayer event handlers ---
+
+func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
+	_show_screen(&"game")
+	mp_score_strip.show()
+	_refresh_mp_strip()
+	_begin_turn_ui(round_idx, total_rounds, word_entry, scrambled, is_boss, settings)
+
+
+func _on_mp_timer_synced(time_left: float, total_time: float) -> void:
+	_total_time = total_time
+	_time_left = time_left
+	_update_timer_ui()
+	_update_quit_button_state()
+
+
+func _on_mp_auto_assist(slot_index: int, _letter: String) -> void:
+	if not _round_active:
+		return
+	_auto_hints_used += 1
+	var show_anim := not _hint_anim_shown
+	_hint_anim_shown = true
+	_reveal_letter_at(slot_index, show_anim)
+	_play_sfx(&"hint", 0.02)
+
+
+func _on_mp_player_penalized(peer_id: int, hearts_left: int, lockout_sec: float) -> void:
+	var my_id := multiplayer.get_unique_id()
+	if peer_id == my_id:
+		_hearts = hearts_left
+		_streak = 0
+		_refresh_hud_counters()
+		Platform.trigger_haptic(&"error")
+		_play_sfx(&"wrong")
+		if lockout_sec > 0.0:
+			_lockout_left = lockout_sec
+			check_button.disabled = true
+			status_banner_label.text = "Wrong! Wait %.1fs..." % lockout_sec
+		elif _hearts <= 0:
+			_round_active = false
+			check_button.disabled = true
+			hint_button.disabled = true
+			skip_button.disabled = true
+			status_banner_label.text = "Out of diamonds — spectating round..."
+		else:
+			status_banner_label.text = "Wrong! -1 💎 (Opponent still playing)"
+		status_banner_label.show()
+	_refresh_mp_strip()
+
+
+func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: int, reason: String, scores: Dictionary, streaks: Dictionary, hearts: Dictionary, word_entry: Dictionary) -> void:
+	_round_active = false
+	var my_id := multiplayer.get_unique_id()
+	_score = int(scores.get(my_id, _score))
+	_streak = int(streaks.get(my_id, 0))
+	_best_streak = maxi(_best_streak, _streak)
+	_hearts = int(hearts.get(my_id, _hearts))
+	var i_won := (winner_id == my_id)
+	if i_won:
+		_solved_count += 1
+		Platform.trigger_haptic(&"success")
+		_play_fireworks()
+
+	_refresh_hud_counters()
+	_refresh_mp_strip()
+	_update_quit_button_state()
+
+	var headline := ""
+	if winner_id == my_id:
+		headline = "You finished first! +%d pts" % points_awarded
+	elif winner_id > 0:
+		headline = "%s won the round! (+%d pts)" % [winner_name, points_awarded]
+	elif reason == "timeout":
+		headline = "Time's Up! (0 pts)"
+	else:
+		headline = "Round Ended (%s)" % reason
+	_show_turn_feedback(headline, word_entry, true, i_won)
+
+
+func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _hearts: Dictionary, final_players: Dictionary, reason: String) -> void:
+	_round_active = false
+	var my_id := multiplayer.get_unique_id()
+	_score = int(scores.get(my_id, _score))
+	_best_streak = maxi(_best_streak, int(streaks.get(my_id, _best_streak)))
+	_record_best_stats(_score, _best_streak)
+
+	var best_pid := 0
+	var best_pts := -1
+	var lines: Array[String] = []
+	for pid: Variant in final_players.keys():
+		var rec: Dictionary = final_players[pid]
+		var pts := int(rec.get("score", 0))
+		if pts > best_pts:
+			best_pts = pts
+			best_pid = int(pid)
+		lines.append("%s: %d pts (Best 🔥%d)" % [str(rec.get("name", "Player")), pts, int(rec.get("best_streak", 0))])
+
+	var winner_label := str(final_players.get(best_pid, {}).get("name", "Winner"))
+	summary_title_label.text = "%s Wins! (%s)" % [winner_label, reason]
+	final_score_label.text = "Your Final Score: %d pts" % _score
+	best_streak_label.text = "Your Best Streak: 🔥 %d" % _best_streak
+	accuracy_label.text = "Rounds You Won: %d" % _solved_count
+	mp_standings_label.text = "Standings:\n" + "\n".join(lines)
+	mp_standings_label.show()
+	play_again_button.visible = multiplayer.is_server()
+	_show_screen(&"summary")
+
+
+func _on_mp_session_aborted(reason: String) -> void:
+	_round_active = false
+	_set_play_mode(PlayMode.SOLO)
+	lobby_status_label.text = reason
+	_show_screen(&"setup")
+
+
+func _refresh_mp_strip() -> void:
+	var parts: Array[String] = []
+	for pid: Variant in MatchSession.players.keys():
+		var rec: Dictionary = MatchSession.players[pid]
+		parts.append("%s: %d (🔥%d)" % [str(rec.get("name", "P")), int(rec.get("score", 0)), int(rec.get("streak", 0))])
+	mp_score_strip.text = "Standings: " + "  |  ".join(parts)
+
+
+func _play_fireworks() -> void:
+	_play_sfx(&"win_fanfare")
+	if not is_inside_tree() or fireworks_layer == null:
+		return
+	var vp_size := fireworks_layer.size
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		vp_size = get_viewport_rect().size
+	var burst_colors: Array[Color] = [
+		Color(1.0, 0.85, 0.20),
+		Color(1.0, 0.36, 0.64),
+		Color(0.32, 0.92, 1.0),
+	]
+	var origins: Array[Vector2] = [
+		Vector2(vp_size.x * 0.25, vp_size.y * 0.28),
+		Vector2(vp_size.x * 0.50, vp_size.y * 0.20),
+		Vector2(vp_size.x * 0.75, vp_size.y * 0.30),
+	]
+	for i: int in range(origins.size()):
+		var delay := float(i) * 0.14
+		var pos := origins[i]
+		var col := burst_colors[i]
+		if delay <= 0.0:
+			_spawn_firework_burst(pos, col)
+		else:
+			get_tree().create_timer(delay).timeout.connect(func() -> void:
+				if is_inside_tree():
+					_spawn_firework_burst(pos, col)
+			)
+
+
+func _spawn_firework_burst(pos: Vector2, base_color: Color) -> void:
+	var p := CPUParticles2D.new()
+	p.position = pos
+	p.emitting = false
+	p.one_shot = true
+	p.explosiveness = 0.94
+	p.amount = 44
+	p.lifetime = 1.05
+	p.spread = 180.0
+	p.direction = Vector2.UP
+	p.initial_velocity_min = 160.0
+	p.initial_velocity_max = 380.0
+	p.gravity = Vector2(0.0, 260.0)
+	p.damping_min = 40.0
+	p.damping_max = 80.0
+	p.scale_amount_min = 6.0
+	p.scale_amount_max = 12.0
+
+	var grad := Gradient.new()
+	grad.set_color(0, base_color.lightened(0.3))
+	grad.add_point(0.55, base_color)
+	grad.set_color(grad.get_point_count() - 1, Color(base_color.r, base_color.g, base_color.b, 0.0))
+	p.color_ramp = grad
+
+	fireworks_layer.add_child(p)
+	p.emitting = true
+	_play_sfx(&"firework_pop", 0.12)
+	get_tree().create_timer(1.4).timeout.connect(func() -> void:
+		if is_instance_valid(p):
+			p.queue_free()
+	)
