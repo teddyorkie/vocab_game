@@ -21,7 +21,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+
+      - name: Install Fontconfig Runtime
+        run: |
+          if command -v apt-get >/dev/null 2>&1 && ! ldconfig -p | grep -q libfontconfig.so.1; then
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends libfontconfig1
+          fi
 
       - name: Sync Godot Templates & Config to Container HOME
         run: |
@@ -35,7 +42,7 @@ jobs:
       - name: Compile Check & Run Headless Tests
         timeout-minutes: 5
         run: |
-          godot --headless --path . --script .agents/skills/godot-gdscript/assets/check_scripts_compile.gd
+          godot --headless --path . --script res://tests/check_scripts_compile.gd
           godot --headless --path . --script res://tests/test_runner.gd > test.log 2> test.err
           godot --headless --path . --script res://tests/test_ui_layout.gd > ui.log 2> ui.err
 
@@ -56,7 +63,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Export Templates & Android Keystore
         run: |
@@ -79,7 +86,7 @@ jobs:
           test -s "build/android/${{ env.EXPORT_NAME }}-debug.apk"
 
       - name: Upload Android APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-android-debug
           path: build/android/${{ env.EXPORT_NAME }}-debug.apk
@@ -93,7 +100,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Export Templates & Config
         run: |
@@ -110,7 +117,7 @@ jobs:
           test -s "build/windows/${{ env.EXPORT_NAME }}.exe"
 
       - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-windows
           path: build/windows/*
