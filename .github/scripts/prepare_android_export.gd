@@ -206,7 +206,7 @@ func _write_template_metadata(android_zip: String, android_build_dir: String) ->
 		else:
 			version_str = "%d.%d.%s" % [major, minor, status]
 
-	var bv_path := abs_dest.path_join(".build_version")
+	var bv_path := abs_dest.get_base_dir().path_join(".build_version")
 	var bv_f := FileAccess.open(bv_path, FileAccess.WRITE)
 	if bv_f == null:
 		var bv_err := FileAccess.get_open_error()

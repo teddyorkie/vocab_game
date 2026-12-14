@@ -122,10 +122,10 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
 
             SDK_ROOT="${ANDROID_HOME:-/usr/lib/android-sdk}"
-            if [ ! -d "${SDK_ROOT}/platforms/android-${TARGET_SDK}" ]; then
+            if [ ! -d "${SDK_ROOT}/platforms/android-${TARGET_SDK}" ] || [ ! -d "${SDK_ROOT}/build-tools/${TARGET_SDK}.0.0" ]; then
               SDKMGR="$(command -v sdkmanager || find "${SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
               if [ -n "$SDKMGR" ]; then
-                yes | "$SDKMGR" "platforms;android-${TARGET_SDK}" >/dev/null 2>&1 || true
+                yes | "$SDKMGR" "platforms;android-${TARGET_SDK}" "build-tools;${TARGET_SDK}.0.0" >/dev/null 2>&1 || true
               fi
             fi
 
