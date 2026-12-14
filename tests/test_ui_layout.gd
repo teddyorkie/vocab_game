@@ -66,6 +66,19 @@ func _initialize() -> void:
 		ui.word_book_panel.close_btn.pressed.emit()
 		await process_frame
 
+		# Open & verify HowToPlayPanel across all 3 pages
+		ui._on_help_pressed()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP1")
+		ui.how_to_play_panel.next_btn.pressed.emit()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP2")
+		ui.how_to_play_panel.next_btn.pressed.emit()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP3")
+		ui.how_to_play_panel.close_btn.pressed.emit()
+		await process_frame
+
 		# Switch to GameView (5-word session)
 		ui._on_start_pressed()
 		await process_frame
@@ -109,7 +122,7 @@ func _check_viewport_ui(vp: SubViewport, ui: Control, size: Vector2i, stage: Str
 				errors += 1
 				push_error("[%s] %s off-screen at %s: %s" % [stage, ui.get_path_to(c), size, rect])
 
-	if stage in ["SetupView", "SettingsPanel", "WordBookPanel"] and vp.gui_get_focus_owner() == null:
+	if stage in ["SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayP1"] and vp.gui_get_focus_owner() == null:
 		errors += 1
 		push_error("[%s] nothing has focus at %s" % [stage, size])
 	return errors

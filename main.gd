@@ -14,6 +14,7 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 
 # Setup / Lobby nodes
 @onready var safe_margin: MarginContainer = %SafeMargin
+@onready var help_btn: Button = %HelpBtn
 @onready var setup_view: PanelContainer = %SetupView
 @onready var filters_grid: GridContainer = %FiltersGrid
 @onready var best_stats_label: Label = %BestStatsLabel
@@ -99,6 +100,7 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var fireworks_layer: Control = %FireworksLayer
 @onready var word_book_panel: Control = %WordBookPanel
 @onready var settings_panel: Control = %SettingsPanel
+@onready var how_to_play_panel: Control = %HowToPlayPanel
 @onready var sfx_player: AudioStreamPlayer = %SfxPlayer
 @onready var voice_player: AudioStreamPlayer = %VoicePlayer
 @onready var music_player: AudioStreamPlayer = %MusicPlayer
@@ -166,6 +168,7 @@ func _ready() -> void:
 	skip_button.add_theme_stylebox_override("normal", GameUITheme.make_skip_button_style())
 	play_again_button.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
 	boss_badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
+	help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
 	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
 	_load_word_bank()
@@ -192,6 +195,8 @@ func _apply_accessibility_settings(s: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	if not _round_active:
+		return
+	if not MatchSession.is_mp_active and (how_to_play_panel.visible or quit_confirm_overlay.visible):
 		return
 
 	if _lockout_left > 0.0:
@@ -222,7 +227,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not game_view.visible or not _round_active or quit_confirm_overlay.visible:
+	if not game_view.visible or not _round_active or quit_confirm_overlay.visible or how_to_play_panel.visible or word_book_panel.visible or settings_panel.visible:
 		return
 	if not (event is InputEventKey):
 		return
@@ -441,8 +446,10 @@ func _connect_ui_signals() -> void:
 	host_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.HOST_MP))
 	join_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.JOIN_MP))
 	sound_toggle_btn.toggled.connect(_on_sound_toggled)
+	help_btn.pressed.connect(_on_help_pressed)
 	word_book_btn.pressed.connect(_on_word_book_pressed)
 	settings_btn.pressed.connect(_on_settings_pressed)
+	how_to_play_panel.closed.connect(_on_help_closed)
 	word_book_panel.closed.connect(_on_modal_closed.bind(word_book_btn))
 	settings_panel.closed.connect(_on_modal_closed.bind(settings_btn))
 	transport_option.item_selected.connect(_on_transport_changed)
@@ -810,16 +817,16 @@ func _on_join_room_pressed() -> void:
 	MatchSession.join_room(player_name_edit.text, join_code_edit.text, mode_id, relay_url_edit.text)
 
 
-func _on_mp_status_changed(status_text: String, is_connected: bool) -> void:
+func _on_mp_status_changed(status_text: String, connected: bool) -> void:
 	lobby_status_label.text = status_text
-	if is_connected and MatchSession.transport_mode == MatchSession.TransportMode.ONLINE_RELAY:
+	if connected and MatchSession.transport_mode == MatchSession.TransportMode.ONLINE_RELAY:
 		Platform.set_saved_relay_url(relay_url_edit.text)
 	if _play_mode == PlayMode.HOST_MP:
-		if is_connected and MatchSession.is_authority_host():
+		if connected and MatchSession.is_authority_host():
 			room_code_label.text = "Code: %s" % MatchSession.current_room_code
 			copy_code_btn.disabled = false
 			start_button.disabled = false
-		elif not is_connected and not MatchSession.is_mp_active:
+		elif not connected and not MatchSession.is_mp_active:
 			room_code_label.text = "Code: Unavailable"
 			copy_code_btn.disabled = true
 			start_button.disabled = true
@@ -1486,6 +1493,24 @@ func _on_confirm_quit_pressed() -> void:
 	_show_screen(&"setup")
 
 
+func _on_help_pressed() -> void:
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	how_to_play_panel.call("open_guide", 0)
+
+
+func _on_help_closed() -> void:
+	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	if game_view.visible and _round_active:
+		for tile_item: Dictionary in _tiles:
+			if not bool(tile_item["used"]):
+				(tile_item["btn"] as Button).grab_focus()
+				return
+	if is_instance_valid(help_btn):
+		help_btn.grab_focus()
+
+
 func _on_word_book_pressed() -> void:
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
@@ -1654,7 +1679,7 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 	_show_turn_feedback(headline, word_entry, true, i_won)
 
 
-func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _hearts: Dictionary, final_players: Dictionary, reason: String) -> void:
+func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: Dictionary, final_players: Dictionary, reason: String) -> void:
 	if _round_active and not _current_entry.is_empty():
 		var cur_word := str(_current_entry.get("word", "")).to_upper()
 		var already := false
@@ -1742,7 +1767,7 @@ func _play_fireworks() -> void:
 	_play_sfx(&"win_fanfare")
 	if _reduce_motion or not is_inside_tree() or fireworks_layer == null:
 		return
-		return
+
 	var vp_size := fireworks_layer.size
 	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
 		vp_size = get_viewport_rect().size

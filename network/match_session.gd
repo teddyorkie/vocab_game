@@ -144,11 +144,11 @@ func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PO
 		is_mp_active = true
 		players.clear()
 		players[1] = _make_player_record(local_player_name)
-		var err := _ws_transport.host_room(relay_url, local_player_name, host_settings)
-		if err != OK:
+		var ws_err := _ws_transport.host_room(relay_url, local_player_name, host_settings)
+		if ws_err != OK:
 			is_mp_active = false
 			connection_status_changed.emit("Relay server not available. Can only play Solo mode.", false)
-			return err
+			return ws_err
 		connection_status_changed.emit("Checking relay server...", false)
 		return OK
 
@@ -253,7 +253,7 @@ func update_host_settings(settings: Dictionary) -> void:
 			_ws_transport.update_room_metadata(host_settings)
 
 
-static func format_settings_summary(settings: Dictionary) -> String:
+func format_settings_summary(settings: Dictionary) -> String:
 	var cefr := str(settings.get("cefr", "All"))
 	var topic := str(settings.get("topic", "All"))
 	var length := int(settings.get("session_length", 5))

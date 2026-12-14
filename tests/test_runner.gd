@@ -24,6 +24,7 @@ func _initialize() -> void:
 		"test_deep_link_parser",
 		"test_mp_ui_constraints",
 		"test_summary_order_filters_font_and_mp_leaver",
+		"test_how_to_play_modal",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -542,6 +543,61 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 
 	mp_session.call("leave_room")
 	platform.call("update_settings", prev_settings)
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_how_to_play_modal() -> bool:
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# ? button visible at top-left in Setup, Game, and Summary screens
+	assert_true(scene.help_btn.visible and scene.help_btn.text == "?", "? Help button visible on SetupView")
+	assert_true(scene.help_btn.global_position.x < 100.0 and scene.help_btn.global_position.y < 100.0, "? button positioned top-left")
+
+	scene._on_help_pressed()
+	await process_frame
+	var panel: Control = scene.how_to_play_panel
+	assert_true(panel.visible, "HowToPlayPanel opens")
+	assert_eq(int(panel.call("get_page_count")), 3, "HowToPlayPanel has 3 pages")
+	assert_eq(str(panel.page_label.text), "Page 1 / 3", "Starts on Page 1 / 3")
+	assert_true(panel.prev_btn.disabled, "Back disabled on Page 1")
+	assert_true(panel.page1.visible and not panel.page2.visible and not panel.page3.visible, "Only Page 1 visible initially")
+
+	panel.next_btn.pressed.emit()
+	await process_frame
+	assert_eq(str(panel.page_label.text), "Page 2 / 3", "Advances to Page 2 / 3")
+	assert_true(panel.page2.visible and not panel.page1.visible, "Page 2 visible after Next")
+
+	panel.next_btn.pressed.emit()
+	await process_frame
+	assert_eq(str(panel.page_label.text), "Page 3 / 3", "Advances to Page 3 / 3")
+	assert_true(panel.page3.visible and panel.next_btn.disabled, "Page 3 visible and Next disabled")
+
+	var extra_tags := 0
+	for n: Node in panel.page3.find_children("*", "Label", true, false):
+		if (n as Label).text == "Extra":
+			extra_tags += 1
+	assert_eq(extra_tags, 2, "Page 3 bonus round shows 2 Extra decoy letters")
+
+	panel.prev_btn.pressed.emit()
+	await process_frame
+	assert_eq(str(panel.page_label.text), "Page 2 / 3", "Back returns from Page 3 to Page 2")
+
+	panel.close_btn.pressed.emit()
+	await process_frame
+	assert_true(not panel.visible, "HowToPlayPanel closes cleanly")
+
+	# Verify ? button stays visible on GameView and SummaryView
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(scene.help_btn.is_visible_in_tree(), "? button visible in GameView")
+	scene._show_solo_summary()
+	await process_frame
+	assert_true(scene.help_btn.is_visible_in_tree(), "? button visible in SummaryView")
+
 	scene.queue_free()
 	await process_frame
 	return true
