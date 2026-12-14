@@ -49,6 +49,10 @@ func _initialize() -> void:
 		})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "JoinRoomView")
+		ui.advanced_server_btn.button_pressed = true
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "JoinRoomAdvancedView")
+		ui.advanced_server_btn.button_pressed = false
 		ui._set_play_mode(ui.PlayMode.SOLO)
 		await process_frame
 

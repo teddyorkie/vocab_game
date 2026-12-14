@@ -9,6 +9,8 @@ signal settings_changed(settings: Dictionary)
 
 const SAVE_PATH := "user://player_stats.json"
 const SAVE_VERSION := 2
+const DEFAULT_RELAY_URL := "wss://vocab-game-relay-server.onrender.com"
+const LEGACY_LOCAL_RELAY_URL := "ws://127.0.0.1:8765"
 
 const BADGE_NAMES := {
 	"first_win": "First Word!",
@@ -121,7 +123,7 @@ func default_settings() -> Dictionary:
 		"voice_vol": 1.0,
 		"reduce_motion": false,
 		"large_text": false,
-		"relay_url": "ws://127.0.0.1:8765",
+		"relay_url": DEFAULT_RELAY_URL,
 	}
 
 
@@ -133,12 +135,12 @@ func get_settings() -> Dictionary:
 
 
 func get_saved_relay_url() -> String:
-	var saved := str(get_settings().get("relay_url", "ws://127.0.0.1:8765")).strip_edges()
-	return saved if not saved.is_empty() else "ws://127.0.0.1:8765"
+	var saved := WsRelayTransport.normalize_relay_url(str(get_settings().get("relay_url", DEFAULT_RELAY_URL)))
+	return saved if not saved.is_empty() else DEFAULT_RELAY_URL
 
 
 func set_saved_relay_url(url: String) -> void:
-	var clean := url.strip_edges()
+	var clean := WsRelayTransport.normalize_relay_url(url)
 	if clean.is_empty() or clean == get_saved_relay_url():
 		return
 	update_settings({"relay_url": clean})
@@ -317,6 +319,11 @@ func migrate_save_data(raw: Dictionary) -> Dictionary:
 	if raw_settings is Dictionary:
 		for k: Variant in (raw_settings as Dictionary).keys():
 			merged_settings[k] = (raw_settings as Dictionary)[k]
+	var saved_relay := WsRelayTransport.normalize_relay_url(str(merged_settings.get("relay_url", "")))
+	if saved_relay.is_empty() or saved_relay == LEGACY_LOCAL_RELAY_URL:
+		merged_settings["relay_url"] = DEFAULT_RELAY_URL
+	else:
+		merged_settings["relay_url"] = saved_relay
 	data["settings"] = merged_settings
 	return data
 

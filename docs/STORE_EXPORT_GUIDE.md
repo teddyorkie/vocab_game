@@ -3,7 +3,7 @@
 ## 1. Prerequisites
 1. Open `E:\proj\vocab_game` in **Godot 4.8-stable**.
 2. Install matching export templates via **Editor > Manage Export Templates > Download and Install**.
-3. For Online Relay multiplayer beyond localhost/LAN, deploy `server/relay_server.py` (managed via `uv`) behind TLS (`wss://your-relay.example.com`) and enter that URL in `MatchSession.DEFAULT_RELAY_URL` (`network/match_session.gd`) or the in-game `Relay URL` box.
+3. For Online Relay multiplayer beyond localhost/LAN, `MatchSession.DEFAULT_RELAY_URL` defaults to `wss://vocab-game-relay-server.onrender.com` (normalizing `https://` URLs automatically and auto-waking sleeping Render instances for up to ~30s). Custom relay servers can be configured under **⚙ Advanced** in the multiplayer lobby.
 
 ---
 

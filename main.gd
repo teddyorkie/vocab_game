@@ -36,8 +36,12 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var wrong_penalty_option: OptionButton = %WrongPenaltyOption
 @onready var mp_lobby_panel: PanelContainer = %MpLobbyPanel
 @onready var player_name_edit: LineEdit = %PlayerNameEdit
+@onready var server_summary_label: Label = %ServerSummaryLabel
+@onready var advanced_server_btn: Button = %AdvancedServerBtn
+@onready var advanced_server_box: VBoxContainer = %AdvancedServerBox
 @onready var transport_option: OptionButton = %TransportOption
 @onready var relay_url_edit: LineEdit = %RelayUrlEdit
+@onready var reset_relay_url_btn: Button = %ResetRelayUrlBtn
 @onready var host_controls_vbox: VBoxContainer = %HostControlsVBox
 @onready var create_room_btn: Button = %CreateRoomBtn
 @onready var room_code_label: Label = %RoomCodeLabel
@@ -542,6 +546,8 @@ func _connect_ui_signals() -> void:
 	how_to_play_panel.closed.connect(_on_help_closed)
 	word_book_panel.closed.connect(_on_modal_closed.bind(word_book_btn))
 	settings_panel.closed.connect(_on_modal_closed.bind(settings_btn))
+	advanced_server_btn.toggled.connect(_on_advanced_server_toggled)
+	reset_relay_url_btn.pressed.connect(_on_reset_relay_url_pressed)
 	transport_option.item_selected.connect(_on_transport_changed)
 
 	timer_enabled_check.toggled.connect(_on_timer_enabled_toggled)
@@ -771,7 +777,13 @@ func _prepare_host_lobby() -> void:
 		_relay_available = false
 		create_room_btn.disabled = true
 		room_code_label.text = "Code: Not created"
-		lobby_status_label.text = "Checking relay server..."
+		var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+		if not norm.is_empty():
+			relay_url_edit.text = norm
+		if not WsRelayTransport.is_local_url(relay_url_edit.text):
+			lobby_status_label.text = "Connecting to cloud relay (may take up to 30s if waking)..."
+		else:
+			lobby_status_label.text = "Checking relay server..."
 		MatchSession.check_relay_availability(relay_url_edit.text)
 	else:
 		_relay_available = true
@@ -991,8 +1003,26 @@ func _on_transport_changed(_idx: int) -> void:
 		_prepare_host_lobby()
 
 
-func _on_relay_url_submitted(_text: String) -> void:
+func _on_advanced_server_toggled(toggled_on: bool) -> void:
+	advanced_server_box.visible = toggled_on
+
+
+func _on_reset_relay_url_pressed() -> void:
+	relay_url_edit.text = MatchSession.DEFAULT_RELAY_URL
 	Platform.set_saved_relay_url(relay_url_edit.text)
+	_refresh_transport_ui()
+	if _play_mode == PlayMode.HOST_MP:
+		if MatchSession.is_mp_active:
+			MatchSession.leave_room()
+		_prepare_host_lobby()
+
+
+func _on_relay_url_submitted(_text: String) -> void:
+	var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+	if not norm.is_empty():
+		relay_url_edit.text = norm
+	Platform.set_saved_relay_url(relay_url_edit.text)
+	_refresh_transport_ui()
 	if _play_mode == PlayMode.HOST_MP:
 		if MatchSession.is_mp_active:
 			MatchSession.leave_room()
@@ -1000,14 +1030,29 @@ func _on_relay_url_submitted(_text: String) -> void:
 
 
 func _on_relay_url_focus_exited() -> void:
+	var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+	if not norm.is_empty():
+		relay_url_edit.text = norm
 	Platform.set_saved_relay_url(relay_url_edit.text)
+	_refresh_transport_ui()
 
 
 func _refresh_transport_ui() -> void:
 	var mode_id := transport_option.get_item_id(transport_option.selected)
 	var is_relay := (mode_id == MatchSession.TransportMode.ONLINE_RELAY)
 	relay_url_edit.visible = is_relay
+	reset_relay_url_btn.visible = is_relay
 	check_room_btn.visible = is_relay
+	if is_relay:
+		var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+		if norm == MatchSession.DEFAULT_RELAY_URL or norm.is_empty():
+			server_summary_label.text = "Server: Cloud Relay (Online)"
+		elif WsRelayTransport.is_local_url(norm):
+			server_summary_label.text = "Server: Local Relay"
+		else:
+			server_summary_label.text = "Server: Custom Relay"
+	else:
+		server_summary_label.text = "Server: LAN / Local (ENet)"
 	if _play_mode == PlayMode.JOIN_MP:
 		join_code_edit.placeholder_text = "Enter 6-char Relay Code (e.g. K9X4M2)" if is_relay else "Enter Room Code or IP (e.g. 127.0.0.1)"
 

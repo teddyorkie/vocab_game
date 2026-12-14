@@ -22,7 +22,7 @@ signal session_aborted(reason: String)
 enum TransportMode { LAN_ENET, ONLINE_RELAY }
 
 const DEFAULT_PORT := 7000
-const DEFAULT_RELAY_URL := "ws://127.0.0.1:8765"
+const DEFAULT_RELAY_URL := "wss://vocab-game-relay-server.onrender.com"
 const MAX_PLAYERS := 4
 const TIMER_SYNC_INTERVAL := 0.25
 const BASE_POINTS_BY_CEFR := {"A1": 60, "A2": 80, "B1": 100, "B2": 130, "C1": 160, "C2": 200}
@@ -83,6 +83,7 @@ func _ready() -> void:
 	_ws_transport.packet_received.connect(_on_ws_packet_received)
 	_ws_transport.room_info_received.connect(func(info: Dictionary) -> void: room_info_received.emit(info))
 	_ws_transport.relay_availability_checked.connect(func(ok: bool, msg: String) -> void: relay_availability_checked.emit(ok, msg))
+	_ws_transport.relay_probe_status.connect(func(msg: String) -> void: connection_status_changed.emit(msg, false))
 	_ws_transport.transport_error.connect(_on_ws_error)
 	_ws_transport.disconnected.connect(_on_ws_disconnected)
 
@@ -148,7 +149,7 @@ func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PO
 	leave_room()
 	transport_mode = mode
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = custom_relay_url.strip_edges()
+		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
 	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Host"
 	host_settings = settings.duplicate(true)
 
@@ -161,7 +162,10 @@ func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PO
 			is_mp_active = false
 			connection_status_changed.emit("Relay server not available. Can only play Solo mode.", false)
 			return ws_err
-		connection_status_changed.emit("Checking relay server...", false)
+		if not WsRelayTransport.is_local_url(relay_url):
+			connection_status_changed.emit("Connecting to cloud relay (may take up to 30s if waking)...", false)
+		else:
+			connection_status_changed.emit("Checking relay server...", false)
 		return OK
 
 	var peer := ENetMultiplayerPeer.new()
@@ -187,7 +191,7 @@ func join_room(player_name: String, code_or_address: String, mode: TransportMode
 	leave_room()
 	transport_mode = mode
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = custom_relay_url.strip_edges()
+		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
 	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Guest"
 
 	if mode == TransportMode.ONLINE_RELAY:
@@ -248,7 +252,7 @@ func leave_room() -> void:
 
 func check_relay_availability(custom_relay_url: String = "") -> Error:
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = custom_relay_url.strip_edges()
+		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
 	var err := _ws_transport.probe_relay(relay_url)
 	if err != OK:
 		relay_availability_checked.emit(false, "Relay server not available. Can only play Solo mode.")
@@ -257,7 +261,7 @@ func check_relay_availability(custom_relay_url: String = "") -> Error:
 
 func query_room_info(code: String, custom_relay_url: String = "") -> Error:
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = custom_relay_url.strip_edges()
+		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
 	var clean_code := code.strip_edges().to_upper()
 	var err := _ws_transport.query_room_info(relay_url, clean_code)
 	if err != OK:

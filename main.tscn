@@ -317,25 +317,56 @@ size_flags_horizontal = 3
 text = "Player 1"
 placeholder_text = "Enter display name"
 
-[node name="TransportHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=1036803963]
+[node name="AdvancedHeaderHBox" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=1036803970]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ServerSummaryLabel" type="Label" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/AdvancedHeaderHBox" unique_id=1036803971]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Server: Cloud Relay (Online)"
+autowrap_mode = 3
+
+[node name="AdvancedServerBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/AdvancedHeaderHBox" unique_id=1036803972]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+toggle_mode = true
+text = "⚙ Advanced"
+
+[node name="AdvancedServerBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=1036803973]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TransportHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/AdvancedServerBox" unique_id=1036803963]
 layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 6
 
-[node name="TransportOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/TransportHBox" unique_id=1036803964]
+[node name="TransportOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/AdvancedServerBox/TransportHBox" unique_id=1036803964]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
 clip_text = true
 fit_to_longest_item = false
 
-[node name="RelayUrlEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/TransportHBox" unique_id=1036803965]
+[node name="RelayUrlEdit" type="LineEdit" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/AdvancedServerBox/TransportHBox" unique_id=1036803965]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-text = "ws://127.0.0.1:8765"
+text = "wss://vocab-game-relay-server.onrender.com"
 placeholder_text = "Relay URL (ws:// or wss://)"
+
+[node name="ResetRelayUrlBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox/AdvancedServerBox" unique_id=1036803974]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+text = "Use Default Render Server"
 
 [node name="HostControlsVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/MpLobbyPanel/MpLobbyVBox" unique_id=718908293]
 unique_name_in_owner = true

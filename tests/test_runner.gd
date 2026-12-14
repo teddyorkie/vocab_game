@@ -440,10 +440,30 @@ func test_mp_ui_constraints() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# 0. Relay URL persists in settings and does not get wiped by settings updates
+	# 0. Relay URL normalization, legacy localhost save migration, & collapsible Advanced UI
+	var ws_cls: Script = load("res://network/ws_relay_transport.gd")
+	assert_eq(str(ws_cls.normalize_relay_url("https://vocab-game-relay-server.onrender.com/")), "wss://vocab-game-relay-server.onrender.com", "Normalizes https Render URL to wss without trailing slash")
+	assert_eq(str(ws_cls.normalize_relay_url("http://127.0.0.1:8765/")), "ws://127.0.0.1:8765", "Normalizes http localhost URL to ws")
+	assert_eq(str(ws_cls.to_http_health_url("wss://vocab-game-relay-server.onrender.com")), "https://vocab-game-relay-server.onrender.com/", "Builds Render HTTP health-check URL cleanly")
+	assert_true(bool(ws_cls.is_local_url("ws://127.0.0.1:59999")), "Detects local relay URLs")
+	assert_true(not bool(ws_cls.is_local_url("wss://vocab-game-relay-server.onrender.com")), "Detects remote Render URL as non-local")
+
+	var migrated_legacy: Dictionary = platform.call("migrate_save_data", {"version": 2, "settings": {"relay_url": "ws://127.0.0.1:8765"}})
+	assert_eq(str((migrated_legacy.get("settings", {}) as Dictionary).get("relay_url", "")), "wss://vocab-game-relay-server.onrender.com", "Upgrades legacy localhost relay default to Render")
+	var migrated_custom: Dictionary = platform.call("migrate_save_data", {"version": 2, "settings": {"relay_url": "wss://custom.example.com"}})
+	assert_eq(str((migrated_custom.get("settings", {}) as Dictionary).get("relay_url", "")), "wss://custom.example.com", "Preserves custom user relay URL during migration")
+
 	platform.call("set_saved_relay_url", "ws://192.168.1.50:8765")
 	platform.call("update_settings", {"reduce_motion": false})
 	assert_eq(str(platform.call("get_saved_relay_url")), "ws://192.168.1.50:8765", "saved relay URL preserved across settings update")
+
+	# Collapsible Advanced Server UI starts collapsed and Reset restores Render default
+	assert_true(not scene.advanced_server_box.visible, "Advanced Server panel starts collapsed")
+	scene.advanced_server_btn.button_pressed = true
+	await process_frame
+	assert_true(scene.advanced_server_box.visible, "Advanced Server panel expands on toggle")
+	scene._on_reset_relay_url_pressed()
+	assert_eq(scene.relay_url_edit.text, "wss://vocab-game-relay-server.onrender.com", "Reset restores Render default relay URL")
 	platform.call("update_settings", prev_settings)
 
 	# 1. Email invite UI removed; Create Room button visible
