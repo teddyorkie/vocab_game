@@ -48,5 +48,50 @@ To build an Android test `.apk` and standalone Windows `.exe` online without ins
 1. Push your branch to GitHub (`origin` -> `teddyorkie/vocab_game`).
 2. Open the repository **Actions** tab → select **Cloud Build & Export (Godot CI)** → click **Run workflow** (default image tag `4.7.2`, or change to `4.8` when available).
 3. Wait for `test`, `export-android`, and `export-windows` to pass, then download:
-   - **`WordSparkESL-android-debug`** (`WordSparkESL-debug.apk`): Transfer or download straight onto your Android phone and install (`Allow from this source` if prompted). Tested cleanly with Render `wss://...` relay or `LAN / Local (ENet)` on Wi-Fi.
+   - **`WordSparkESL-android-debug`** (`WordSparkESL-debug.apk`): Transfer or download straight onto your Android phone and install (`Allow from this source` if prompted). Connects by default to `wss://vocab-game-relay-server.onrender.com` (Render cold starts may take ~30s) or switches under **⚙ Advanced** to `LAN / Local (ENet)`.
    - **`WordSparkESL-windows`** (`WordSparkESL.exe`): Standalone Windows executable for desktop testing.
+
+---
+
+## 6. Google Play Store `.aab` Release Guide (GitHub CI)
+
+### Step A: Generate Your Private Upload Keystore (Once on Windows)
+Keep this file outside the git repo (`$env:USERPROFILE`) and never lose or commit it:
+```powershell
+keytool -genkeypair -v -keystore "$env:USERPROFILE\wordspark-upload.keystore" `
+  -alias wordspark_upload -keyalg RSA -keysize 2048 -validity 10000 `
+  -dname "CN=WordSpark ESL, OU=Mobile, O=TeddyOrkie, C=VN"
+```
+Copy its Base64 string to your clipboard:
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\wordspark-upload.keystore")) | Set-Clipboard
+```
+
+### Step B: Configure GitHub Repository Secrets
+On GitHub → **Settings > Secrets and variables > Actions > New repository secret**, add:
+1. **`ANDROID_KEYSTORE_BASE64`**: Paste clipboard output from Step A.
+2. **`ANDROID_KEYSTORE_ALIAS`**: `wordspark_upload`
+3. **`ANDROID_KEYSTORE_PASSWORD`**: Your keystore password from Step A.
+
+### Step C: Build the Signed `.aab` Remotely
+1. Push your latest commits to `teddyorkie/vocab_game`.
+2. Open **Actions > Cloud Build & Export (Godot CI) > Run workflow**:
+   - `godot_ci_tag`: `4.7.2` (or `4.8`)
+   - `build_mode`: **`play_store_aab`**
+   - `version_code`: **`1`** *(increment `2`, `3`, ... for every future upload)*
+   - `version_name`: **`1.0.0`**
+   - `target_sdk`: **`35`** *(switch to `36` once Android 16 is required)*
+3. Wait for the workflow to pass and download the **`WordSparkESL-playstore-aab`** artifact (contains `WordSparkESL-v1.0.0-c1.aab`, signed & `jarsigner`-verified).
+
+### Step D: Google Play Console Checklist (`com.teddyorkie.wordsparkesl`)
+1. **Create App**: Package ID **`com.teddyorkie.wordsparkesl`**, App / Game = **Game**, Free, English (US).
+2. **Privacy Policy**: Publish [docs/PRIVACY_POLICY.md](PRIVACY_POLICY.md) via GitHub Pages (or link to your public GitHub Pages HTML URL) and paste that public URL into **App content > Privacy policy**.
+3. **App Content Declarations**:
+   - **Data safety**: Data collected = **No** (gameplay stats stored strictly locally; temporary 6-char MP room codes live only in volatile server RAM during active rounds).
+   - **Ads**: **No**, contains no ads.
+   - **Target audience**: Ages 6–12 & older learners (**Designed for Families** compatible — zero open matchmaking, zero unmoderated chat).
+4. **Store Listing Graphics** (from `store_assets/`):
+   - **App Icon**: `store_assets/icon_512.png` (`512×512`)
+   - **Feature Graphic**: `store_assets/feature_graphic_1024x500.png` (`1024×500`)
+   - **Phone Screenshots**: Upload 2–4 screenshots (see `store_assets/README.md`).
+5. **Upload & Test First**: Go to **Testing > Internal testing > Create new release**, upload `WordSparkESL-v1.0.0-c1.aab` (enable **Play App Signing** when prompted), verify on a real Android phone via the Play Store opt-in link, then promote to **Closed testing / Production**.

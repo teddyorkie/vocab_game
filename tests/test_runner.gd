@@ -28,6 +28,7 @@ func _initialize() -> void:
 		"test_multi_filters_lengths_and_rng",
 		"test_solo_hint_fifty_percent_cap",
 		"test_mobile_keyboard_and_rematch_flow",
+		"test_store_release_readiness",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -804,6 +805,31 @@ func test_mobile_keyboard_and_rematch_flow() -> bool:
 	mp_session.call("leave_room")
 	scene.queue_free()
 	await process_frame
+	return true
+
+
+func test_store_release_readiness() -> bool:
+	var cfg := ConfigFile.new()
+	var err := cfg.load("res://export_presets.cfg")
+	assert_eq(err, OK, "export_presets.cfg loads cleanly as ConfigFile")
+	assert_eq(str(cfg.get_value("preset.1.options", "package/unique_name", "")), "com.teddyorkie.wordsparkesl", "Android package ID locked to com.teddyorkie.wordsparkesl")
+	assert_true(bool(cfg.get_value("preset.1.options", "permissions/internet", false)), "Android preset enables INTERNET permission")
+	assert_true(bool(cfg.get_value("preset.1.options", "permissions/vibrate", false)), "Android preset enables VIBRATE permission")
+	assert_true(str(cfg.get_value("preset.1", "exclude_filter", "")).contains("store_assets/*"), "Android preset excludes store_assets/* from bundle")
+
+	assert_true(FileAccess.file_exists("res://docs/PRIVACY_POLICY.md"), "Privacy Policy markdown exists")
+	var policy_txt := FileAccess.get_file_as_string("res://docs/PRIVACY_POLICY.md")
+	assert_true(policy_txt.find("com.teddyorkie.wordsparkesl") != -1 and policy_txt.find("player_stats.json") != -1, "Privacy Policy cites final package ID and local-only storage")
+
+	var icon_img := Image.new()
+	assert_eq(icon_img.load(ProjectSettings.globalize_path("res://store_assets/icon_512.png")), OK, "store_assets/icon_512.png loads")
+	assert_eq(icon_img.get_width(), 512, "Store icon width is 512px")
+	assert_eq(icon_img.get_height(), 512, "Store icon height is 512px")
+
+	var feat_img := Image.new()
+	assert_eq(feat_img.load(ProjectSettings.globalize_path("res://store_assets/feature_graphic_1024x500.png")), OK, "store_assets/feature_graphic_1024x500.png loads")
+	assert_eq(feat_img.get_width(), 1024, "Feature graphic width is 1024px")
+	assert_eq(feat_img.get_height(), 500, "Feature graphic height is 500px")
 	return true
 
 

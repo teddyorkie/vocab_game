@@ -8,6 +8,32 @@ on:
         required: true
         default: "4.7.2"
         type: string
+      build_mode:
+        description: "Android build target (play_store_aab for Google Play, debug_apk for phone sideload)"
+        required: true
+        default: "play_store_aab"
+        type: choice
+        options:
+          - play_store_aab
+          - debug_apk
+      version_code:
+        description: "Play Store integer versionCode (must increase on every upload; blank = run number)"
+        required: false
+        default: "1"
+        type: string
+      version_name:
+        description: "Human-readable versionName (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+        type: string
+      target_sdk:
+        description: "Android targetSdk API level (35 or 36 for Play Store)"
+        required: true
+        default: "35"
+        type: choice
+        options:
+          - "35"
+          - "36"
 
 env:
   EXPORT_NAME: WordSparkESL
@@ -55,41 +81,104 @@ jobs:
           [ -f ui.err ] && cat ui.err
 
   export-android:
-    name: Export Android Debug APK
+    name: Export Android (${{ inputs.build_mode }})
     needs: test
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
 
-      - name: Setup Export Templates & Android Keystore
+      - name: Setup Export Templates & Signing
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+          VERSION_CODE_INPUT: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          TARGET_SDK: ${{ inputs.target_sdk }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          if command -v apt-get >/dev/null 2>&1 && ! ldconfig -p | grep -q libfontconfig.so.1; then
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends libfontconfig1
+          fi
           mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build/android
           [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
           [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
-          ls -la ~/.local/share/godot/export_templates ~/.config/godot
-          if [ ! -f /root/debug.keystore ]; then
-            keytool -genkey -v -keystore /root/debug.keystore -alias androiddebugkey \
-              -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+
+          VCODE="${VERSION_CODE_INPUT:-${{ github.run_number }}}"
+          echo "RESOLVED_VERSION_CODE=${VCODE}" >> "$GITHUB_ENV"
+
+          if [ "$BUILD_MODE" = "play_store_aab" ]; then
+            if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_ALIAS" ] || [ -z "$KEYSTORE_PASS" ]; then
+              echo "::error::Missing Play Store signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_ALIAS, and ANDROID_KEYSTORE_PASSWORD in Repository Secrets (see docs/STORE_EXPORT_GUIDE.md)."
+              exit 1
+            fi
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > /tmp/playstore-upload.keystore
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/playstore-upload.keystore" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=${KEYSTORE_ALIAS}" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+
+            SDKMGR="$(command -v sdkmanager || find /usr/lib/android-sdk -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            if [ -n "$SDKMGR" ]; then
+              yes | "$SDKMGR" "platforms;android-${TARGET_SDK}" >/dev/null || true
+            fi
+
+            python3 .github/scripts/prepare_android_export.py \
+              --build-mode play_store_aab \
+              --version-code "$VCODE" \
+              --version-name "$VERSION_NAME" \
+              --target-sdk "$TARGET_SDK" \
+              --keystore-path "/tmp/playstore-upload.keystore" \
+              --keystore-user "$KEYSTORE_ALIAS" \
+              --templates-root "$HOME/.local/share/godot/export_templates"
+          else
+            if [ ! -f /root/debug.keystore ]; then
+              keytool -genkey -v -keystore /root/debug.keystore -alias androiddebugkey \
+                -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            python3 .github/scripts/prepare_android_export.py \
+              --build-mode debug_apk \
+              --version-code "$VCODE" \
+              --version-name "$VERSION_NAME" \
+              --target-sdk "$TARGET_SDK"
           fi
 
       - name: Import Project Resources
         run: godot --headless --path . --import
 
-      - name: Export Android APK
+      - name: Export Android Package
+        env:
+          BUILD_MODE: ${{ inputs.build_mode }}
+          VERSION_NAME: ${{ inputs.version_name }}
         run: |
-          godot --headless --verbose --path . --export-debug "Android" "build/android/${{ env.EXPORT_NAME }}-debug.apk"
-          test -s "build/android/${{ env.EXPORT_NAME }}-debug.apk"
+          if [ "$BUILD_MODE" = "play_store_aab" ]; then
+            OUT_FILE="build/android/${{ env.EXPORT_NAME }}-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.aab"
+            godot --headless --verbose --path . --export-release "Android" "$OUT_FILE"
+            test -s "$OUT_FILE"
+            jarsigner -verify "$OUT_FILE"
+          else
+            OUT_FILE="build/android/${{ env.EXPORT_NAME }}-debug.apk"
+            godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE"
+            test -s "$OUT_FILE"
+          fi
 
-      - name: Upload Android APK Artifact
+      - name: Upload Play Store AAB Artifact
+        if: inputs.build_mode == 'play_store_aab'
+        uses: actions/upload-artifact@v6
+        with:
+          name: WordSparkESL-playstore-aab
+          path: build/android/*.aab
+
+      - name: Upload Android Debug APK Artifact
+        if: inputs.build_mode == 'debug_apk'
         uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-android-debug
-          path: build/android/${{ env.EXPORT_NAME }}-debug.apk
+          path: build/android/*.apk
 
   export-windows:
     name: Export Windows Standalone EXE
