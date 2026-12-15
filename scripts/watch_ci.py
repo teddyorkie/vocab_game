@@ -223,8 +223,8 @@ def build_agy_prompt(
     )
 
 
-def feed_to_agy(prompt: str, cwd: Path, new_chat: bool = False) -> int:
-    """Invoke local agy CLI in print/fix mode with the failure prompt."""
+def feed_to_agy(prompt: str, cwd: Path, new_chat: bool = False, auto_approve: bool = False) -> int:
+    """Invoke local agy CLI interactively (-i) or headless with --auto-approve (-p --dangerously-skip-permissions)."""
     agy_bin = shutil.which("agy")
     if not agy_bin:
         print("Error: `agy` executable not found on PATH.", file=sys.stderr)
@@ -232,7 +232,11 @@ def feed_to_agy(prompt: str, cwd: Path, new_chat: bool = False) -> int:
     cmd = [agy_bin]
     if not new_chat:
         cmd.append("-c")
-    cmd.extend(["--mode", "accept-edits", "-p", prompt])
+    if auto_approve:
+        # Headless -p mode cannot prompt for command approval; pass --dangerously-skip-permissions explicitly.
+        cmd.extend(["--mode", "auto", "--dangerously-skip-permissions", "-p", prompt])
+    else:
+        cmd.extend(["-i", prompt])
     proc = subprocess.run(cmd, cwd=str(cwd))
     return proc.returncode
 
@@ -247,7 +251,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--workflow", default="Cloud Build & Export (Godot CI)", help="Workflow display name filter.")
     parser.add_argument("--interval", type=int, default=15, help="Polling interval in seconds (default: 15).")
     parser.add_argument("--timeout", type=int, default=1800, help="Max wait in seconds (default: 1800).")
-    parser.add_argument("--feed-agy", action="store_true", help="Invoke `agy -c -p` automatically on CI failure.")
+    parser.add_argument("--feed-agy", action="store_true", help="Invoke `agy` with the CI failure details.")
+    parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        help="With --feed-agy, run headless `-p --dangerously-skip-permissions` instead of interactive `-i`.",
+    )
     parser.add_argument("--new-chat", action="store_true", help="Start a fresh agy conversation instead of `-c`.")
     return parser.parse_args(argv)
 
@@ -331,8 +340,9 @@ def main(argv: list[str] | None = None) -> int:
 
     prompt = build_agy_prompt(branch, sha, run, failed_jobs, excerpt)
     if args.feed_agy:
-        print("\nFeeding failure details to agy...")
-        return feed_to_agy(prompt, repo_root, new_chat=args.new_chat)
+        mode_note = "headless (--dangerously-skip-permissions)" if args.auto_approve else "interactive (-i)"
+        print(f"\nFeeding failure details to agy [{mode_note}]...")
+        return feed_to_agy(prompt, repo_root, new_chat=args.new_chat, auto_approve=args.auto_approve)
     return 1
 
 

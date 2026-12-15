@@ -90,8 +90,7 @@ jobs:
       - name: Compile Check & Run Headless Tests
         timeout-minutes: 5
         run: |
-          set -o pipefail
-          godot --headless --path . --script res://tests/check_scripts_compile.gd 2>&1 | tee compile.log
+          godot --headless --path . --script res://tests/check_scripts_compile.gd > compile.log 2>&1
           godot --headless --path . --script res://tests/test_runner.gd > test.log 2> test.err
           godot --headless --path . --script res://tests/test_ui_layout.gd > ui.log 2> ui.err
 
@@ -231,10 +230,13 @@ jobs:
           BUILD_MODE: ${{ env.RESOLVED_BUILD_MODE }}
           VERSION_NAME: ${{ env.RESOLVED_VERSION_NAME }}
         run: |
-          set -o pipefail
           if [ "$BUILD_MODE" = "play_store_aab" ]; then
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.aab"
-            godot --headless --verbose --path . --export-release "Android" "$OUT_FILE" 2>&1 | tee build/android/export.log
+            if ! godot --headless --verbose --path . --export-release "Android" "$OUT_FILE" > build/android/export.log 2>&1; then
+              cat build/android/export.log
+              exit 1
+            fi
+            cat build/android/export.log
             test -s "$OUT_FILE"
             jarsigner -verify "$OUT_FILE"
             MAPPING_FILE="$(find android/build -path '*/mapping/*/mapping.txt' -type f 2>/dev/null | head -n 1 || true)"
@@ -246,7 +248,11 @@ jobs:
             fi
           else
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-debug.apk"
-            godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE" 2>&1 | tee build/android/export.log
+            if ! godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE" > build/android/export.log 2>&1; then
+              cat build/android/export.log
+              exit 1
+            fi
+            cat build/android/export.log
             test -s "$OUT_FILE"
           fi
 
@@ -296,8 +302,11 @@ jobs:
 
       - name: Export Windows Release EXE
         run: |
-          set -o pipefail
-          godot --headless --verbose --path . --export-release "Windows Desktop" "build/windows/${{ env.EXPORT_NAME }}.exe" 2>&1 | tee build/windows/export.log
+          if ! godot --headless --verbose --path . --export-release "Windows Desktop" "build/windows/${{ env.EXPORT_NAME }}.exe" > build/windows/export.log 2>&1; then
+            cat build/windows/export.log
+            exit 1
+          fi
+          cat build/windows/export.log
           test -s "build/windows/${{ env.EXPORT_NAME }}.exe"
 
       - name: Upload Windows Failure Logs

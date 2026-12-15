@@ -123,8 +123,11 @@ To watch a pushed commit's CI run from your local terminal and automatically fee
 # Watch HEAD and print failure excerpt if CI fails
 uv run python scripts/watch_ci.py
 
-# Or automatically run `agy -c --mode accept-edits -p ...` on CI failure
+# Or launch interactive `agy -c -i` automatically on CI failure
 git push; uv run python scripts/watch_ci.py --feed-agy
+
+# Or run headless non-interactive `agy -p --dangerously-skip-permissions`
+git push; uv run python scripts/watch_ci.py --feed-agy --auto-approve
 ```
 
 Ensure a read-only GitHub Fine-grained PAT (`Actions: Read-only` on `teddyorkie/vocab_game`) is set in `$env:GITHUB_TOKEN` so `watch_ci.py` can download workflow failure log archives.
