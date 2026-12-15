@@ -122,10 +122,22 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:${{ inputs.godot_ci_tag || '4.7.2' }}
+    env:
+      GRADLE_USER_HOME: /tmp/gradle-home
     timeout-minutes: 25
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
+
+      - name: Cache Gradle Packages
+        uses: actions/cache@v5
+        with:
+          path: |
+            /tmp/gradle-home/caches
+            /tmp/gradle-home/wrapper
+          key: gradle-${{ runner.os }}-${{ inputs.godot_ci_tag || '4.7.2' }}-${{ hashFiles('.github/scripts/prepare_android_export.gd', '.github/gradle/maven-mirror.init.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ inputs.godot_ci_tag || '4.7.2' }}-
 
       - name: Setup Export Templates & Signing
         env:
@@ -144,7 +156,8 @@ jobs:
           if command -v apt-get >/dev/null 2>&1 && ! ldconfig -p | grep -q libfontconfig.so.1; then
             apt-get update -qq && apt-get install -y -qq --no-install-recommends libfontconfig1
           fi
-          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build/android
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build/android "${GRADLE_USER_HOME}/init.d"
+          cp .github/gradle/maven-mirror.init.gradle "${GRADLE_USER_HOME}/init.d/maven-mirror.gradle"
           [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
           [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
 
