@@ -100,6 +100,22 @@ custom_minimum_size = Vector2(130, 44)
 layout_mode = 2
 text = "📖 Word Book"
 
+[node name="AchievementsBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983340]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+tooltip_text = "Play Games Achievements"
+text = "🏆"
+
+[node name="LeaderboardsBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983341]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+tooltip_text = "Play Games Leaderboards"
+text = "📊"
+
 [node name="SettingsBtn" type="Button" parent="SafeMargin/ScrollWrap/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983339]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(118, 44)

@@ -6,6 +6,7 @@ extends Node
 signal safe_area_changed(margins: Dictionary)
 signal pronunciation_requested(word_text: String, ipa: String, audio_path: String, mode: String)
 signal settings_changed(settings: Dictionary)
+signal gpgs_status_changed(is_signed_in: bool, status_text: String)
 
 const SAVE_PATH := "user://player_stats.json"
 const SAVE_VERSION := 2
@@ -27,6 +28,7 @@ var _adapter: PlatformAdapter
 var _simulated_safe_area: Dictionary = {}
 var _force_touch_override: int = -1  # -1 = auto, 0 = desktop, 1 = touch
 var _cached_stats: Dictionary = {}
+var gpgs: GpgsBridge
 
 
 func _ready() -> void:
@@ -36,6 +38,53 @@ func _ready() -> void:
 		vp.size_changed.connect(_on_viewport_size_changed)
 	_cached_stats = load_stats()
 	apply_audio_settings(_cached_stats.get("settings", default_settings()))
+	gpgs = GpgsBridge.new()
+	gpgs.name = "GpgsBridge"
+	add_child(gpgs)
+	gpgs.sign_in_changed.connect(func(signed_in: bool, _p_name: String) -> void:
+		gpgs_status_changed.emit(signed_in, gpgs.get_status_text())
+	)
+	gpgs.status_updated.connect(func(txt: String) -> void:
+		gpgs_status_changed.emit(gpgs.is_signed_in(), txt)
+	)
+	gpgs.initialize_and_auto_sign_in.call_deferred()
+
+
+func is_gpgs_available() -> bool:
+	return gpgs != null and gpgs.is_available()
+
+
+func set_gpgs_override(mode: int) -> void:
+	if gpgs != null:
+		gpgs.set_available_override(mode)
+		gpgs_status_changed.emit(gpgs.is_signed_in(), gpgs.get_status_text())
+
+
+func is_gpgs_signed_in() -> bool:
+	return gpgs != null and gpgs.is_signed_in()
+
+
+func get_gpgs_status_text() -> String:
+	return gpgs.get_status_text() if gpgs != null else "Play Games: Not connected"
+
+
+func gpgs_sign_in() -> void:
+	if gpgs != null:
+		gpgs.sign_in()
+
+
+func show_gpgs_achievements() -> void:
+	if gpgs != null:
+		gpgs.show_achievements()
+
+
+func show_gpgs_leaderboards() -> void:
+	if gpgs != null:
+		gpgs.show_leaderboards()
+
+
+func get_gpgs_bridge() -> GpgsBridge:
+	return gpgs
 
 
 func _select_adapter() -> void:
@@ -236,6 +285,9 @@ func record_session_summary(session_score: int, session_streak: int, solved_coun
 
 	_cached_stats["badges"] = badges
 	save_stats(_cached_stats)
+	if gpgs != null:
+		gpgs.sync_unlocked_achievements(badges)
+		gpgs.submit_scores(int(_cached_stats.get("best_score", 0)), int(_cached_stats.get("best_streak", 0)))
 	return newly_unlocked
 
 

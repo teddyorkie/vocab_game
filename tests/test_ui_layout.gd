@@ -56,11 +56,13 @@ func _initialize() -> void:
 		ui._set_play_mode(ui.PlayMode.SOLO)
 		await process_frame
 
-		# Open & verify SettingsPanel bounds & focus
+		# Open & verify SettingsPanel bounds & focus (including Android Play Games section)
+		platform.call("set_gpgs_override", 1)
 		ui._on_settings_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
 		ui.settings_panel.close_btn.pressed.emit()
+		platform.call("set_gpgs_override", -1)
 		await process_frame
 
 		# Open & verify WordBookPanel bounds & focus

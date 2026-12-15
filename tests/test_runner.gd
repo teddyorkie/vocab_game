@@ -29,6 +29,7 @@ func _initialize() -> void:
 		"test_solo_hint_fifty_percent_cap",
 		"test_mobile_keyboard_and_rematch_flow",
 		"test_store_release_readiness",
+		"test_gpgs_integration",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -830,6 +831,76 @@ func test_store_release_readiness() -> bool:
 	assert_eq(feat_img.load(ProjectSettings.globalize_path("res://store_assets/feature_graphic_1024x500.png")), OK, "store_assets/feature_graphic_1024x500.png loads")
 	assert_eq(feat_img.get_width(), 1024, "Feature graphic width is 1024px")
 	assert_eq(feat_img.get_height(), 500, "Feature graphic height is 500px")
+	return true
+
+
+func test_gpgs_integration() -> bool:
+	var platform: Node = root.get_node("Platform")
+	var bridge: GpgsBridge = platform.call("get_gpgs_bridge")
+	assert_true(bridge != null, "Platform mounts GpgsBridge")
+
+	# 1. Config JSON maps every local badge in BADGE_NAMES and leaderboards
+	var cfg: Dictionary = bridge.get_ids_config()
+	var ach: Dictionary = cfg.get("achievements", {}) as Dictionary
+	var badge_names: Dictionary = platform.get("BADGE_NAMES")
+	for bid_var: Variant in badge_names.keys():
+		var bid := str(bid_var)
+		assert_true(ach.has(bid), "gpgs_ids.json maps badge %s" % bid)
+	var lbs: Dictionary = cfg.get("leaderboards", {}) as Dictionary
+	assert_true(lbs.has("high_score") and lbs.has("best_streak"), "gpgs_ids.json includes high_score and best_streak leaderboards")
+
+	# 2. Placeholder filter prevents accidental API calls on unconfigured IDs
+	assert_true(not GpgsBridge.is_valid_play_id("CgkI_ACH_FIRST_WIN"), "Rejects placeholder achievement ID")
+	assert_true(not GpgsBridge.is_valid_play_id("CgkI_HIGH_SCORE_PLACEHOLDER"), "Rejects placeholder leaderboard ID")
+	assert_true(GpgsBridge.is_valid_play_id("CgkIq8W5mPoQEAIQAQ"), "Accepts real Play Console ID")
+
+	# 3. Desktop default hides Android-only Play Games buttons
+	platform.call("set_gpgs_override", -1)
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	if not OS.has_feature("android"):
+		assert_true(not bool(platform.call("is_gpgs_available")), "GPGS unavailable on Desktop by default")
+		assert_true(not scene.achievements_btn.visible and not scene.leaderboards_btn.visible, "Setup Play Games buttons hidden on Desktop")
+		assert_true(not scene.settings_panel.pgs_section.visible, "Settings PgsSection hidden on Desktop")
+
+	# 4. Simulated Android shows UI and dispatches sign-in, UI views, achievements & leaderboards
+	platform.call("set_gpgs_override", 1)
+	await process_frame
+	assert_true(scene.achievements_btn.visible and scene.leaderboards_btn.visible, "Setup Play Games buttons visible on simulated Android")
+	scene._on_settings_pressed()
+	await process_frame
+	assert_true(scene.settings_panel.pgs_section.visible, "Settings PgsSection visible on simulated Android")
+	assert_true(not scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In enabled before authentication")
+
+	bridge.mock_log.clear()
+	scene.settings_panel.pgs_sign_in_btn.pressed.emit()
+	await process_frame
+	assert_true(bool(platform.call("is_gpgs_signed_in")), "Simulated sign-in marks player signed in")
+	assert_true(scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In disabled after authentication")
+	scene.settings_panel.pgs_achievements_btn.pressed.emit()
+	scene.settings_panel.pgs_leaderboards_btn.pressed.emit()
+
+	# Temporarily inject live-looking IDs in bridge config to test achievement/score sync
+	bridge._ids_config = {
+		"achievements": {"first_win": "CgkI12345Real"},
+		"leaderboards": {"high_score": "CgkI99999High", "best_streak": "CgkI88888Streak"},
+	}
+	bridge.sync_unlocked_achievements(["first_win"])
+	bridge.submit_scores(350, 6)
+	var ops := []
+	for entry: Dictionary in bridge.mock_log:
+		ops.append(str(entry.get("op", "")))
+	assert_true(ops.has("sign_in") and ops.has("show_achievements") and ops.has("show_leaderboards"), "All Play Games UI actions dispatch cleanly")
+	assert_true(ops.has("unlock_achievement") and ops.has("submit_score"), "Unlocked badges and scores dispatch cleanly")
+
+	scene.settings_panel.close_btn.pressed.emit()
+	await process_frame
+	bridge.load_ids_config()
+	bridge._is_signed_in = false
+	platform.call("set_gpgs_override", -1)
+	scene.queue_free()
+	await process_frame
 	return true
 
 

@@ -72,6 +72,8 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
 1. **`ANDROID_KEYSTORE_BASE64`**: Paste clipboard output from Step A.
 2. **`ANDROID_KEYSTORE_ALIAS`**: `wordspark_upload`
 3. **`ANDROID_KEYSTORE_PASSWORD`**: Your keystore password from Step A.
+4. **`PGS_APP_ID`** *(for Google Play Games Services)*: Numeric Project ID from Play Console (e.g. `123456789012`).
+5. **`PGS_IDS_JSON`** *(optional, after creating Achievements & Leaderboards in Play Console)*: Full JSON matching `config/gpgs_ids.json` with your live `CgkI...` Achievement and Leaderboard IDs.
 
 ### Step C: Build the Signed `.aab` Remotely
 1. Push your latest commits to `teddyorkie/vocab_game`.
@@ -81,6 +83,7 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
    - `version_code`: **`1`** *(increment `2`, `3`, ... for every future upload)*
    - `version_name`: **`1.0.0`**
    - `target_sdk`: **`35`** *(switch to `36` once Android 16 is required)*
+   - `enable_gpgs`: **`true`** *(downloads `GodotPlayGameServices`, enables Gradle & injects `PGS_APP_ID` + `PGS_IDS_JSON`)*
 3. Wait for the workflow to pass and download the **`WordSparkESL-playstore-aab`** artifact (contains `WordSparkESL-v1.0.0-c1.aab`, signed & `jarsigner`-verified).
 
 ### Step D: Google Play Console Checklist (`com.teddyorkie.wordsparkesl`)
@@ -95,3 +98,11 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
    - **Feature Graphic**: `store_assets/feature_graphic_1024x500.png` (`1024×500`)
    - **Phone Screenshots**: Upload 2–4 screenshots (see `store_assets/README.md`).
 5. **Upload & Test First**: Go to **Testing > Internal testing > Create new release**, upload `WordSparkESL-v1.0.0-c1.aab` (enable **Play App Signing** when prompted), verify on a real Android phone via the Play Store opt-in link, then promote to **Closed testing / Production**.
+
+### Step E: Google Play Games Services Setup (Achievements & Leaderboards)
+1. In Google Play Console, go to **Grow > Play Games Services > Setup and management > Configuration** and create/link a Cloud Project.
+2. Copy the **Project ID** (12-digit number) into GitHub Secret **`PGS_APP_ID`**.
+3. Under **Credentials > Add credential (Android)**, register **BOTH**:
+   - The **Play App Signing key SHA-1** (from **Release > Setup > App integrity**, needed for Play Store installs).
+   - Your **Upload keystore SHA-1** (`keytool -list -v -keystore "$env:USERPROFILE\wordspark-upload.keystore"`, helpful if sideloading signed builds).
+4. Create **8 Achievements** matching [config/gpgs_ids.json](file:///E:/proj/vocab_game/config/gpgs_ids.json) (`first_win`, `perfect_run`, `streak_5`, `boss_slayer`, `a1_a2_starter`, `advanced_scholar`, `word_collector_15`, `word_collector_50`) and **2 Leaderboards** (`high_score`, `best_streak`), add your test Google account under **Testers**, and store the resulting ID map in GitHub Secret **`PGS_IDS_JSON`** (or update `config/gpgs_ids.json` in the repo).

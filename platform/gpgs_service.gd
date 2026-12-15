@@ -1,0 +1,278 @@
+class_name GpgsBridge
+extends Node
+## Safe, Android-guarded bridge to GodotPlayGameServices (PGS v2).
+## Loads plugin clients dynamically at runtime so Desktop/iOS builds and headless tests
+## run cleanly without requiring Android plugin binaries to be installed locally.
+
+signal sign_in_changed(is_signed_in: bool, player_name: String)
+signal status_updated(message: String)
+
+const CONFIG_PATH := "res://config/gpgs_ids.json"
+
+var _override_available: int = -1  # -1 = auto (OS android), 0 = off, 1 = simulated
+var _initialized := false
+var _is_signed_in := false
+var _player_name := ""
+var _status_text := "Play Games: Not connected"
+var _ids_config: Dictionary = {}
+
+# Runtime plugin / client instances (typed as Object/Node to avoid compile-time addon dependency)
+var _autoload_pgs: Node
+var _android_singleton: Object
+var _sign_in_client: Node
+var _achievements_client: Node
+var _leaderboards_client: Node
+
+# Recorded calls when simulated in headless tests
+var mock_log: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	load_ids_config()
+
+
+func load_ids_config(path: String = CONFIG_PATH) -> Dictionary:
+	_ids_config = {}
+	if not FileAccess.file_exists(path):
+		return _ids_config
+	var raw := FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(raw)
+	if parsed is Dictionary:
+		_ids_config = parsed as Dictionary
+	return _ids_config
+
+
+func get_ids_config() -> Dictionary:
+	if _ids_config.is_empty():
+		load_ids_config()
+	return _ids_config.duplicate(true)
+
+
+func set_available_override(mode: int) -> void:
+	_override_available = mode
+
+
+func is_available() -> bool:
+	if _override_available == 0:
+		return false
+	if _override_available == 1:
+		return true
+	return OS.has_feature("android")
+
+
+func is_signed_in() -> bool:
+	return _is_signed_in
+
+
+func get_player_name() -> String:
+	return _player_name
+
+
+func get_status_text() -> String:
+	return _status_text
+
+
+static func is_valid_play_id(pgs_id: String) -> bool:
+	var clean := pgs_id.strip_edges()
+	if clean.is_empty():
+		return false
+	if clean.contains("PLACEHOLDER") or clean.begins_with("CgkI_ACH_"):
+		return false
+	return true
+
+
+func initialize_and_auto_sign_in() -> void:
+	if not is_available():
+		return
+	if _override_available == 1 and not OS.has_feature("android"):
+		_initialized = true
+		_set_status("Play Games: Ready (Simulated)")
+		return
+	if not _bind_runtime_clients():
+		_set_status("Play Games: Service unavailable")
+		return
+	_initialized = true
+	if _sign_in_client != null:
+		if _sign_in_client.has_method("is_authenticated"):
+			_sign_in_client.call("is_authenticated")
+	elif _android_singleton != null and _android_singleton.has_method("isAuthenticated"):
+		_android_singleton.call("isAuthenticated")
+
+
+func sign_in() -> void:
+	if not is_available():
+		return
+	if _override_available == 1 and not OS.has_feature("android"):
+		_is_signed_in = true
+		_player_name = "TestLearner"
+		_set_status("Play Games: Signed in as %s" % _player_name)
+		sign_in_changed.emit(true, _player_name)
+		mock_log.append({"op": "sign_in"})
+		return
+	if not _initialized and not _bind_runtime_clients():
+		_set_status("Play Games: Plugin not ready")
+		return
+	_set_status("Play Games: Signing in...")
+	if _sign_in_client != null and _sign_in_client.has_method("sign_in"):
+		_sign_in_client.call("sign_in")
+	elif _android_singleton != null and _android_singleton.has_method("signIn"):
+		_android_singleton.call("signIn")
+
+
+func show_achievements() -> void:
+	if not is_available():
+		return
+	if _override_available == 1 and not OS.has_feature("android"):
+		mock_log.append({"op": "show_achievements"})
+		return
+	if not _is_signed_in:
+		sign_in()
+		return
+	if _achievements_client != null and _achievements_client.has_method("show_achievements"):
+		_achievements_client.call("show_achievements")
+	elif _android_singleton != null and _android_singleton.has_method("showAchievements"):
+		_android_singleton.call("showAchievements")
+
+
+func show_leaderboards() -> void:
+	if not is_available():
+		return
+	if _override_available == 1 and not OS.has_feature("android"):
+		mock_log.append({"op": "show_leaderboards"})
+		return
+	if not _is_signed_in:
+		sign_in()
+		return
+	if _leaderboards_client != null:
+		if _leaderboards_client.has_method("show_all_leaderboards"):
+			_leaderboards_client.call("show_all_leaderboards")
+		elif _leaderboards_client.has_method("show_leaderboard"):
+			var lb_id := _get_leaderboard_id("high_score")
+			if is_valid_play_id(lb_id):
+				_leaderboards_client.call("show_leaderboard", lb_id)
+	elif _android_singleton != null and _android_singleton.has_method("showAllLeaderboards"):
+		_android_singleton.call("showAllLeaderboards")
+
+
+func sync_unlocked_achievements(badge_ids: Array) -> void:
+	if not is_available() or not _is_signed_in:
+		return
+	var ach_map: Dictionary = get_ids_config().get("achievements", {}) as Dictionary
+	for bid_var: Variant in badge_ids:
+		var bid := str(bid_var)
+		var ach_id := str(ach_map.get(bid, ""))
+		if not is_valid_play_id(ach_id):
+			continue
+		if _override_available == 1 and not OS.has_feature("android"):
+			mock_log.append({"op": "unlock_achievement", "badge": bid, "id": ach_id})
+			continue
+		if _achievements_client != null and _achievements_client.has_method("unlock_achievement"):
+			_achievements_client.call("unlock_achievement", ach_id)
+		elif _android_singleton != null and _android_singleton.has_method("unlockAchievement"):
+			_android_singleton.call("unlockAchievement", ach_id)
+
+
+func submit_scores(best_score: int, best_streak: int) -> void:
+	if not is_available() or not _is_signed_in:
+		return
+	var high_id := _get_leaderboard_id("high_score")
+	var streak_id := _get_leaderboard_id("best_streak")
+	if is_valid_play_id(high_id) and best_score > 0:
+		_dispatch_submit_score("high_score", high_id, best_score)
+	if is_valid_play_id(streak_id) and best_streak > 0:
+		_dispatch_submit_score("best_streak", streak_id, best_streak)
+
+
+func _dispatch_submit_score(key: String, lb_id: String, value: int) -> void:
+	if _override_available == 1 and not OS.has_feature("android"):
+		mock_log.append({"op": "submit_score", "board": key, "id": lb_id, "value": value})
+		return
+	if _leaderboards_client != null and _leaderboards_client.has_method("submit_score"):
+		_leaderboards_client.call("submit_score", lb_id, value)
+	elif _android_singleton != null and _android_singleton.has_method("submitScore"):
+		_android_singleton.call("submitScore", lb_id, value)
+
+
+func _get_leaderboard_id(key: String) -> String:
+	var lbs: Dictionary = get_ids_config().get("leaderboards", {}) as Dictionary
+	return str(lbs.get(key, ""))
+
+
+func _bind_runtime_clients() -> bool:
+	_autoload_pgs = get_node_or_null("/root/GodotPlayGameServices")
+	if _autoload_pgs != null and _autoload_pgs.has_method("initialize"):
+		_autoload_pgs.call("initialize")
+	if Engine.has_singleton("GodotPlayGameServices"):
+		_android_singleton = Engine.get_singleton("GodotPlayGameServices")
+
+	_sign_in_client = _spawn_client_node([
+		"res://addons/GodotPlayGameServices/autoloads/sign_in_client.gd",
+		"res://addons/GodotPlayGameServices/clients/play_games_sign_in_client.gd",
+		"res://addons/GodotPlayGameServices/sources/sign_in/sign_in_client.gd",
+		"res://addons/GodotPlayGameServices/sign_in/sign_in_client.gd",
+	], "PlayGamesSignInClient")
+
+	_achievements_client = _spawn_client_node([
+		"res://addons/GodotPlayGameServices/autoloads/achievements_client.gd",
+		"res://addons/GodotPlayGameServices/clients/play_games_achievements_client.gd",
+		"res://addons/GodotPlayGameServices/sources/achievements/achievements_client.gd",
+		"res://addons/GodotPlayGameServices/achievements/achievements_client.gd",
+	], "PlayGamesAchievementsClient")
+
+	_leaderboards_client = _spawn_client_node([
+		"res://addons/GodotPlayGameServices/autoloads/leaderboards_client.gd",
+		"res://addons/GodotPlayGameServices/clients/play_games_leaderboards_client.gd",
+		"res://addons/GodotPlayGameServices/sources/leaderboards/leaderboards_client.gd",
+		"res://addons/GodotPlayGameServices/leaderboards/leaderboards_client.gd",
+	], "PlayGamesLeaderboardsClient")
+
+	if _sign_in_client != null and _sign_in_client.has_signal(&"user_authenticated"):
+		var cb := Callable(self, "_on_user_authenticated")
+		if not _sign_in_client.is_connected(&"user_authenticated", cb):
+			_sign_in_client.connect(&"user_authenticated", cb)
+	elif _android_singleton != null and _android_singleton.has_signal(&"userAuthenticated"):
+		var cb2 := Callable(self, "_on_user_authenticated")
+		if not _android_singleton.is_connected(&"userAuthenticated", cb2):
+			_android_singleton.connect(&"userAuthenticated", cb2)
+
+	return _sign_in_client != null or _android_singleton != null or _autoload_pgs != null
+
+
+func _spawn_client_node(candidate_paths: Array[String], fallback_class: String) -> Node:
+	var global_existing := get_node_or_null("/root/%s" % fallback_class)
+	if global_existing != null:
+		return global_existing
+	for path: String in candidate_paths:
+		if ResourceLoader.exists(path):
+			var loaded: Variant = load(path)
+			if loaded is GDScript:
+				var inst: Variant = (loaded as GDScript).new()
+				if inst is Node:
+					var node_inst := inst as Node
+					node_inst.name = fallback_class
+					add_child(node_inst)
+					return node_inst
+	if ClassDB.class_exists(StringName(fallback_class)):
+		var db_inst: Variant = ClassDB.instantiate(StringName(fallback_class))
+		if db_inst is Node:
+			var n := db_inst as Node
+			n.name = fallback_class
+			add_child(n)
+			return n
+	return null
+
+
+func _on_user_authenticated(is_authenticated: bool) -> void:
+	_is_signed_in = is_authenticated
+	if is_authenticated:
+		_player_name = "Play Games Player"
+		_set_status("Play Games: Signed in")
+	else:
+		_player_name = ""
+		_set_status("Play Games: Signed out")
+	sign_in_changed.emit(_is_signed_in, _player_name)
+
+
+func _set_status(msg: String) -> void:
+	_status_text = msg
+	status_updated.emit(msg)

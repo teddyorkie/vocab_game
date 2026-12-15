@@ -34,6 +34,11 @@ on:
         options:
           - "35"
           - "36"
+      enable_gpgs:
+        description: "Bundle Google Play Games Services plugin (requires Gradle build)"
+        required: true
+        default: true
+        type: boolean
 
 env:
   EXPORT_NAME: WordSparkESL
@@ -94,12 +99,16 @@ jobs:
       - name: Setup Export Templates & Signing
         env:
           BUILD_MODE: ${{ inputs.build_mode }}
+          ENABLE_GPGS: ${{ inputs.enable_gpgs }}
           VERSION_CODE_INPUT: ${{ inputs.version_code }}
           VERSION_NAME: ${{ inputs.version_name }}
           TARGET_SDK: ${{ inputs.target_sdk }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PGS_APP_ID: ${{ secrets.PGS_APP_ID }}
+          PGS_IDS_JSON: ${{ secrets.PGS_IDS_JSON }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if command -v apt-get >/dev/null 2>&1 && ! ldconfig -p | grep -q libfontconfig.so.1; then
             apt-get update -qq && apt-get install -y -qq --no-install-recommends libfontconfig1
@@ -111,6 +120,8 @@ jobs:
           VCODE="${VERSION_CODE_INPUT:-${{ github.run_number }}}"
           echo "RESOLVED_VERSION_CODE=${VCODE}" >> "$GITHUB_ENV"
 
+          KS_PATH=""
+          KS_ALIAS=""
           if [ "$BUILD_MODE" = "play_store_aab" ]; then
             if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_ALIAS" ] || [ -z "$KEYSTORE_PASS" ]; then
               echo "::error::Missing Play Store signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_ALIAS, and ANDROID_KEYSTORE_PASSWORD in Repository Secrets (see docs/STORE_EXPORT_GUIDE.md)."
@@ -120,7 +131,18 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/playstore-upload.keystore" >> "$GITHUB_ENV"
             echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=${KEYSTORE_ALIAS}" >> "$GITHUB_ENV"
             echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            KS_PATH="/tmp/playstore-upload.keystore"
+            KS_ALIAS="$KEYSTORE_ALIAS"
+          else
+            if [ ! -f /root/debug.keystore ]; then
+              keytool -genkey -v -keystore /root/debug.keystore -alias androiddebugkey \
+                -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
 
+          ANDROID_ZIP=""
+          if [ "$BUILD_MODE" = "play_store_aab" ] || [ "$ENABLE_GPGS" = "true" ]; then
             SDK_ROOT="${ANDROID_HOME:-/usr/lib/android-sdk}"
             if [ ! -d "${SDK_ROOT}/platforms/android-${TARGET_SDK}" ] || [ ! -d "${SDK_ROOT}/build-tools/${TARGET_SDK}.0.0" ]; then
               SDKMGR="$(command -v sdkmanager || find "${SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
@@ -134,28 +156,40 @@ jobs:
               echo "::error::android_source.zip not found under $HOME/.local/share/godot/export_templates"
               exit 1
             fi
-
-            godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
-              --build-mode=play_store_aab \
-              --version-code="$VCODE" \
-              --version-name="$VERSION_NAME" \
-              --target-sdk="$TARGET_SDK" \
-              --keystore-path="/tmp/playstore-upload.keystore" \
-              --keystore-user="$KEYSTORE_ALIAS" \
-              --android-zip="$ANDROID_ZIP"
-            [ -f android/build/gradlew ] && chmod +x android/build/gradlew
-          else
-            if [ ! -f /root/debug.keystore ]; then
-              keytool -genkey -v -keystore /root/debug.keystore -alias androiddebugkey \
-                -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-            godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
-              --build-mode=debug_apk \
-              --version-code="$VCODE" \
-              --version-name="$VERSION_NAME" \
-              --target-sdk="$TARGET_SDK"
           fi
+
+          GPGS_ZIP=""
+          PGS_IDS_FILE=""
+          if [ "$ENABLE_GPGS" = "true" ]; then
+            wget -qO /tmp/gpgs_release.json --header="Authorization: Bearer ${GH_TOKEN}" \
+              "https://api.github.com/repos/godot-sdk-integrations/godot-play-game-services/releases/latest"
+            GPGS_URL="$(grep -Eo '"browser_download_url":[[:space:]]*"https://[^"]+\.zip"' /tmp/gpgs_release.json | head -n 1 | cut -d'"' -f4)"
+            if [ -z "$GPGS_URL" ]; then
+              echo "::error::Could not resolve GodotPlayGameServices release zip URL."
+              exit 1
+            fi
+            echo "Downloading GPGS plugin: ${GPGS_URL}"
+            wget -qO /tmp/gpgs_addons.zip "$GPGS_URL"
+            GPGS_ZIP="/tmp/gpgs_addons.zip"
+            if [ -n "$PGS_IDS_JSON" ]; then
+              printf '%s' "$PGS_IDS_JSON" > /tmp/pgs_ids_override.json
+              PGS_IDS_FILE="/tmp/pgs_ids_override.json"
+            fi
+          fi
+
+          godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
+            --build-mode="$BUILD_MODE" \
+            --version-code="$VCODE" \
+            --version-name="$VERSION_NAME" \
+            --target-sdk="$TARGET_SDK" \
+            --keystore-path="$KS_PATH" \
+            --keystore-user="$KS_ALIAS" \
+            --android-zip="$ANDROID_ZIP" \
+            --enable-gpgs="$ENABLE_GPGS" \
+            --gpgs-zip="$GPGS_ZIP" \
+            --pgs-app-id="${PGS_APP_ID:-}" \
+            --pgs-ids-file="$PGS_IDS_FILE"
+          [ -f android/build/gradlew ] && chmod +x android/build/gradlew
 
       - name: Import Project Resources
         run: godot --headless --path . --import

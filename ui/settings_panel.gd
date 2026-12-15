@@ -11,6 +11,11 @@ signal closed
 @onready var voice_val_label: Label = %VoiceValLabel
 @onready var reduce_motion_check: CheckButton = %ReduceMotionCheck
 @onready var large_text_check: CheckButton = %LargeTextCheck
+@onready var pgs_section: VBoxContainer = %PgsSection
+@onready var pgs_status_label: Label = %PgsStatusLabel
+@onready var pgs_sign_in_btn: Button = %PgsSignInBtn
+@onready var pgs_achievements_btn: Button = %PgsAchievementsBtn
+@onready var pgs_leaderboards_btn: Button = %PgsLeaderboardsBtn
 @onready var close_btn: Button = %SettingsCloseBtn
 
 var _syncing := false
@@ -22,7 +27,17 @@ func _ready() -> void:
 	voice_slider.value_changed.connect(_on_changed)
 	reduce_motion_check.toggled.connect(_on_changed)
 	large_text_check.toggled.connect(_on_changed)
+	pgs_sign_in_btn.pressed.connect(func() -> void: Platform.gpgs_sign_in())
+	pgs_achievements_btn.pressed.connect(func() -> void: Platform.show_gpgs_achievements())
+	pgs_leaderboards_btn.pressed.connect(func() -> void: Platform.show_gpgs_leaderboards())
+	Platform.gpgs_status_changed.connect(_on_gpgs_status_changed)
 	close_btn.pressed.connect(_on_close_pressed)
+	_refresh_pgs_ui()
+
+
+func _exit_tree() -> void:
+	if Platform.gpgs_status_changed.is_connected(_on_gpgs_status_changed):
+		Platform.gpgs_status_changed.disconnect(_on_gpgs_status_changed)
 
 
 func open_with_settings(s: Dictionary) -> void:
@@ -33,9 +48,27 @@ func open_with_settings(s: Dictionary) -> void:
 	reduce_motion_check.button_pressed = bool(s.get("reduce_motion", false))
 	large_text_check.button_pressed = bool(s.get("large_text", false))
 	_refresh_value_labels()
+	_refresh_pgs_ui()
 	_syncing = false
 	show()
 	close_btn.grab_focus()
+
+
+func _on_gpgs_status_changed(_is_signed_in: bool, _status_text: String) -> void:
+	_refresh_pgs_ui()
+
+
+func _refresh_pgs_ui() -> void:
+	if not is_instance_valid(pgs_section):
+		return
+	var avail: bool = Platform.is_gpgs_available()
+	pgs_section.visible = avail
+	if not avail:
+		return
+	var signed_in: bool = Platform.is_gpgs_signed_in()
+	pgs_status_label.text = Platform.get_gpgs_status_text()
+	pgs_sign_in_btn.disabled = signed_in
+	pgs_sign_in_btn.text = "✅ Signed In" if signed_in else "🎮 Sign In"
 
 
 func _on_changed(_val: Variant) -> void:

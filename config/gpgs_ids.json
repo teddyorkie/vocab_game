@@ -1,0 +1,17 @@
+{
+  "app_id": "",
+  "leaderboards": {
+    "high_score": "CgkI_HIGH_SCORE_PLACEHOLDER",
+    "best_streak": "CgkI_BEST_STREAK_PLACEHOLDER"
+  },
+  "achievements": {
+    "first_win": "CgkI_ACH_FIRST_WIN",
+    "perfect_run": "CgkI_ACH_PERFECT_RUN",
+    "streak_5": "CgkI_ACH_STREAK_5",
+    "boss_slayer": "CgkI_ACH_BOSS_SLAYER",
+    "a1_a2_starter": "CgkI_ACH_A1_A2_STARTER",
+    "advanced_scholar": "CgkI_ACH_ADVANCED_SCHOLAR",
+    "word_collector_15": "CgkI_ACH_WORD_15",
+    "word_collector_50": "CgkI_ACH_WORD_50"
+  }
+}

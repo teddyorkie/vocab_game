@@ -22,6 +22,8 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var best_stats_label: Label = %BestStatsLabel
 @onready var sound_toggle_btn: Button = %SoundToggleBtn
 @onready var word_book_btn: Button = %WordBookBtn
+@onready var achievements_btn: Button = %AchievementsBtn
+@onready var leaderboards_btn: Button = %LeaderboardsBtn
 @onready var settings_btn: Button = %SettingsBtn
 @onready var solo_mode_btn: Button = %SoloModeBtn
 @onready var host_mode_btn: Button = %HostModeBtn
@@ -542,6 +544,8 @@ func _connect_ui_signals() -> void:
 	setup_help_btn.pressed.connect(_on_help_pressed.bind(setup_help_btn))
 	game_help_btn.pressed.connect(_on_help_pressed.bind(game_help_btn))
 	word_book_btn.pressed.connect(_on_word_book_pressed)
+	achievements_btn.pressed.connect(func() -> void: Platform.show_gpgs_achievements())
+	leaderboards_btn.pressed.connect(func() -> void: Platform.show_gpgs_leaderboards())
 	settings_btn.pressed.connect(_on_settings_pressed)
 	how_to_play_panel.closed.connect(_on_help_closed)
 	word_book_panel.closed.connect(_on_modal_closed.bind(word_book_btn))
@@ -590,6 +594,8 @@ func _connect_platform_and_network() -> void:
 	Platform.safe_area_changed.connect(_apply_safe_area_margins)
 	Platform.pronunciation_requested.connect(_on_pronunciation_requested)
 	Platform.settings_changed.connect(_apply_accessibility_settings)
+	Platform.gpgs_status_changed.connect(_on_gpgs_status_changed)
+	_refresh_gpgs_buttons()
 	var vp := get_viewport()
 	if vp != null:
 		vp.size_changed.connect(_on_local_viewport_resized)
@@ -610,6 +616,23 @@ func _connect_platform_and_network() -> void:
 	MatchSession.rematch_ready.connect(_on_mp_rematch_ready)
 	MatchSession.rematch_cancelled.connect(_on_mp_rematch_cancelled)
 	MatchSession.session_aborted.connect(_on_mp_session_aborted)
+
+
+func _exit_tree() -> void:
+	if Platform.gpgs_status_changed.is_connected(_on_gpgs_status_changed):
+		Platform.gpgs_status_changed.disconnect(_on_gpgs_status_changed)
+
+
+func _on_gpgs_status_changed(_is_signed_in: bool, _status_text: String) -> void:
+	_refresh_gpgs_buttons()
+
+
+func _refresh_gpgs_buttons() -> void:
+	var avail: bool = Platform.is_gpgs_available()
+	if is_instance_valid(achievements_btn):
+		achievements_btn.visible = avail
+	if is_instance_valid(leaderboards_btn):
+		leaderboards_btn.visible = avail
 
 
 func _handle_cli_args() -> void:
