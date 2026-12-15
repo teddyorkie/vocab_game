@@ -80,11 +80,11 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
 2. Open **Actions > Cloud Build & Export (Godot CI) > Run workflow**:
    - `godot_ci_tag`: `4.7.2` (or `4.8`)
    - `build_mode`: **`play_store_aab`**
-   - `version_code`: **`1`** *(increment `2`, `3`, ... for every future upload)*
+   - `version_code`: **`1`** for first upload *(must increment `2`, `3`, ... for every subsequent upload — e.g. use **`2`** for your next API 36 + R8 upload)*
    - `version_name`: **`1.0.0`**
-   - `target_sdk`: **`35`** *(switch to `36` once Android 16 is required)*
+   - `target_sdk`: **`36`** *(required by Google Play for new releases)*
    - `enable_gpgs`: **`true`** *(downloads `GodotPlayGameServices`, enables Gradle & injects `PGS_APP_ID` + `PGS_IDS_JSON`)*
-3. Wait for the workflow to pass and download the **`WordSparkESL-playstore-aab`** artifact (contains `WordSparkESL-v1.0.0-c1.aab`, signed & `jarsigner`-verified).
+3. Wait for the workflow to pass and download the **`WordSparkESL-playstore-aab`** artifact (contains `WordSparkESL-v1.0.0-c<code_>.aab`, signed & `jarsigner`-verified, plus `mapping-v1.0.0-c<code_>.txt` from R8 minification).
 
 ### Step D: Google Play Console Checklist (`com.teddyorkie.wordsparkesl`)
 1. **Create App**: Package ID **`com.teddyorkie.wordsparkesl`**, App / Game = **Game**, Free, English (US).
@@ -97,7 +97,9 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
    - **App Icon**: `store_assets/icon_512.png` (`512×512`)
    - **Feature Graphic**: `store_assets/feature_graphic_1024x500.png` (`1024×500`)
    - **Phone Screenshots**: Upload 2–4 screenshots (see `store_assets/README.md`).
-5. **Upload & Test First**: Go to **Testing > Internal testing > Create new release**, upload `WordSparkESL-v1.0.0-c1.aab` (enable **Play App Signing** when prompted), verify on a real Android phone via the Play Store opt-in link, then promote to **Closed testing / Production**.
+5. **Upload & Test First**: Go to **Testing > Internal testing > Create new release**, upload `WordSparkESL-v1.0.0-c<code_>.aab` (enable **Play App Signing** when prompted), verify on a real Android phone via the Play Store opt-in link, then promote to **Closed testing / Production**.
+   - **Deobfuscation file (`mapping.txt`)**: R8 minification (`gradle_build/minification=true`) runs automatically for `play_store_aab` builds and outputs `mapping-v<version>-c<code>.txt` in the workflow artifact. Upload that `mapping-*.txt` alongside your `.aab` (or via **App bundle explorer > Downloads > ReTrace mapping file**) so Play Console clears the deobfuscation warning and deobfuscates Java/Kotlin stack traces.
+   - **Native debug symbols warning (optional, non-blocking)**: Because `barichello/godot-ci` uses official stripped prebuilt Godot Android `.so` libraries, Play Console shows an informational warning recommending native debug symbols. This warning does not block Internal Testing or Production rollout and can be safely ignored unless you build custom unstripped Godot Android export templates from C++ source.
 
 ### Step E: Google Play Games Services Setup (Achievements & Leaderboards)
 1. In Google Play Console, go to **Grow > Play Games Services > Setup and management > Configuration** and create/link a Cloud Project.

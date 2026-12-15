@@ -29,7 +29,7 @@ on:
       target_sdk:
         description: "Android targetSdk API level (35 or 36 for Play Store)"
         required: true
-        default: "35"
+        default: "36"
         type: choice
         options:
           - "35"
@@ -204,6 +204,13 @@ jobs:
             godot --headless --verbose --path . --export-release "Android" "$OUT_FILE"
             test -s "$OUT_FILE"
             jarsigner -verify "$OUT_FILE"
+            MAPPING_FILE="$(find android/build -path '*/mapping/*/mapping.txt' -type f 2>/dev/null | head -n 1 || true)"
+            if [ -n "$MAPPING_FILE" ] && [ -s "$MAPPING_FILE" ]; then
+              cp "$MAPPING_FILE" "build/android/mapping-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.txt"
+              echo "Copied R8 mapping file: build/android/mapping-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.txt"
+            else
+              echo "::warning::R8 mapping.txt was not generated under android/build."
+            fi
           else
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-debug.apk"
             godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE"
@@ -215,7 +222,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-playstore-aab
-          path: build/android/*.aab
+          path: |
+            build/android/*.aab
+            build/android/mapping-*.txt
 
       - name: Upload Android Debug APK Artifact
         if: inputs.build_mode == 'debug_apk'

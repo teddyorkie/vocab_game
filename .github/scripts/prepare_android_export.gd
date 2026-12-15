@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var project_path := str(opts.get("project", "res://project.godot"))
 	var version_code := int(str(opts.get("version-code", "1")).to_int())
 	var version_name := str(opts.get("version-name", "1.0.0"))
-	var target_sdk := str(opts.get("target-sdk", "35"))
+	var target_sdk := str(opts.get("target-sdk", "36"))
 	var keystore_path := str(opts.get("keystore-path", ""))
 	var keystore_user := str(opts.get("keystore-user", ""))
 	var android_zip := str(opts.get("android-zip", ""))
@@ -58,6 +58,15 @@ func _initialize() -> void:
 			quit(1)
 			return
 		print("Unpacked %s -> %s" % [android_zip, android_build_dir])
+		var gradle_patch_err := _patch_android_gradle_config(android_build_dir, target_sdk)
+		if gradle_patch_err != OK:
+			quit(1)
+			return
+		if is_aab:
+			var proguard_err := _append_proguard_rules(android_build_dir)
+			if proguard_err != OK:
+				quit(1)
+				return
 
 	if enable_gpgs:
 		if not gpgs_zip.is_empty():
@@ -123,6 +132,7 @@ func _patch_export_presets(
 	var updates: Dictionary = {
 		"gradle_build/use_gradle_build": "true" if use_gradle else "false",
 		"gradle_build/export_format": "1" if is_aab else "0",
+		"gradle_build/minification": "true" if is_aab else "false",
 		"gradle_build/min_sdk": "\"21\"" if use_gradle else "\"\"",
 		"gradle_build/target_sdk": "\"%s\"" % target_sdk if use_gradle else "\"\"",
 		"version/code": str(version_code),
@@ -373,4 +383,86 @@ func _update_gpgs_ids_json(out_path: String, pgs_app_id: String, override_file: 
 		return FileAccess.get_open_error()
 	f.store_string(JSON.stringify(data, "  "))
 	f.close()
+	return OK
+
+
+func _replace_gradle_prop(content: String, key: String, new_val_expr: String) -> Dictionary:
+	var rx := RegEx.new()
+	rx.compile("\\b" + key + "\\s*([:=])\\s*(?:'[^']*'|\"[^\"]*\"|\\d+)")
+	var m := rx.search(content)
+	if m == null:
+		return {"changed": false, "text": content}
+	var sep := m.get_string(1)
+	var replacement := "%s %s %s" % [key, sep, new_val_expr]
+	var updated := content.substr(0, m.get_start()) + replacement + content.substr(m.get_end())
+	return {"changed": true, "text": updated}
+
+
+func _patch_android_gradle_config(build_dir: String, target_sdk: String) -> Error:
+	var sdk_int := target_sdk.to_int() if target_sdk.is_valid_int() else 36
+	sdk_int = maxi(21, sdk_int)
+	var config_path := ProjectSettings.globalize_path(build_dir.path_join("config.gradle"))
+	if not FileAccess.file_exists(config_path):
+		push_error("Missing config.gradle at %s" % config_path)
+		return ERR_FILE_NOT_FOUND
+
+	var text := FileAccess.get_file_as_string(config_path)
+	var compile_res := _replace_gradle_prop(text, "compileSdk", str(sdk_int))
+	text = str(compile_res["text"])
+	var target_res := _replace_gradle_prop(text, "targetSdk", str(sdk_int))
+	text = str(target_res["text"])
+	if not bool(compile_res["changed"]) or not bool(target_res["changed"]):
+		push_error("Failed to patch compileSdk/targetSdk in %s" % config_path)
+		return ERR_PARSE_ERROR
+
+	var sdk_root := OS.get_environment("ANDROID_HOME")
+	if sdk_root.is_empty():
+		sdk_root = "/usr/lib/android-sdk"
+	var bt_dir := sdk_root.path_join("build-tools/%d.0.0" % sdk_int)
+	var bt_patched := false
+	if DirAccess.dir_exists_absolute(bt_dir):
+		var bt_res := _replace_gradle_prop(text, "buildTools", "'%d.0.0'" % sdk_int)
+		text = str(bt_res["text"])
+		bt_patched = bool(bt_res["changed"])
+
+	var f := FileAccess.open(config_path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(text)
+	f.close()
+	print("Patched config.gradle: compileSdk=%d targetSdk=%d buildTools_updated=%s" % [sdk_int, sdk_int, str(bt_patched)])
+	return OK
+
+
+func _append_proguard_rules(build_dir: String) -> Error:
+	var proguard_path := ProjectSettings.globalize_path(build_dir.path_join("proguard-rules.pro"))
+	var existing := ""
+	if FileAccess.file_exists(proguard_path):
+		existing = FileAccess.get_file_as_string(proguard_path)
+	var marker := "# --- WORDSPARK R8 KEEP RULES ---"
+	if existing.contains(marker):
+		return OK
+
+	var rules := "\n".join([
+		"",
+		marker,
+		"-keep class org.godotengine.** { *; }",
+		"-keep class com.godot.** { *; }",
+		"-keepclassmembers class * extends org.godotengine.godot.plugin.GodotPlugin { *; }",
+		"-keepclassmembers class * { @org.godotengine.godot.plugin.UsedByGodot *; }",
+		"-keep class com.jacobibanez.plugin.android.godotplaygameservices.** { *; }",
+		"-keep class com.google.android.gms.** { *; }",
+		"-keep class com.google.games.** { *; }",
+		"-dontwarn com.google.android.gms.**",
+		"-dontwarn com.google.games.**",
+		"-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }",
+		"-keepclassmembers class **.R$* { public static <fields>; }",
+		"",
+	])
+	var f := FileAccess.open(proguard_path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(existing + rules)
+	f.close()
+	print("Wrote R8 ProGuard keep rules -> %s" % proguard_path)
 	return OK

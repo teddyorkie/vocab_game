@@ -2,6 +2,8 @@
 # Run: godot --headless --path . --script res://tests/test_runner.gd
 extends SceneTree
 
+const GpgsBridgeScript = preload("res://platform/gpgs_service.gd")
+
 var passed := 0
 var failed := 0
 
@@ -836,7 +838,7 @@ func test_store_release_readiness() -> bool:
 
 func test_gpgs_integration() -> bool:
 	var platform: Node = root.get_node("Platform")
-	var bridge: GpgsBridge = platform.call("get_gpgs_bridge")
+	var bridge: GpgsBridgeScript = platform.call("get_gpgs_bridge")
 	assert_true(bridge != null, "Platform mounts GpgsBridge")
 
 	# 1. Config JSON maps every local badge in BADGE_NAMES and leaderboards
@@ -850,9 +852,9 @@ func test_gpgs_integration() -> bool:
 	assert_true(lbs.has("high_score") and lbs.has("best_streak"), "gpgs_ids.json includes high_score and best_streak leaderboards")
 
 	# 2. Placeholder filter prevents accidental API calls on unconfigured IDs
-	assert_true(not GpgsBridge.is_valid_play_id("CgkI_ACH_FIRST_WIN"), "Rejects placeholder achievement ID")
-	assert_true(not GpgsBridge.is_valid_play_id("CgkI_HIGH_SCORE_PLACEHOLDER"), "Rejects placeholder leaderboard ID")
-	assert_true(GpgsBridge.is_valid_play_id("CgkIq8W5mPoQEAIQAQ"), "Accepts real Play Console ID")
+	assert_true(not GpgsBridgeScript.is_valid_play_id("CgkI_ACH_FIRST_WIN"), "Rejects placeholder achievement ID")
+	assert_true(not GpgsBridgeScript.is_valid_play_id("CgkI_HIGH_SCORE_PLACEHOLDER"), "Rejects placeholder leaderboard ID")
+	assert_true(GpgsBridgeScript.is_valid_play_id("CgkIq8W5mPoQEAIQAQ"), "Accepts real Play Console ID")
 
 	# 3. Desktop default hides Android-only Play Games buttons
 	platform.call("set_gpgs_override", -1)

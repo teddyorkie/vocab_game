@@ -8,6 +8,8 @@ signal pronunciation_requested(word_text: String, ipa: String, audio_path: Strin
 signal settings_changed(settings: Dictionary)
 signal gpgs_status_changed(is_signed_in: bool, status_text: String)
 
+const GpgsBridgeScript = preload("res://platform/gpgs_service.gd")
+
 const SAVE_PATH := "user://player_stats.json"
 const SAVE_VERSION := 2
 const DEFAULT_RELAY_URL := "wss://vocab-game-relay-server.onrender.com"
@@ -28,7 +30,7 @@ var _adapter: PlatformAdapter
 var _simulated_safe_area: Dictionary = {}
 var _force_touch_override: int = -1  # -1 = auto, 0 = desktop, 1 = touch
 var _cached_stats: Dictionary = {}
-var gpgs: GpgsBridge
+var gpgs: GpgsBridgeScript
 
 
 func _ready() -> void:
@@ -38,7 +40,7 @@ func _ready() -> void:
 		vp.size_changed.connect(_on_viewport_size_changed)
 	_cached_stats = load_stats()
 	apply_audio_settings(_cached_stats.get("settings", default_settings()))
-	gpgs = GpgsBridge.new()
+	gpgs = GpgsBridgeScript.new()
 	gpgs.name = "GpgsBridge"
 	add_child(gpgs)
 	gpgs.sign_in_changed.connect(func(signed_in: bool, _p_name: String) -> void:
@@ -83,7 +85,7 @@ func show_gpgs_leaderboards() -> void:
 		gpgs.show_leaderboards()
 
 
-func get_gpgs_bridge() -> GpgsBridge:
+func get_gpgs_bridge() -> GpgsBridgeScript:
 	return gpgs
 
 
