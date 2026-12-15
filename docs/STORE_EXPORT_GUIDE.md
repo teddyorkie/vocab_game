@@ -108,3 +108,23 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
    - The **Play App Signing key SHA-1** (from **Release > Setup > App integrity**, needed for Play Store installs).
    - Your **Upload keystore SHA-1** (`keytool -list -v -keystore "$env:USERPROFILE\wordspark-upload.keystore"`, helpful if sideloading signed builds).
 4. Create **8 Achievements** matching [config/gpgs_ids.json](file:///E:/proj/vocab_game/config/gpgs_ids.json) (`first_win`, `perfect_run`, `streak_5`, `boss_slayer`, `a1_a2_starter`, `advanced_scholar`, `word_collector_15`, `word_collector_50`) and **2 Leaderboards** (`high_score`, `best_streak`), add your test Google account under **Testers**, and store the resulting ID map in GitHub Secret **`PGS_IDS_JSON`** (or update `config/gpgs_ids.json` in the repo).
+
+---
+
+## 7. Automated Branch Builds & Feeding CI Errors Back to `agy`
+
+Pushing to **`dev`** or **`release`** automatically triggers `.github/workflows/godot-ci.yml`:
+- **`dev` branch:** runs headless tests + builds **Android Debug APK** (`WordSparkESL-android-debug`, with GPGS) + **Windows Standalone EXE** (`WordSparkESL-windows`).
+- **`release` branch:** runs headless tests + builds signed/minified **Play Store AAB + `mapping-*.txt`** (`WordSparkESL-playstore-aab`) + **Windows Standalone EXE** (`WordSparkESL-windows`), using `github.run_number` as `versionCode`.
+
+To watch a pushed commit's CI run from your local terminal and automatically feed any failure log back into `agy` (without installing `gh`):
+
+```powershell
+# Watch HEAD and print failure excerpt if CI fails
+uv run python scripts/watch_ci.py
+
+# Or automatically run `agy -c --mode accept-edits -p ...` on CI failure
+git push; uv run python scripts/watch_ci.py --feed-agy
+```
+
+Ensure a read-only GitHub Fine-grained PAT (`Actions: Read-only` on `teddyorkie/vocab_game`) is set in `$env:GITHUB_TOKEN` so `watch_ci.py` can download workflow failure log archives.

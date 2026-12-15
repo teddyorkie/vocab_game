@@ -23,6 +23,7 @@ export_credentials.cfg
 # OS & agent tooling metadata
 .agent/
 .agents/
+.tmp/
 .venv/
 __pycache__/
 *.pyc

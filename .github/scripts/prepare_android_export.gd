@@ -2,6 +2,8 @@
 # Pure Godot headless helper for CI (requires no python3 inside barichello/godot-ci).
 extends SceneTree
 
+const MIN_ANDROID_SDK := 24
+
 
 func _initialize() -> void:
 	var opts := _parse_args(OS.get_cmdline_user_args())
@@ -133,7 +135,7 @@ func _patch_export_presets(
 		"gradle_build/use_gradle_build": "true" if use_gradle else "false",
 		"gradle_build/export_format": "1" if is_aab else "0",
 		"gradle_build/minification": "true" if is_aab else "false",
-		"gradle_build/min_sdk": "\"21\"" if use_gradle else "\"\"",
+		"gradle_build/min_sdk": "\"%d\"" % MIN_ANDROID_SDK if use_gradle else "\"\"",
 		"gradle_build/target_sdk": "\"%s\"" % target_sdk if use_gradle else "\"\"",
 		"version/code": str(version_code),
 		"version/name": "\"%s\"" % version_name,
@@ -400,7 +402,7 @@ func _replace_gradle_prop(content: String, key: String, new_val_expr: String) ->
 
 func _patch_android_gradle_config(build_dir: String, target_sdk: String) -> Error:
 	var sdk_int := target_sdk.to_int() if target_sdk.is_valid_int() else 36
-	sdk_int = maxi(21, sdk_int)
+	sdk_int = maxi(MIN_ANDROID_SDK, sdk_int)
 	var config_path := ProjectSettings.globalize_path(build_dir.path_join("config.gradle"))
 	if not FileAccess.file_exists(config_path):
 		push_error("Missing config.gradle at %s" % config_path)

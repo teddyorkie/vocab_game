@@ -1,6 +1,14 @@
 name: Cloud Build & Export (Godot CI)
 
 on:
+  push:
+    branches:
+      - dev
+      - release
+    paths-ignore:
+      - "docs/**"
+      - "store_assets/**"
+      - "**/*.md"
   workflow_dispatch:
     inputs:
       godot_ci_tag:
@@ -40,15 +48,24 @@ on:
         default: true
         type: boolean
 
+concurrency:
+  group: godot-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   EXPORT_NAME: WordSparkESL
+  RESOLVED_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || (github.ref_name == 'release' && 'play_store_aab' || 'debug_apk') }}
+  RESOLVED_ENABLE_GPGS: ${{ !(github.event_name == 'workflow_dispatch' && inputs.enable_gpgs == false) }}
+  RESOLVED_VERSION_CODE_INPUT: ${{ inputs.version_code || '' }}
+  RESOLVED_VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
+  RESOLVED_TARGET_SDK: ${{ inputs.target_sdk || '36' }}
 
 jobs:
   test:
     name: Headless Import & Automated Tests
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
+      image: barichello/godot-ci:${{ inputs.godot_ci_tag || '4.7.2' }}
     timeout-minutes: 10
     steps:
       - name: Checkout Repository
@@ -73,24 +90,39 @@ jobs:
       - name: Compile Check & Run Headless Tests
         timeout-minutes: 5
         run: |
-          godot --headless --path . --script res://tests/check_scripts_compile.gd
+          set -o pipefail
+          godot --headless --path . --script res://tests/check_scripts_compile.gd 2>&1 | tee compile.log
           godot --headless --path . --script res://tests/test_runner.gd > test.log 2> test.err
           godot --headless --path . --script res://tests/test_ui_layout.gd > ui.log 2> ui.err
 
       - name: Show Test Logs
         if: always()
         run: |
+          [ -f compile.log ] && cat compile.log
           [ -f test.log ] && cat test.log
           [ -f test.err ] && cat test.err
           [ -f ui.log ] && cat ui.log
           [ -f ui.err ] && cat ui.err
 
+      - name: Upload Test Failure Logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-test-failure-logs
+          if-no-files-found: ignore
+          path: |
+            compile.log
+            test.log
+            test.err
+            ui.log
+            ui.err
+
   export-android:
-    name: Export Android (${{ inputs.build_mode }})
+    name: Export Android (${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || (github.ref_name == 'release' && 'play_store_aab' || 'debug_apk') }})
     needs: test
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
+      image: barichello/godot-ci:${{ inputs.godot_ci_tag || '4.7.2' }}
     timeout-minutes: 25
     steps:
       - name: Checkout Repository
@@ -98,11 +130,11 @@ jobs:
 
       - name: Setup Export Templates & Signing
         env:
-          BUILD_MODE: ${{ inputs.build_mode }}
-          ENABLE_GPGS: ${{ inputs.enable_gpgs }}
-          VERSION_CODE_INPUT: ${{ inputs.version_code }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          TARGET_SDK: ${{ inputs.target_sdk }}
+          BUILD_MODE: ${{ env.RESOLVED_BUILD_MODE }}
+          ENABLE_GPGS: ${{ env.RESOLVED_ENABLE_GPGS }}
+          VERSION_CODE_INPUT: ${{ env.RESOLVED_VERSION_CODE_INPUT }}
+          VERSION_NAME: ${{ env.RESOLVED_VERSION_NAME }}
+          TARGET_SDK: ${{ env.RESOLVED_TARGET_SDK }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -196,12 +228,13 @@ jobs:
 
       - name: Export Android Package
         env:
-          BUILD_MODE: ${{ inputs.build_mode }}
-          VERSION_NAME: ${{ inputs.version_name }}
+          BUILD_MODE: ${{ env.RESOLVED_BUILD_MODE }}
+          VERSION_NAME: ${{ env.RESOLVED_VERSION_NAME }}
         run: |
+          set -o pipefail
           if [ "$BUILD_MODE" = "play_store_aab" ]; then
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.aab"
-            godot --headless --verbose --path . --export-release "Android" "$OUT_FILE"
+            godot --headless --verbose --path . --export-release "Android" "$OUT_FILE" 2>&1 | tee build/android/export.log
             test -s "$OUT_FILE"
             jarsigner -verify "$OUT_FILE"
             MAPPING_FILE="$(find android/build -path '*/mapping/*/mapping.txt' -type f 2>/dev/null | head -n 1 || true)"
@@ -213,12 +246,20 @@ jobs:
             fi
           else
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-debug.apk"
-            godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE"
+            godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE" 2>&1 | tee build/android/export.log
             test -s "$OUT_FILE"
           fi
 
+      - name: Upload Android Failure Logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-android-failure-logs
+          if-no-files-found: ignore
+          path: build/android/export.log
+
       - name: Upload Play Store AAB Artifact
-        if: inputs.build_mode == 'play_store_aab'
+        if: env.RESOLVED_BUILD_MODE == 'play_store_aab'
         uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-playstore-aab
@@ -227,7 +268,7 @@ jobs:
             build/android/mapping-*.txt
 
       - name: Upload Android Debug APK Artifact
-        if: inputs.build_mode == 'debug_apk'
+        if: env.RESOLVED_BUILD_MODE == 'debug_apk'
         uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-android-debug
@@ -238,7 +279,7 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:${{ inputs.godot_ci_tag }}
+      image: barichello/godot-ci:${{ inputs.godot_ci_tag || '4.7.2' }}
     timeout-minutes: 15
     steps:
       - name: Checkout Repository
@@ -255,11 +296,20 @@ jobs:
 
       - name: Export Windows Release EXE
         run: |
-          godot --headless --verbose --path . --export-release "Windows Desktop" "build/windows/${{ env.EXPORT_NAME }}.exe"
+          set -o pipefail
+          godot --headless --verbose --path . --export-release "Windows Desktop" "build/windows/${{ env.EXPORT_NAME }}.exe" 2>&1 | tee build/windows/export.log
           test -s "build/windows/${{ env.EXPORT_NAME }}.exe"
+
+      - name: Upload Windows Failure Logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-windows-failure-logs
+          if-no-files-found: ignore
+          path: build/windows/export.log
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-windows
-          path: build/windows/*
+          path: build/windows/*.exe
