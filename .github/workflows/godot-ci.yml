@@ -251,13 +251,15 @@ jobs:
             fi
             cat build/android/export.log
             test -s "$OUT_FILE"
+            echo "Verifying upload key signature (self-signed/JarInputStream warnings are expected for Play Store .aab bundles):"
             jarsigner -verify "$OUT_FILE"
             MAPPING_FILE="$(find android/build -path '*/mapping/*/mapping.txt' -type f 2>/dev/null | head -n 1 || true)"
             if [ -n "$MAPPING_FILE" ] && [ -s "$MAPPING_FILE" ]; then
               cp "$MAPPING_FILE" "build/android/mapping-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.txt"
               echo "Copied R8 mapping file: build/android/mapping-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.txt"
             else
-              echo "::warning::R8 mapping.txt was not generated under android/build."
+              echo "::error::R8 mapping.txt was not generated under android/build."
+              exit 1
             fi
           else
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-debug.apk"

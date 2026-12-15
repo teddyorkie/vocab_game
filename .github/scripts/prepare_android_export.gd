@@ -65,6 +65,10 @@ func _initialize() -> void:
 			quit(1)
 			return
 		if is_aab:
+			var r8_err := _enable_r8_in_build_gradle(android_build_dir)
+			if r8_err != OK:
+				quit(1)
+				return
 			var proguard_err := _append_proguard_rules(android_build_dir)
 			if proguard_err != OK:
 				quit(1)
@@ -436,6 +440,48 @@ func _patch_android_gradle_config(build_dir: String, target_sdk: String) -> Erro
 	return OK
 
 
+func _enable_r8_in_build_gradle(build_dir: String) -> Error:
+	var gradle_path := ProjectSettings.globalize_path(build_dir.path_join("build.gradle"))
+	if not FileAccess.file_exists(gradle_path):
+		push_error("Missing build.gradle at %s" % gradle_path)
+		return ERR_FILE_NOT_FOUND
+
+	var text := FileAccess.get_file_as_string(gradle_path)
+	if text.contains("minifyEnabled"):
+		print("R8 minifyEnabled already configured in %s" % gradle_path)
+		return OK
+
+	var bt_rx := RegEx.new()
+	bt_rx.compile("buildTypes\\s*\\{")
+	var bt_match := bt_rx.search(text)
+	if bt_match == null:
+		push_error("Failed to locate buildTypes block in %s" % gradle_path)
+		return ERR_PARSE_ERROR
+
+	var rel_rx := RegEx.new()
+	rel_rx.compile("\\brelease\\s*\\{")
+	var rel_match := rel_rx.search(text, bt_match.get_end())
+	if rel_match == null:
+		push_error("Failed to locate buildTypes.release block in %s" % gradle_path)
+		return ERR_PARSE_ERROR
+
+	var line_sep := "\r\n" if text.contains("\r\n") else "\n"
+	var injection := line_sep.join([
+		"",
+		"            minifyEnabled true",
+		"            shrinkResources true",
+		"            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+	])
+	var updated := text.substr(0, rel_match.get_end()) + injection + text.substr(rel_match.get_end())
+	var f := FileAccess.open(gradle_path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(updated)
+	f.close()
+	print("Enabled R8 minification in %s (buildTypes.release)" % gradle_path)
+	return OK
+
+
 func _append_proguard_rules(build_dir: String) -> Error:
 	var proguard_path := ProjectSettings.globalize_path(build_dir.path_join("proguard-rules.pro"))
 	var existing := ""
@@ -450,13 +496,24 @@ func _append_proguard_rules(build_dir: String) -> Error:
 		marker,
 		"-keep class org.godotengine.** { *; }",
 		"-keep class com.godot.** { *; }",
+		"-keep class ** extends org.godotengine.godot.plugin.GodotPlugin { *; }",
 		"-keepclassmembers class * extends org.godotengine.godot.plugin.GodotPlugin { *; }",
 		"-keepclassmembers class * { @org.godotengine.godot.plugin.UsedByGodot *; }",
+		"-keep public class * extends android.app.Activity",
+		"-keep public class * extends android.app.Application",
+		"-keep public class * extends android.app.Service",
+		"-keep public class * extends android.content.BroadcastReceiver",
+		"-keep public class * extends android.content.ContentProvider",
+		"-keepclasseswithmembernames class * { public <init>(android.content.Context, android.util.AttributeSet); }",
+		"-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod",
 		"-keep class com.jacobibanez.plugin.android.godotplaygameservices.** { *; }",
 		"-keep class com.google.android.gms.** { *; }",
 		"-keep class com.google.games.** { *; }",
 		"-dontwarn com.google.android.gms.**",
 		"-dontwarn com.google.games.**",
+		"-dontwarn kotlinx.coroutines.**",
+		"-dontwarn kotlin.**",
+		"-dontwarn org.godotengine.**",
 		"-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }",
 		"-keepclassmembers class **.R$* { public static <fields>; }",
 		"",
