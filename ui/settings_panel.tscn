@@ -32,35 +32,43 @@ theme_override_constants/margin_top = 20
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 20
 
-[node name="CenterWrap" type="CenterContainer" parent="MarginWrap"]
+[node name="ScrollWrap" type="ScrollContainer" parent="MarginWrap"]
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
 
-[node name="Card" type="PanelContainer" parent="MarginWrap/CenterWrap"]
+[node name="CenterWrap" type="CenterContainer" parent="MarginWrap/ScrollWrap"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Card" type="PanelContainer" parent="MarginWrap/ScrollWrap/CenterWrap"]
 custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 
-[node name="VBox" type="VBoxContainer" parent="MarginWrap/CenterWrap/Card"]
+[node name="VBox" type="VBoxContainer" parent="MarginWrap/ScrollWrap/CenterWrap/Card"]
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="Title" type="Label" parent="MarginWrap/CenterWrap/Card/VBox"]
+[node name="Title" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "⚙ Sound & Accessibility"
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="Grid" type="GridContainer" parent="MarginWrap/CenterWrap/Card/VBox"]
+[node name="Grid" type="GridContainer" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox"]
 layout_mode = 2
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 12
 columns = 3
 
-[node name="MusicLbl" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="MusicLbl" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 layout_mode = 2
 text = "Music"
 
-[node name="MusicSlider" type="HSlider" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="MusicSlider" type="HSlider" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 32)
 layout_mode = 2
@@ -69,18 +77,18 @@ max_value = 1.0
 step = 0.05
 value = 0.75
 
-[node name="MusicValLabel" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="MusicValLabel" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 text = "75%"
 horizontal_alignment = 2
 
-[node name="SfxLbl" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="SfxLbl" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 layout_mode = 2
 text = "SFX"
 
-[node name="SfxSlider" type="HSlider" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="SfxSlider" type="HSlider" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 32)
 layout_mode = 2
@@ -89,18 +97,18 @@ max_value = 1.0
 step = 0.05
 value = 0.9
 
-[node name="SfxValLabel" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="SfxValLabel" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 text = "90%"
 horizontal_alignment = 2
 
-[node name="VoiceLbl" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="VoiceLbl" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 layout_mode = 2
 text = "Voice"
 
-[node name="VoiceSlider" type="HSlider" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="VoiceSlider" type="HSlider" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 32)
 layout_mode = 2
@@ -109,69 +117,69 @@ max_value = 1.0
 step = 0.05
 value = 1.0
 
-[node name="VoiceValLabel" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/Grid"]
+[node name="VoiceValLabel" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/Grid"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 text = "100%"
 horizontal_alignment = 2
 
-[node name="ReduceMotionCheck" type="CheckButton" parent="MarginWrap/CenterWrap/Card/VBox"]
+[node name="ReduceMotionCheck" type="CheckButton" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(280, 44)
 layout_mode = 2
 text = "Reduce Motion (Skip Fireworks)"
 autowrap_mode = 3
 
-[node name="LargeTextCheck" type="CheckButton" parent="MarginWrap/CenterWrap/Card/VBox"]
+[node name="LargeTextCheck" type="CheckButton" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(280, 44)
 layout_mode = 2
 text = "Large Text Mode"
 autowrap_mode = 3
 
-[node name="PgsSection" type="VBoxContainer" parent="MarginWrap/CenterWrap/Card/VBox"]
+[node name="PgsSection" type="VBoxContainer" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="PgsSep" type="HSeparator" parent="MarginWrap/CenterWrap/Card/VBox/PgsSection"]
+[node name="PgsSep" type="HSeparator" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/PgsSection"]
 layout_mode = 2
 
-[node name="PgsStatusLabel" type="Label" parent="MarginWrap/CenterWrap/Card/VBox/PgsSection"]
+[node name="PgsStatusLabel" type="Label" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/PgsSection"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Play Games: Not connected"
 autowrap_mode = 3
 
-[node name="PgsButtonsRow" type="HFlowContainer" parent="MarginWrap/CenterWrap/Card/VBox/PgsSection"]
+[node name="PgsButtonsRow" type="HFlowContainer" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/PgsSection"]
 layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 6
 
-[node name="PgsSignInBtn" type="Button" parent="MarginWrap/CenterWrap/Card/VBox/PgsSection/PgsButtonsRow"]
+[node name="PgsSignInBtn" type="Button" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/PgsSection/PgsButtonsRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "🎮 Sign In"
 
-[node name="PgsAchievementsBtn" type="Button" parent="MarginWrap/CenterWrap/Card/VBox/PgsSection/PgsButtonsRow"]
+[node name="PgsAchievementsBtn" type="Button" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/PgsSection/PgsButtonsRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(138, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "🏆 Achievements"
 
-[node name="PgsLeaderboardsBtn" type="Button" parent="MarginWrap/CenterWrap/Card/VBox/PgsSection/PgsButtonsRow"]
+[node name="PgsLeaderboardsBtn" type="Button" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox/PgsSection/PgsButtonsRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(138, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "📊 Leaderboard"
 
-[node name="SettingsCloseBtn" type="Button" parent="MarginWrap/CenterWrap/Card/VBox"]
+[node name="SettingsCloseBtn" type="Button" parent="MarginWrap/ScrollWrap/CenterWrap/Card/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
