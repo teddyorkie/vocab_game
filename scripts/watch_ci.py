@@ -110,14 +110,20 @@ def find_matching_run(
     sha: str,
     token: str,
     workflow_name: str | None = None,
+    branch: str | None = None,
 ) -> dict[str, Any] | None:
-    """Return the newest workflow run for a commit SHA."""
-    params = urllib.parse.urlencode({"head_sha": sha, "per_page": 20})
+    """Return the newest workflow run for a commit SHA (optionally scoped to branch)."""
+    query: dict[str, Any] = {"head_sha": sha, "per_page": 20}
+    if branch and branch != "HEAD":
+        query["branch"] = branch
+    params = urllib.parse.urlencode(query)
     url = f"{API_ROOT}/repos/{owner}/{repo}/actions/runs?{params}"
     payload = github_get_json(url, token)
     runs = payload.get("workflow_runs") or []
     if workflow_name:
         runs = [r for r in runs if r.get("name") == workflow_name]
+    if branch and branch != "HEAD":
+        runs = [r for r in runs if r.get("head_branch") == branch]
     if not runs:
         return None
     runs.sort(key=lambda r: int(r.get("run_number", 0)), reverse=True)
@@ -289,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.run_id:
             run = github_get_json(f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{args.run_id}", token)
         else:
-            run = find_matching_run(owner, repo, sha, token, args.workflow)
+            run = find_matching_run(owner, repo, sha, token, args.workflow, branch)
 
         if run is None:
             if last_state != "waiting":
