@@ -176,19 +176,15 @@ func _build_page_2() -> void:
 	streak_lbl.text = "🔥 3"
 	hud_flow.add_child(streak_lbl)
 
-	var d_box := HBoxContainer.new()
-	d_box.add_theme_constant_override("separation", 4)
-	for filled_flag: bool in [true, true, false]:
-		var d := DiamondIcon.new()
-		d.custom_minimum_size = Vector2(30, 30)
-		d.filled = filled_flag
-		d_box.add_child(d)
-	hud_flow.add_child(d_box)
+	var lock_lbl := Label.new()
+	lock_lbl.text = "⏱ 2.0s Wrong Lockout"
+	lock_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.56))
+	hud_flow.add_child(lock_lbl)
 
 	page2.add_child(_make_section_card(
-		"Score, Streak & Diamonds (💎)",
+		"Score, Streak & Penalty",
 		hud_flow,
-		"Correct answers build your 🔥 Streak bonus! You start with 3 green Diamonds — a wrong check or timeout costs 1 diamond (or a 1.5s lockout)."
+		"Correct answers build your 🔥 Streak bonus! A wrong check resets your streak and triggers a 2.0s lockout penalty."
 	))
 
 	# 2. Completed word card mockup
@@ -210,9 +206,9 @@ func _build_page_2() -> void:
 	word_card.add_child(ex_lbl)
 
 	var audio_btn := Button.new()
-	audio_btn.text = "🔊 Pronunciation"
+	audio_btn.text = "🔊"
 	audio_btn.disabled = true
-	audio_btn.custom_minimum_size = Vector2(180, 42)
+	audio_btn.custom_minimum_size = Vector2(52, 42)
 	audio_btn.add_theme_stylebox_override("disabled", GameUITheme.make_primary_button_style())
 	audio_btn.add_theme_color_override("font_disabled_color", GameUITheme.COL_TEXT)
 	word_card.add_child(audio_btn)

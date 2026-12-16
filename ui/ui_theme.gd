@@ -25,7 +25,7 @@ const TILE_PALETTE: Array[Array] = [
 
 static func build_theme(font_scale: float = 1.18) -> Theme:
 	var theme := Theme.new()
-	var s := clampf(font_scale, 0.9, 1.45)
+	var s := clampf(font_scale, 0.9, 1.75)
 
 	theme.default_font_size = roundi(19.0 * s)
 	theme.set_color("font_color", "Label", COL_TEXT)
@@ -35,14 +35,16 @@ static func build_theme(font_scale: float = 1.18) -> Theme:
 	theme.set_font_size("normal_font_size", "RichTextLabel", roundi(20.0 * s))
 	theme.set_font_size("bold_font_size", "RichTextLabel", roundi(20.0 * s))
 
-	var panel_sb := _make_box(COL_PANEL, COL_PANEL_BORDER, 3, 18, 18)
+	var panel_pad := roundi(16.0 * maxf(1.0, s * 0.85))
+	var panel_sb := _make_box(COL_PANEL, COL_PANEL_BORDER, 3, 18, panel_pad)
 	theme.set_stylebox("panel", "PanelContainer", panel_sb)
 
-	var btn_normal := _make_chunky_box(COL_BTN, COL_PANEL_BORDER, 2, 5, 14, 12)
-	var btn_hover := _make_chunky_box(COL_BTN_HOVER, COL_FOCUS, 2, 5, 14, 12)
-	var btn_pressed := _make_chunky_box(COL_PRIMARY, COL_PRIMARY_BORDER, 2, 3, 14, 12)
-	var btn_disabled := _make_box(COL_BTN_DISABLED, Color(0.24, 0.34, 0.52), 1, 14, 12)
-	var btn_focus := _make_chunky_box(COL_BTN_HOVER, COL_FOCUS, 3, 5, 14, 12)
+	var btn_pad := roundi(11.0 * maxf(1.0, s * 0.92))
+	var btn_normal := _make_chunky_box(COL_BTN, COL_PANEL_BORDER, 2, 5, 14, btn_pad)
+	var btn_hover := _make_chunky_box(COL_BTN_HOVER, COL_FOCUS, 2, 5, 14, btn_pad)
+	var btn_pressed := _make_chunky_box(COL_PRIMARY, COL_PRIMARY_BORDER, 2, 3, 14, btn_pad)
+	var btn_disabled := _make_box(COL_BTN_DISABLED, Color(0.24, 0.34, 0.52), 1, 14, btn_pad)
+	var btn_focus := _make_chunky_box(COL_BTN_HOVER, COL_FOCUS, 3, 5, 14, btn_pad)
 
 	theme.set_stylebox("normal", "Button", btn_normal)
 	theme.set_stylebox("hover", "Button", btn_hover)
@@ -54,6 +56,11 @@ static func build_theme(font_scale: float = 1.18) -> Theme:
 	theme.set_color("font_pressed_color", "Button", COL_TEXT)
 	theme.set_color("font_disabled_color", "Button", Color(0.55, 0.64, 0.78))
 	theme.set_font_size("font_size", "Button", roundi(19.0 * s))
+
+	theme.set_font_size("font_size", "CheckButton", roundi(18.0 * s))
+	theme.set_color("font_color", "CheckButton", COL_TEXT)
+	theme.set_color("font_hover_color", "CheckButton", COL_TEXT)
+	theme.set_color("font_pressed_color", "CheckButton", COL_TEXT)
 
 	theme.set_stylebox("normal", "OptionButton", btn_normal)
 	theme.set_stylebox("hover", "OptionButton", btn_hover)

@@ -3,14 +3,16 @@ extends Control
 
 const WORDS_PATH := "res://data/words.json"
 const BASE_SAFE_MARGIN := 20
-const LOCKOUT_SECONDS := 1.5
-const TILE_MIN_SIZE := Vector2(64, 64)
-const TILE_FONT_SIZE := 28
+const LOCKOUT_SECONDS := 2.0
+const ENDLESS_SESSION_LENGTH := 0
+const ENDLESS_BATCH_SIZE := 15
 const DEFAULT_FONT_SCALE := 1.18
-const LARGE_FONT_SCALE := 1.35
+const MOBILE_FONT_SCALE := 1.35
+const DESKTOP_LARGE_FONT_SCALE := 1.42
+const MOBILE_LARGE_FONT_SCALE := 1.55
+const CEFR_ORDER: Array[String] = ["A1", "A2", "B1", "B2", "C1", "C2"]
 
 enum PlayMode { SOLO, HOST_MP, JOIN_MP }
-enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 
 # Setup / Lobby nodes
 @onready var safe_margin: MarginContainer = %SafeMargin
@@ -30,12 +32,9 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var join_mode_btn: Button = %JoinModeBtn
 @onready var cefr_option: MenuButton = %CefrOption
 @onready var topic_option: MenuButton = %TopicOption
-@onready var clue_option: OptionButton = %ClueOption
 @onready var length_option: OptionButton = %LengthOption
-@onready var timer_enabled_check: CheckButton = %TimerEnabledCheck
 @onready var timer_duration_option: OptionButton = %TimerDurationOption
 @onready var auto_assist_option: OptionButton = %AutoAssistOption
-@onready var wrong_penalty_option: OptionButton = %WrongPenaltyOption
 @onready var mp_lobby_panel: PanelContainer = %MpLobbyPanel
 @onready var player_name_edit: LineEdit = %PlayerNameEdit
 @onready var server_summary_label: Label = %ServerSummaryLabel
@@ -60,8 +59,6 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 # Game nodes
 @onready var game_view: VBoxContainer = %GameView
 @onready var progress_label: Label = %ProgressLabel
-@onready var lives_hbox: HBoxContainer = %LivesHBox
-@onready var infinite_lives_label: Label = %InfiniteLivesLabel
 @onready var streak_label: Label = %StreakLabel
 @onready var score_label: Label = %ScoreLabel
 @onready var quit_match_button: Button = %QuitMatchButton
@@ -70,6 +67,7 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var timer_bar: ProgressBar = %TimerBar
 @onready var timer_label: Label = %TimerLabel
 @onready var boss_badge: Label = %BossBadge
+@onready var clue_split: GridContainer = %ClueSplit
 @onready var meta_label: Label = %MetaLabel
 @onready var definition_label: Label = %DefinitionLabel
 @onready var secondary_clue_label: Label = %SecondaryClueLabel
@@ -83,7 +81,7 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var hint_button: Button = %HintButton
 @onready var skip_button: Button = %SkipButton
 @onready var check_button: Button = %CheckButton
-@onready var feedback_panel: PanelContainer = %FeedbackPanel
+@onready var feedback_side: VBoxContainer = %FeedbackSide
 @onready var result_title_label: Label = %ResultTitleLabel
 @onready var word_info_label: Label = %WordInfoLabel
 @onready var example_rich_label: RichTextLabel = %ExampleRichLabel
@@ -103,6 +101,8 @@ enum ClueMode { DEFINITION, SYNONYM, BOTH, NO_HINT }
 @onready var play_again_button: Button = %PlayAgainButton
 @onready var change_filters_button: Button = %ChangeFiltersButton
 @onready var quit_confirm_overlay: Control = %QuitConfirmOverlay
+@onready var confirm_title_label: Label = %ConfirmTitle
+@onready var confirm_body_label: Label = %ConfirmBody
 @onready var cancel_quit_btn: Button = %CancelQuitBtn
 @onready var confirm_quit_btn: Button = %ConfirmQuitBtn
 @onready var rematch_confirm_overlay: Control = %RematchConfirmOverlay
@@ -137,12 +137,15 @@ var _current_word_idx := 0
 var _score := 0
 var _streak := 0
 var _best_streak := 0
-var _hearts := MatchSession.MAX_HEARTS
+var _is_endless_mode := false
 var _solved_count := 0
 var _solved_boss := false
 var _solved_cefrs: Array[String] = []
 var _session_history: Array[Dictionary] = []
 var _reduce_motion := false
+var _tile_min_size := Vector2(64, 64)
+var _tile_font_size := 28
+var _base_font_sizes: Dictionary = {}
 var _last_font_scale := 0.0
 
 # Active round state
@@ -218,10 +221,89 @@ func _ready() -> void:
 
 func _apply_accessibility_settings(s: Dictionary) -> void:
 	_reduce_motion = bool(s.get("reduce_motion", false))
-	var scale_val := LARGE_FONT_SCALE if bool(s.get("large_text", false)) else DEFAULT_FONT_SCALE
+	var scale_val := _get_effective_font_scale(bool(s.get("large_text", false)))
 	if theme == null or not is_equal_approx(_last_font_scale, scale_val):
 		_last_font_scale = scale_val
 		theme = GameUITheme.build_theme(scale_val)
+	_apply_responsive_sizing(scale_val)
+	_on_local_viewport_resized()
+	if is_instance_valid(settings_panel) and settings_panel.has_method("_update_responsive_columns"):
+		settings_panel.call("_update_responsive_columns")
+
+
+static func get_font_scale_for(is_touch: bool, large_text: bool) -> float:
+	if is_touch:
+		return MOBILE_LARGE_FONT_SCALE if large_text else MOBILE_FONT_SCALE
+	return DESKTOP_LARGE_FONT_SCALE if large_text else DEFAULT_FONT_SCALE
+
+
+func _get_effective_font_scale(large_text: bool) -> float:
+	return get_font_scale_for(Platform.is_touch_primary(), large_text)
+
+
+func _apply_responsive_sizing(scale_val: float) -> void:
+	var ratio := scale_val / DEFAULT_FONT_SCALE
+	var font_targets: Array[Control] = [
+		definition_label,
+		progress_label,
+		streak_label,
+		score_label,
+		result_title_label,
+		summary_title_label,
+		confirm_title_label,
+		rematch_notice_title,
+		get_node_or_null("%TitleLabel") as Control,
+		get_node_or_null("%HintPrefixLabel") as Control,
+	]
+	if is_instance_valid(settings_panel) and settings_panel.get("title_label") is Control:
+		font_targets.append(settings_panel.get("title_label") as Control)
+	for ctrl: Control in font_targets:
+		if ctrl == null or not is_instance_valid(ctrl):
+			continue
+		var key := ctrl.get_instance_id()
+		if not _base_font_sizes.has(key):
+			var cur := ctrl.get_theme_font_size("font_size")
+			_base_font_sizes[key] = cur if cur > 0 else 22
+		ctrl.add_theme_font_size_override("font_size", roundi(float(_base_font_sizes[key]) * ratio))
+
+	var btn_h := 56 if scale_val >= 1.50 else (52 if scale_val >= 1.32 else 46)
+	var tall_h := 60 if scale_val >= 1.50 else (56 if scale_val >= 1.32 else 52)
+	var std_btns: Array[Control] = [
+		solo_mode_btn, host_mode_btn, join_mode_btn, cefr_option, topic_option,
+		length_option, timer_duration_option, auto_assist_option,
+		sound_toggle_btn, word_book_btn, settings_btn,
+	]
+	for b: Control in std_btns:
+		if b != null and is_instance_valid(b):
+			b.custom_minimum_size.y = btn_h
+	var action_btns: Array[Control] = [
+		start_button, clear_button, hint_button, skip_button, check_button,
+		next_word_button, play_again_button, change_filters_button,
+	]
+	for b: Control in action_btns:
+		if b != null and is_instance_valid(b):
+			b.custom_minimum_size.y = tall_h
+
+	if scale_val >= 1.50:
+		_tile_min_size = Vector2(76, 76)
+		_tile_font_size = 34
+	elif scale_val >= 1.32:
+		_tile_min_size = Vector2(72, 72)
+		_tile_font_size = 32
+	else:
+		_tile_min_size = Vector2(64, 64)
+		_tile_font_size = 28
+
+	for slot_item: Dictionary in _slots:
+		var sbtn: Button = slot_item.get("btn") as Button
+		if sbtn != null and is_instance_valid(sbtn):
+			sbtn.custom_minimum_size = _tile_min_size
+			sbtn.add_theme_font_size_override("font_size", _tile_font_size)
+	for tile_item: Dictionary in _tiles:
+		var tbtn: Button = tile_item.get("btn") as Button
+		if tbtn != null and is_instance_valid(tbtn):
+			tbtn.custom_minimum_size = _tile_min_size
+			tbtn.add_theme_font_size_override("font_size", _tile_font_size)
 
 
 func _process(delta: float) -> void:
@@ -236,10 +318,6 @@ func _process(delta: float) -> void:
 		if _lockout_left <= 0.0:
 			status_banner_label.hide()
 			check_button.disabled = false
-
-	var timer_on := bool(_active_settings.get("timer_enabled", true))
-	if not timer_on:
-		return
 
 	# In multiplayer, the server broadcasts authoritative time ticks and auto-assist events;
 	# clients interpolate locally between 0.25s sync packets.
@@ -390,7 +468,7 @@ static func _prioritize_non_recent(items: Array[Dictionary], recent_ids: Array[S
 	return combined
 
 
-static func select_session_words(bank: Array[Dictionary], cefr_filter: Variant, topic_filter: Variant, count: int, mastery_map: Dictionary = {}, recent_ids: Array[String] = []) -> Array[Dictionary]:
+static func select_session_words(bank: Array[Dictionary], cefr_filter: Variant, topic_filter: Variant, count: int, mastery_map: Dictionary = {}, recent_ids: Array[String] = [], strict_filter: bool = false) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 
@@ -443,7 +521,7 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: Variant, 
 			if c_ok and t_ok:
 				pool.append(entry)
 
-	if pool.size() < count:
+	if pool.size() < count and (not strict_filter or pool.is_empty()):
 		var fallback: Array[Dictionary] = []
 		for entry: Dictionary in bank:
 			if not pool.has(entry):
@@ -504,18 +582,7 @@ func _populate_setup_options() -> void:
 	transport_option.add_item("LAN / Local (ENet)", MatchSession.TransportMode.LAN_ENET)
 	transport_option.select(0)
 
-	clue_option.clear()
-	clue_option.add_item("English Definition", ClueMode.DEFINITION)
-	clue_option.add_item("Synonym Clue", ClueMode.SYNONYM)
-	clue_option.add_item("Both", ClueMode.BOTH)
-	clue_option.add_item("No Hint", ClueMode.NO_HINT)
-	clue_option.select(2)
-
-	length_option.clear()
-	length_option.add_item("5 Words (Test)", 5)
-	length_option.add_item("10 Words", 10)
-	length_option.add_item("25 Words", 25)
-	length_option.add_item("40 Words", 40)
+	_refresh_length_options(true)
 	length_option.select(0)
 
 	timer_duration_option.clear()
@@ -529,11 +596,6 @@ func _populate_setup_options() -> void:
 	auto_assist_option.add_item("Random Reveal", 1)
 	auto_assist_option.add_item("Semi-Order", 2)
 	auto_assist_option.select(1)
-
-	wrong_penalty_option.clear()
-	wrong_penalty_option.add_item("Lose 1 Diamond", 0)
-	wrong_penalty_option.add_item("1.5s Lockout Only", 1)
-	wrong_penalty_option.select(0)
 
 
 func _connect_ui_signals() -> void:
@@ -554,12 +616,9 @@ func _connect_ui_signals() -> void:
 	reset_relay_url_btn.pressed.connect(_on_reset_relay_url_pressed)
 	transport_option.item_selected.connect(_on_transport_changed)
 
-	timer_enabled_check.toggled.connect(_on_timer_enabled_toggled)
-	clue_option.item_selected.connect(_on_any_setting_changed)
 	length_option.item_selected.connect(_on_any_setting_changed)
 	timer_duration_option.item_selected.connect(_on_any_setting_changed)
 	auto_assist_option.item_selected.connect(_on_any_setting_changed)
-	wrong_penalty_option.item_selected.connect(_on_any_setting_changed)
 
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	copy_code_btn.pressed.connect(_on_copy_code_pressed)
@@ -663,7 +722,7 @@ func _apply_safe_area_margins(margins: Dictionary) -> void:
 	_safe_area_margins = margins.duplicate(true)
 	safe_margin.add_theme_constant_override("margin_left", BASE_SAFE_MARGIN + int(_safe_area_margins.get("left", 0)))
 	safe_margin.add_theme_constant_override("margin_top", BASE_SAFE_MARGIN + int(_safe_area_margins.get("top", 0)))
-	safe_margin.add_theme_constant_override("margin_right", BASE_SAFE_MARGIN + int(_safe_area_margins.get("right", 0)))
+	safe_margin.add_theme_constant_override("margin_right", 12 + int(_safe_area_margins.get("right", 0)))
 	_refresh_bottom_safe_margin()
 	_on_local_viewport_resized()
 
@@ -726,9 +785,39 @@ func _ensure_focused_edit_visible(target_ctrl: Control = null) -> void:
 
 func _on_local_viewport_resized() -> void:
 	var vp := get_viewport()
-	if vp != null and filters_grid != null:
-		var w := vp.get_visible_rect().size.x
-		filters_grid.columns = 1 if w < 440.0 else 2
+	if vp == null:
+		return
+	var w := vp.get_visible_rect().size.x
+	if filters_grid != null:
+		var threshold := 600.0 if _last_font_scale >= 1.45 else 440.0
+		filters_grid.columns = 1 if w < threshold else 2
+	_update_clue_split_columns()
+
+
+func _update_clue_split_columns() -> void:
+	if clue_split == null:
+		return
+	var vp := get_viewport()
+	var w := vp.get_visible_rect().size.x if vp != null else 1280.0
+	clue_split.columns = 2 if (feedback_side != null and feedback_side.visible and w >= 600.0) else 1
+
+
+func _refresh_length_options(include_endless: bool) -> void:
+	if length_option == null:
+		return
+	var prev_id := length_option.get_item_id(length_option.selected) if length_option.item_count > 0 and length_option.selected >= 0 else 5
+	length_option.clear()
+	length_option.add_item("5 Words (Test)", 5)
+	length_option.add_item("10 Words", 10)
+	length_option.add_item("25 Words", 25)
+	length_option.add_item("40 Words", 40)
+	if include_endless:
+		length_option.add_item("Endless", ENDLESS_SESSION_LENGTH)
+	if not include_endless and prev_id == ENDLESS_SESSION_LENGTH:
+		prev_id = 10
+	_select_option_by_id(length_option, prev_id)
+	if length_option.selected < 0:
+		length_option.select(0)
 
 
 func _show_screen(which: StringName) -> void:
@@ -771,6 +860,7 @@ func _set_play_mode(mode: PlayMode) -> void:
 	mp_lobby_panel.visible = (mode != PlayMode.SOLO)
 	host_controls_vbox.visible = (mode == PlayMode.HOST_MP)
 	join_controls_hbox.visible = (mode == PlayMode.JOIN_MP)
+	_refresh_length_options(mode == PlayMode.SOLO)
 
 	var editable := (mode != PlayMode.JOIN_MP)
 	_set_settings_editable(editable)
@@ -833,13 +923,9 @@ func _on_relay_availability_checked(available: bool, message: String) -> void:
 func _set_settings_editable(editable: bool) -> void:
 	cefr_option.disabled = not editable
 	topic_option.disabled = not editable
-	clue_option.disabled = not editable
 	length_option.disabled = not editable
-	timer_enabled_check.disabled = not editable
-	var timer_on := timer_enabled_check.button_pressed
-	timer_duration_option.disabled = (not editable) or (not timer_on)
-	auto_assist_option.disabled = (not editable) or (not timer_on)
-	wrong_penalty_option.disabled = not editable
+	timer_duration_option.disabled = not editable
+	auto_assist_option.disabled = not editable
 
 
 func _setup_multi_menu(btn: MenuButton, items: Array[String], is_cefr: bool) -> void:
@@ -888,11 +974,24 @@ func toggle_filter_option(btn: MenuButton, idx: int) -> void:
 			selected_list = ["All"]
 
 	if is_cefr:
-		_selected_cefrs = selected_list
+		_selected_cefrs = _sort_cefrs(selected_list)
 	else:
 		_selected_topics = selected_list
 	_refresh_multi_filter_ui()
 	_on_any_setting_changed(0)
+
+
+static func _sort_cefrs(items: Array[String]) -> Array[String]:
+	if items == ["All"] or items.is_empty():
+		return ["All"]
+	var ordered: Array[String] = []
+	for lvl: String in CEFR_ORDER:
+		if items.has(lvl):
+			ordered.append(lvl)
+	for extra: String in items:
+		if extra != "All" and not ordered.has(extra):
+			ordered.append(extra)
+	return ["All"] if ordered.is_empty() else ordered
 
 
 func set_cefr_selection(raw: Variant) -> void:
@@ -918,10 +1017,8 @@ func _refresh_multi_filter_ui() -> void:
 	_sync_menu_checks(topic_option, _selected_topics)
 	if _selected_cefrs == ["All"] or _selected_cefrs.is_empty():
 		cefr_option.text = "All Levels"
-	elif _selected_cefrs.size() <= 2:
-		cefr_option.text = ", ".join(_selected_cefrs)
 	else:
-		cefr_option.text = "%s +%d" % [_selected_cefrs[0], _selected_cefrs.size() - 1]
+		cefr_option.text = ", ".join(_sort_cefrs(_selected_cefrs))
 
 	if _selected_topics == ["All"] or _selected_topics.is_empty():
 		topic_option.text = "All Topics"
@@ -944,40 +1041,30 @@ func _sync_menu_checks(btn: MenuButton, selected_list: Array[String]) -> void:
 func _gather_settings() -> Dictionary:
 	var cefr_val: Variant = _selected_cefrs[0] if _selected_cefrs.size() == 1 else _selected_cefrs.duplicate()
 	var topic_val: Variant = _selected_topics[0] if _selected_topics.size() == 1 else _selected_topics.duplicate()
-	var clue_mode := clue_option.get_item_id(clue_option.selected)
 	var length := length_option.get_item_id(length_option.selected)
-	var timer_on := timer_enabled_check.button_pressed
 	var timer_sec := timer_duration_option.get_item_id(timer_duration_option.selected)
 	var auto_id := auto_assist_option.get_item_id(auto_assist_option.selected)
 	var auto_mode := "off"
-	if timer_on:
-		if auto_id == 1:
-			auto_mode = "random"
-		elif auto_id == 2:
-			auto_mode = "semi_order"
-	var penalty := "heart" if wrong_penalty_option.get_item_id(wrong_penalty_option.selected) == 0 else "lockout"
+	if auto_id == 1:
+		auto_mode = "random"
+	elif auto_id == 2:
+		auto_mode = "semi_order"
 	return {
 		"cefr": cefr_val,
 		"topic": topic_val,
-		"clue_mode": clue_mode,
 		"session_length": length,
-		"timer_enabled": timer_on,
+		"timer_enabled": true,
 		"timer_seconds": timer_sec,
 		"auto_assist_mode": auto_mode,
-		"wrong_penalty": penalty,
 	}
 
 
 func _apply_settings_to_ui(settings: Dictionary) -> void:
 	_syncing_settings_ui = true
-	_selected_cefrs = _normalize_filter_list(settings.get("cefr", "All"))
+	_selected_cefrs = _sort_cefrs(_normalize_filter_list(settings.get("cefr", "All")))
 	_selected_topics = _normalize_filter_list(settings.get("topic", "All"))
 	_refresh_multi_filter_ui()
-	_select_option_by_id(clue_option, int(settings.get("clue_mode", ClueMode.BOTH)))
 	_select_option_by_id(length_option, int(settings.get("session_length", 5)))
-	var timer_on := bool(settings.get("timer_enabled", true))
-	timer_enabled_check.button_pressed = timer_on
-	timer_enabled_check.text = "Timer ON" if timer_on else "Timer OFF"
 	_select_option_by_id(timer_duration_option, int(settings.get("timer_seconds", 20)))
 	var auto_mode := str(settings.get("auto_assist_mode", "random"))
 	var auto_id := 0
@@ -986,7 +1073,6 @@ func _apply_settings_to_ui(settings: Dictionary) -> void:
 	elif auto_mode == "semi_order":
 		auto_id = 2
 	_select_option_by_id(auto_assist_option, auto_id)
-	_select_option_by_id(wrong_penalty_option, 0 if str(settings.get("wrong_penalty", "heart")) == "heart" else 1)
 	_set_settings_editable(_play_mode != PlayMode.JOIN_MP)
 	_syncing_settings_ui = false
 
@@ -1003,12 +1089,6 @@ func _select_option_by_id(opt: OptionButton, id_val: int) -> void:
 		if opt.get_item_id(i) == id_val:
 			opt.select(i)
 			return
-
-
-func _on_timer_enabled_toggled(toggled_on: bool) -> void:
-	timer_enabled_check.text = "Timer ON" if toggled_on else "Timer OFF"
-	_set_settings_editable(_play_mode != PlayMode.JOIN_MP)
-	_on_any_setting_changed(0)
 
 
 func _on_any_setting_changed(_arg: Variant) -> void:
@@ -1225,20 +1305,23 @@ func _on_start_pressed() -> void:
 
 func _start_solo_session() -> void:
 	_active_settings = _gather_settings()
+	var req_len := int(_active_settings.get("session_length", 5))
+	_is_endless_mode = (req_len == ENDLESS_SESSION_LENGTH)
+	var initial_count := ENDLESS_BATCH_SIZE if _is_endless_mode else req_len
 	_session_words = select_session_words(
 		_word_bank,
 		_active_settings["cefr"],
 		_active_settings["topic"],
-		int(_active_settings["session_length"]),
+		initial_count,
 		Platform.get_word_mastery_map(),
-		_recent_word_ids
+		_recent_word_ids,
+		_is_endless_mode
 	)
 	_record_recent_words(_session_words)
 	_current_word_idx = -1
 	_score = 0
 	_streak = 0
 	_best_streak = 0
-	_hearts = MatchSession.MAX_HEARTS
 	_solved_count = 0
 	_solved_boss = false
 	_solved_cefrs.clear()
@@ -1262,34 +1345,44 @@ func _record_recent_words(entries: Array[Dictionary]) -> void:
 
 func _advance_solo_word() -> void:
 	_current_word_idx += 1
-	var total := _session_words.size()
-	var use_hearts := str(_active_settings.get("wrong_penalty", "heart")) == "heart"
-	if _current_word_idx >= total or (use_hearts and _hearts <= 0):
-		_show_solo_summary()
-		return
+	if _current_word_idx >= _session_words.size():
+		if _is_endless_mode:
+			var next_batch := select_session_words(
+				_word_bank,
+				_active_settings.get("cefr", "All"),
+				_active_settings.get("topic", "All"),
+				ENDLESS_BATCH_SIZE,
+				Platform.get_word_mastery_map(),
+				_recent_word_ids,
+				true
+			)
+			if next_batch.is_empty():
+				_show_solo_summary()
+				return
+			_record_recent_words(next_batch)
+			_session_words.append_array(next_batch)
+		else:
+			_show_solo_summary()
+			return
 
+	var total := _session_words.size()
 	var entry := _session_words[_current_word_idx]
-	var is_boss := (_current_word_idx == total - 1) or (total >= 10 and _current_word_idx == 4)
+	var is_boss := ((_current_word_idx + 1) % 5 == 0) if _is_endless_mode else ((_current_word_idx == total - 1) or (total >= 10 and _current_word_idx == 4))
 	var target := str(entry.get("word", "")).to_upper()
 	var scrambled := MatchSession.build_scrambled_letters(target, entry.get("distractors", []), is_boss)
 	_begin_turn_ui(_current_word_idx, total, entry, scrambled, is_boss, _active_settings)
 
-	if bool(_active_settings.get("timer_enabled", true)):
-		_total_time = float(_active_settings.get("timer_seconds", 20))
-		_time_left = _total_time
-		var auto_mode := str(_active_settings.get("auto_assist_mode", "random"))
-		if auto_mode != "off" and _target_word.length() > 1:
-			var max_auto := mini(_target_word.length() - 1, maxi(1, roundi(_total_time / 5.0)))
-			_auto_assist_remaining = max_auto
-			_auto_assist_interval = _total_time / float(max_auto + 1)
-			_auto_assist_elapsed = 0.0
-		else:
-			_auto_assist_remaining = 0
-			_auto_assist_interval = 0.0
+	_total_time = float(_active_settings.get("timer_seconds", 20))
+	_time_left = _total_time
+	var auto_mode := str(_active_settings.get("auto_assist_mode", "random"))
+	if auto_mode != "off" and _target_word.length() > 1:
+		var max_auto := mini(_target_word.length() - 1, maxi(1, roundi(_total_time / 5.0)))
+		_auto_assist_remaining = max_auto
+		_auto_assist_interval = _total_time / float(max_auto + 1)
+		_auto_assist_elapsed = 0.0
 	else:
-		_total_time = 0.0
-		_time_left = 0.0
 		_auto_assist_remaining = 0
+		_auto_assist_interval = 0.0
 	_update_timer_ui()
 	_update_quit_button_state()
 
@@ -1309,19 +1402,24 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	for _i: int in range(_target_word.length()):
 		_revealed_positions.append(false)
 
-	progress_label.text = "Word %d / %d" % [word_idx + 1, total]
+	if not MatchSession.is_mp_active and _is_endless_mode:
+		progress_label.text = "Word %d (Endless)" % [word_idx + 1]
+	else:
+		progress_label.text = "Word %d / %d" % [word_idx + 1, total]
 	_refresh_hud_counters()
 	boss_badge.visible = is_boss
-	timer_hbox.visible = bool(settings.get("timer_enabled", true))
+	timer_hbox.show()
 	hint_row.hide()
-	feedback_panel.hide()
+	feedback_side.hide()
+	next_word_button.hide()
 	action_hbox.show()
 	status_banner_label.hide()
 	check_button.disabled = false
 	skip_button.disabled = false
 	_update_hint_button_state()
+	_update_clue_split_columns()
 
-	_apply_clue_mode(entry, int(settings.get("clue_mode", ClueMode.BOTH)))
+	_apply_word_clues(entry)
 	_rebuild_slots_and_tiles(scrambled)
 	_update_quit_button_state()
 	if is_boss:
@@ -1331,32 +1429,16 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 		(_tiles[0]["btn"] as Button).grab_focus()
 
 
-func _apply_clue_mode(entry: Dictionary, clue_mode: int) -> void:
-	var clue_names := ["English Definition", "Synonym Clue", "Both", "No Hint"]
-	var mode_name: String = clue_names[clampi(clue_mode, 0, clue_names.size() - 1)]
-	meta_label.text = "%s • %s • %s" % [str(entry.get("cefr", "")), str(entry.get("topic", "")), mode_name]
-
-	var def_text := str(entry.get("definition", ""))
-	var syn_text := str(entry.get("synonym_hint", ""))
-
-	match clue_mode:
-		ClueMode.DEFINITION:
-			definition_label.text = def_text
-			definition_label.show()
-			secondary_clue_label.hide()
-		ClueMode.SYNONYM:
-			definition_label.hide()
-			secondary_clue_label.text = "Synonym clue: %s" % syn_text
-			secondary_clue_label.show()
-		ClueMode.BOTH:
-			definition_label.text = def_text
-			definition_label.show()
-			secondary_clue_label.text = "Synonym clue: %s" % syn_text
-			secondary_clue_label.show()
-		ClueMode.NO_HINT:
-			definition_label.text = "No Hint Mode — unscramble the letters!"
-			definition_label.show()
-			secondary_clue_label.hide()
+func _apply_word_clues(entry: Dictionary) -> void:
+	meta_label.text = "%s • %s" % [str(entry.get("cefr", "")), str(entry.get("topic", ""))]
+	definition_label.text = str(entry.get("definition", ""))
+	definition_label.show()
+	var syn_text := str(entry.get("synonym_hint", "")).strip_edges()
+	if syn_text.is_empty():
+		secondary_clue_label.hide()
+	else:
+		secondary_clue_label.text = "Synonym clue: %s" % syn_text
+		secondary_clue_label.show()
 
 
 func _rebuild_slots_and_tiles(scrambled: Array) -> void:
@@ -1387,9 +1469,9 @@ func _rebuild_slots_and_tiles(scrambled: Array) -> void:
 		_hint_letter_cells.append(cell)
 
 		var slot_btn := Button.new()
-		slot_btn.custom_minimum_size = TILE_MIN_SIZE
+		slot_btn.custom_minimum_size = _tile_min_size
 		slot_btn.text = "_"
-		slot_btn.add_theme_font_size_override("font_size", TILE_FONT_SIZE)
+		slot_btn.add_theme_font_size_override("font_size", _tile_font_size)
 		slot_btn.add_theme_stylebox_override("normal", _slot_style)
 		slot_btn.add_theme_stylebox_override("hover", _slot_hover_style)
 		slot_btn.pressed.connect(_on_slot_clicked.bind(i))
@@ -1399,10 +1481,10 @@ func _rebuild_slots_and_tiles(scrambled: Array) -> void:
 	for j: int in range(scrambled.size()):
 		var letter := str(scrambled[j]).to_upper()
 		var tile_btn := Button.new()
-		tile_btn.custom_minimum_size = TILE_MIN_SIZE
+		tile_btn.custom_minimum_size = _tile_min_size
 		tile_btn.text = letter
 		var style_idx := posmod(j, _tile_styles.size())
-		tile_btn.add_theme_font_size_override("font_size", TILE_FONT_SIZE)
+		tile_btn.add_theme_font_size_override("font_size", _tile_font_size)
 		tile_btn.add_theme_stylebox_override("normal", _tile_styles[style_idx])
 		tile_btn.add_theme_stylebox_override("hover", _tile_hover_styles[style_idx])
 		tile_btn.pressed.connect(_on_tile_clicked.bind(j))
@@ -1622,7 +1704,7 @@ func _on_check_pressed() -> void:
 			_solved_cefrs.append(cefr_val)
 		var pts := MatchSession.compute_turn_score(
 			str(_current_entry.get("cefr", "B1")),
-			bool(_active_settings.get("timer_enabled", true)),
+			true,
 			_time_left,
 			_streak,
 			_manual_hints_used,
@@ -1630,26 +1712,15 @@ func _on_check_pressed() -> void:
 			_is_boss_round
 		)
 		_score += pts
-		if _is_boss_round and str(_active_settings.get("wrong_penalty", "heart")) == "heart":
-			_hearts = mini(MatchSession.MAX_HEARTS, _hearts + 1)
 		Platform.trigger_haptic(&"success")
 		_finish_solo_turn(true, "Correct! +%d pts" % pts, pts)
 	else:
 		_streak = 0
 		Platform.trigger_haptic(&"error")
 		_play_sfx(&"wrong")
-		var use_hearts := str(_active_settings.get("wrong_penalty", "heart")) == "heart"
-		if use_hearts:
-			_hearts = maxi(0, _hearts - 1)
-			_refresh_hud_counters()
-			if _hearts <= 0:
-				_finish_solo_turn(false, "Out of Diamonds!", 0)
-				return
-			status_banner_label.text = "Not quite! -1 💎 (Streak reset)"
-		else:
-			_lockout_left = LOCKOUT_SECONDS
-			check_button.disabled = true
-			status_banner_label.text = "Not quite! Wait 1.5s..."
+		_lockout_left = LOCKOUT_SECONDS
+		check_button.disabled = true
+		status_banner_label.text = "Not quite! Wait %.1fs..." % LOCKOUT_SECONDS
 		status_banner_label.show()
 
 
@@ -1668,9 +1739,6 @@ func _finish_solo_turn(won: bool, headline: String, pts: int) -> void:
 		_play_fireworks()
 	else:
 		_streak = 0
-		if headline == "Time's Up!" or headline == "Word Skipped":
-			if str(_active_settings.get("wrong_penalty", "heart")) == "heart":
-				_hearts = maxi(0, _hearts - 1)
 	_refresh_hud_counters()
 	_update_quit_button_state()
 	_show_turn_feedback(headline, _current_entry, false, won)
@@ -1678,12 +1746,15 @@ func _finish_solo_turn(won: bool, headline: String, pts: int) -> void:
 
 func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celebrate: bool = false) -> void:
 	action_hbox.hide()
-	feedback_panel.show()
+	feedback_side.show()
+	next_word_button.show()
+	_update_clue_split_columns()
 	if celebrate and is_inside_tree() and not _reduce_motion:
-		feedback_panel.pivot_offset_ratio = Vector2(0.5, 0.5)
-		feedback_panel.scale = Vector2(0.88, 0.88)
+		feedback_side.modulate.a = 0.0
 		var tw := create_tween()
-		tw.tween_property(feedback_panel, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(feedback_side, "modulate:a", 1.0, 0.24)
+	else:
+		feedback_side.modulate.a = 1.0
 	result_title_label.text = headline
 	var word_up := str(entry.get("word", "")).to_upper()
 	var ipa := str(entry.get("ipa", ""))
@@ -1709,7 +1780,7 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 		next_word_button.text = "Next Round Now →" if is_host else "Next Round Starting Soon..."
 		next_word_button.disabled = not is_host
 	else:
-		var is_last := (_current_word_idx >= _session_words.size() - 1) or (str(_active_settings.get("wrong_penalty", "heart")) == "heart" and _hearts <= 0)
+		var is_last := (not _is_endless_mode) and (_current_word_idx >= _session_words.size() - 1)
 		next_word_button.text = "See Summary →" if is_last else "Next Word →"
 		next_word_button.disabled = false
 	if not next_word_button.disabled:
@@ -1725,17 +1796,18 @@ func _on_next_word_pressed() -> void:
 
 func _show_solo_summary() -> void:
 	_round_active = false
+	var played_count := _session_history.size() if _is_endless_mode else _session_words.size()
 	var topic_list := _normalize_filter_list(_active_settings.get("topic", "All"))
 	var topic_used := topic_list[0] if topic_list.size() == 1 else "All"
-	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, _session_words.size(), topic_used, _solved_boss, _solved_cefrs)
+	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, maxi(1, played_count), topic_used, _solved_boss, _solved_cefrs)
 	_stats = Platform.load_stats()
 	relay_url_edit.text = Platform.get_saved_relay_url()
 	_refresh_best_stats_label()
 
-	summary_title_label.text = "Session Complete!" if _hearts > 0 else "Out of Diamonds — Game Over"
+	summary_title_label.text = "Endless Run Complete!" if _is_endless_mode else "Session Complete!"
 	final_score_label.text = "Final Score: %d pts" % _score
 	best_streak_label.text = "Best Streak: 🔥 %d" % _best_streak
-	accuracy_label.text = "Words Solved: %d / %d" % [_solved_count, _session_words.size()]
+	accuracy_label.text = "Words Solved: %d / %d" % [_solved_count, played_count]
 
 	var reward_parts: Array[String] = []
 	if topic_used != "All" and topic_used != "Review Missed":
@@ -1831,19 +1903,6 @@ func _refresh_best_stats_label() -> void:
 
 
 func _refresh_hud_counters() -> void:
-	var use_hearts := str(_active_settings.get("wrong_penalty", "heart")) == "heart"
-	var diamond_idx := 0
-	for child: Node in lives_hbox.get_children():
-		if child is DiamondIcon:
-			var icon := child as DiamondIcon
-			if use_hearts:
-				icon.visible = true
-				icon.filled = (diamond_idx < _hearts)
-			else:
-				icon.visible = (diamond_idx == 0)
-				icon.filled = true
-			diamond_idx += 1
-	infinite_lives_label.visible = not use_hearts
 	streak_label.text = "🔥 %d" % _streak
 	score_label.text = "Score: %d" % _score
 
@@ -1855,13 +1914,26 @@ func _update_timer_ui() -> void:
 
 
 func _update_quit_button_state() -> void:
-	var timer_running := _round_active and bool(_active_settings.get("timer_enabled", true)) and _time_left > 0.0
+	if not MatchSession.is_mp_active and _is_endless_mode:
+		quit_match_button.text = "🏁 Finish"
+		quit_match_button.disabled = false
+		return
+	quit_match_button.text = "✖ Quit"
+	var timer_running := _round_active and _time_left > 0.0
 	quit_match_button.disabled = timer_running
 
 
 func _on_quit_match_pressed() -> void:
 	if quit_match_button.disabled:
 		return
+	if not MatchSession.is_mp_active and _is_endless_mode:
+		confirm_title_label.text = "Finish Endless Run?"
+		confirm_body_label.text = "End your Endless run and save your score to Summary?"
+		confirm_quit_btn.text = "Finish & Summary"
+	else:
+		confirm_title_label.text = "Quit Match?"
+		confirm_body_label.text = "Return to Setup? Current match progress will be lost."
+		confirm_quit_btn.text = "Quit to Setup"
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	quit_confirm_overlay.show()
@@ -1881,6 +1953,10 @@ func _on_confirm_quit_pressed() -> void:
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
 	_round_active = false
 	_lockout_left = 0.0
+	if not MatchSession.is_mp_active and _is_endless_mode:
+		_show_solo_summary()
+		return
+	_is_endless_mode = false
 	if MatchSession.is_mp_active:
 		MatchSession.leave_room()
 	_set_play_mode(PlayMode.SOLO)
@@ -2076,6 +2152,7 @@ func _on_change_filters_pressed() -> void:
 # --- Multiplayer event handlers ---
 
 func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
+	_is_endless_mode = false
 	if round_idx == 0:
 		_session_history.clear()
 		_score = 0
@@ -2115,37 +2192,26 @@ func _on_mp_auto_assist(slot_index: int, _letter: String) -> void:
 	_play_sfx(&"hint", 0.02)
 
 
-func _on_mp_player_penalized(peer_id: int, hearts_left: int, lockout_sec: float) -> void:
+func _on_mp_player_penalized(peer_id: int, _hearts_left: int, lockout_sec: float) -> void:
 	var my_id := MatchSession.get_local_peer_id()
 	if peer_id == my_id:
-		_hearts = hearts_left
 		_streak = 0
 		_refresh_hud_counters()
 		Platform.trigger_haptic(&"error")
 		_play_sfx(&"wrong")
-		if lockout_sec > 0.0:
-			_lockout_left = lockout_sec
-			check_button.disabled = true
-			status_banner_label.text = "Wrong! Wait %.1fs..." % lockout_sec
-		elif _hearts <= 0:
-			_round_active = false
-			check_button.disabled = true
-			hint_button.disabled = true
-			skip_button.disabled = true
-			status_banner_label.text = "Out of diamonds — spectating round..."
-		else:
-			status_banner_label.text = "Wrong! -1 💎 (Opponent still playing)"
+		_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
+		check_button.disabled = true
+		status_banner_label.text = "Wrong! Wait %.1fs..." % _lockout_left
 		status_banner_label.show()
 	_refresh_mp_strip()
 
 
-func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: int, reason: String, scores: Dictionary, streaks: Dictionary, hearts: Dictionary, word_entry: Dictionary) -> void:
+func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: int, reason: String, scores: Dictionary, streaks: Dictionary, _hearts: Dictionary, word_entry: Dictionary) -> void:
 	_round_active = false
 	var my_id := MatchSession.get_local_peer_id()
 	_score = int(scores.get(my_id, _score))
 	_streak = int(streaks.get(my_id, 0))
 	_best_streak = maxi(_best_streak, _streak)
-	_hearts = int(hearts.get(my_id, _hearts))
 	var i_won := (winner_id == my_id)
 	Platform.record_word_result(str(word_entry.get("id", "")), i_won)
 	_session_history.append({

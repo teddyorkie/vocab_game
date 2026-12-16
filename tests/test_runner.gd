@@ -175,10 +175,15 @@ func test_hint_quit_and_join_clear() -> bool:
 	scene._set_play_mode(scene.PlayMode.JOIN_MP)
 	assert_eq(scene.join_code_edit.text, "", "Join Room clears room code input")
 
-	# Timed game disables Quit button while timer is running; Hint does not fill/lock answer box
+	# Timed game disables Quit button while timer is running; Clue/Penalty/Countdown/Diamond controls removed
+	assert_true(scene.get_node_or_null("%ClueOption") == null, "ClueOption removed")
+	assert_true(scene.get_node_or_null("%WrongPenaltyOption") == null, "WrongPenaltyOption removed")
+	assert_true(scene.get_node_or_null("%TimerEnabledCheck") == null, "TimerEnabledCheck removed")
+	assert_true(scene.get_node_or_null("%LivesHBox") == null, "LivesHBox / Diamonds removed")
+	assert_eq((scene.get_node("%TimerDurationLabel") as Label).text, "Game Mode", "TimerDurationLabel renamed to Game Mode")
+
 	scene._set_play_mode(scene.PlayMode.SOLO)
 	scene.set_cefr_selection("B2")
-	scene.timer_enabled_check.button_pressed = true
 	scene.timer_duration_option.select(0)  # 10s
 	scene._on_start_pressed()
 	await process_frame
@@ -198,11 +203,7 @@ func test_hint_quit_and_join_clear() -> bool:
 	assert_eq(scene.timer_duration_option.get_item_id(0), 10, "timer option 0 is 10s")
 	assert_eq(scene.timer_duration_option.get_item_id(1), 20, "timer option 1 is 20s")
 	assert_eq(scene.timer_duration_option.get_item_id(2), 30, "timer option 2 is 30s")
-	var filled_diamonds := 0
-	for child: Node in scene.lives_hbox.get_children():
-		if child is DiamondIcon and (child as DiamondIcon).filled:
-			filled_diamonds += 1
-	assert_eq(filled_diamonds, 3, "lives displayed as 3 filled DiamondIcons")
+	assert_true(scene.definition_label.visible and scene.secondary_clue_label.visible, "Both clues shown automatically")
 	assert_true(scene.get_node_or_null("%QuickTypeHBox") == null, "QuickTypeHBox removed")
 	assert_eq(scene.clear_button.get_parent(), scene.action_hbox, "Clear button moved outside Answer Row")
 	assert_true(scene.quit_match_button.disabled, "Quit button disabled while timer is running")
@@ -249,16 +250,42 @@ func test_hint_quit_and_join_clear() -> bool:
 	var rings_after_manual := _count_hint_rings(scene.hint_letters_flow)
 	assert_eq(rings_after_manual, 2, "Manual Hint click always spawns circle animation")
 
-	# Untimed game enables Quit button and confirmation returns to Setup
-	scene.timer_enabled_check.button_pressed = false
-	scene._on_start_pressed()
+	# Wrong check triggers 2.0s lockout; skipping enables Quit -> Setup; Endless Finish opens Summary
+	var target_w: String = scene._target_word
+	for k: int in range(target_w.length()):
+		var reverse_ch: String = target_w.substr(target_w.length() - 1 - k, 1)
+		var t_idx: int = scene._find_unused_tile_for(reverse_ch)
+		if t_idx != -1:
+			scene._on_tile_clicked(t_idx)
+	if scene._current_guess() == target_w and scene._slots.size() >= 2:
+		scene._on_slot_clicked(0)
+		scene._on_tile_clicked(scene._find_unused_tile_for(target_w.substr(0, 1)))
+	if scene._current_guess() != target_w:
+		scene._on_check_pressed()
+		assert_true(is_equal_approx(float(scene._lockout_left), 2.0), "Wrong check enforces 2.0s lockout")
+		assert_true(scene.check_button.disabled, "Check button disabled during 2.0s lockout")
+
+	scene._on_skip_pressed()
 	await process_frame
-	assert_true(not scene.quit_match_button.disabled, "Quit button enabled when timer is OFF")
+	assert_true(not scene.quit_match_button.disabled, "Quit button enabled after turn ends")
 	scene._on_quit_match_pressed()
 	assert_true(scene.quit_confirm_overlay.visible, "Quit confirmation dialog opens")
 	scene._on_confirm_quit_pressed()
 	await process_frame
 	assert_true(scene.setup_view.visible, "Confirming quit returns to SetupView")
+
+	scene._select_option_by_id(scene.length_option, 0)  # Endless
+	scene._on_start_pressed()
+	await process_frame
+	assert_eq(scene.progress_label.text, "Word 1 (Endless)", "Endless mode displays Endless progress label")
+	assert_true(not scene.quit_match_button.disabled, "Endless Finish button stays enabled while timer runs")
+	scene._on_skip_pressed()
+	await process_frame
+	scene._on_quit_match_pressed()
+	scene._on_confirm_quit_pressed()
+	await process_frame
+	assert_true(scene.summary_view.visible, "Confirming Finish in Endless opens SummaryView")
+	assert_eq(scene.summary_title_label.text, "Endless Run Complete!", "Endless summary shows Endless Run Complete!")
 
 	scene.queue_free()
 	await process_frame
@@ -270,9 +297,8 @@ func test_five_word_solo_loop() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# Configure Timer ON (5s) and verify Setup -> 5-Word Loop -> Summary
-	scene.timer_enabled_check.button_pressed = true
-	scene.timer_duration_option.select(0)  # 5 Seconds
+	# Verify Setup -> 5-Word Loop -> Merged CluePanel Feedback -> Summary
+	scene.timer_duration_option.select(0)  # 10 Seconds
 	scene.length_option.select(0)          # 5 Words (Test)
 	assert_true(scene.music_player.playing, "Chill BGM plays in Setup/Settings scene")
 	scene._on_start_pressed()
@@ -281,7 +307,7 @@ func test_five_word_solo_loop() -> bool:
 	assert_true(not scene.music_player.playing, "Setup BGM stops when entering GameView")
 	assert_true(scene.game_view.visible, "GameView shown on start")
 	assert_eq(scene.progress_label.text, "Word 1 / 5", "starts at Word 1 / 5")
-	assert_true(scene.timer_hbox.visible, "Timer box visible when Timer ON")
+	assert_true(scene.timer_hbox.visible, "Timer box always visible")
 
 	# Solve all 5 words by clicking matching tiles in order
 	for round_i: int in range(5):
@@ -294,7 +320,10 @@ func test_five_word_solo_loop() -> bool:
 			if tile_idx != -1:
 				scene._on_tile_clicked(tile_idx)
 		scene._on_check_pressed()
-		assert_true(scene.feedback_panel.visible, "Feedback panel visible after solving word %d" % (round_i + 1))
+		assert_true(scene.feedback_side.visible, "Merged FeedbackSide in CluePanel visible after solving word %d" % (round_i + 1))
+		assert_true(scene.next_word_button.visible, "NextWordButton visible below tiles after solving word %d" % (round_i + 1))
+		assert_eq(scene.next_word_button.get_parent(), scene.game_view, "NextWordButton placed directly under GameView below tile bank")
+		assert_eq(scene.feedback_audio_button.text, "🔊", "Audio button shows speaker icon only")
 		assert_true(scene.fireworks_layer.get_child_count() >= 1, "Fireworks burst spawned on solve %d" % (round_i + 1))
 		var ex_col: Color = scene.example_rich_label.get_theme_color("default_color")
 		assert_true(ex_col.g > ex_col.r and ex_col.g > ex_col.b, "Example sentence uses green color")
@@ -498,10 +527,7 @@ func test_mp_ui_constraints() -> bool:
 		"cefr": ["B1", "B2"],
 		"topic": ["Food", "Technology"],
 		"session_length": 25,
-		"timer_enabled": true,
 		"timer_seconds": 30,
-		"clue_mode": 0,
-		"wrong_penalty": "lockout",
 	})
 	assert_true(summary_text.find("B1, B2") != -1 and summary_text.find("Food, Technology") != -1 and summary_text.find("25 Words") != -1, "format_settings_summary formats multi-select filters & 25 words")
 
@@ -546,10 +572,12 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	await process_frame
 	assert_eq(scene.filters_grid.columns, 2, "FiltersGrid uses 2 columns of options")
 	assert_true(scene.solo_mode_btn.get_parent().get_parent() is DottedFrame, "3 mode buttons wrapped in DottedFrame")
-	assert_true(is_equal_approx(float(scene._last_font_scale), 1.18), "Default text scale matches prior Large Text Mode (1.18)")
+	assert_true(is_equal_approx(float(main_script.get_font_scale_for(false, false)), 1.18), "Desktop default scale is 1.18")
+	assert_true(is_equal_approx(float(main_script.get_font_scale_for(true, false)), 1.35), "Mobile default scale equals prior Large Text Mode (1.35)")
+	assert_true(float(main_script.get_font_scale_for(true, true)) > 1.35, "Mobile Large Text Mode is even bigger than mobile default (1.55)")
 	platform.call("update_settings", {"large_text": true})
 	await process_frame
-	assert_true(float(scene._last_font_scale) > 1.18, "Large Text Mode is even bigger than new default")
+	assert_true(float(scene._last_font_scale) > 1.35, "Large Text Mode is bigger than 1.35")
 
 	# 3. Unsolved summary word card uses red color & MP preserves leaving player's score + solved words
 	scene._session_history = sample_history.duplicate(true)
@@ -660,20 +688,28 @@ func test_multi_filters_lengths_and_rng() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# 1. Session lengths include 5, 10, 25, 40
+	# 1. Session lengths include 5, 10, 25, 40 and Endless (0) in Solo, without Endless in Host MP
 	var length_ids: Array[int] = []
 	for i: int in range(scene.length_option.item_count):
 		length_ids.append(scene.length_option.get_item_id(i))
-	assert_eq(length_ids, [5, 10, 25, 40], "Session lengths support 5, 10, 25, 40 words")
+	assert_eq(length_ids, [5, 10, 25, 40, 0], "Solo session lengths include 5, 10, 25, 40, and Endless (0)")
+	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	var mp_length_ids: Array[int] = []
+	for i: int in range(scene.length_option.item_count):
+		mp_length_ids.append(scene.length_option.get_item_id(i))
+	assert_eq(mp_length_ids, [5, 10, 25, 40], "Host MP session lengths exclude Endless")
+	scene._set_play_mode(scene.PlayMode.SOLO)
 
-	# 2. Multi-select CEFR & mutual exclusion with All
+	# 2. Multi-select CEFR displays all selected levels & mutual exclusion with All
 	assert_eq(scene.get_cefr_selection(), ["All"], "CEFR starts at All")
 	scene.toggle_filter_option(scene.cefr_option, 3)  # B1
 	scene.toggle_filter_option(scene.cefr_option, 4)  # B2
-	assert_eq(scene.get_cefr_selection(), ["B1", "B2"], "Selecting B1 and B2 unchecks All")
-	assert_true(not scene.cefr_option.get_popup().is_item_checked(0), "All item unchecked when B1/B2 picked")
+	scene.toggle_filter_option(scene.cefr_option, 5)  # C1
+	assert_eq(scene.get_cefr_selection(), ["B1", "B2", "C1"], "Selecting B1, B2, C1 unchecks All")
+	assert_eq(scene.cefr_option.text, "B1, B2, C1", "CEFR filter displays all selected levels instead of +N truncation")
+	assert_true(not scene.cefr_option.get_popup().is_item_checked(0), "All item unchecked when B1/B2/C1 picked")
 	scene.toggle_filter_option(scene.cefr_option, 0)  # All
-	assert_eq(scene.get_cefr_selection(), ["All"], "Checking All unchecks B1 and B2")
+	assert_eq(scene.get_cefr_selection(), ["All"], "Checking All unchecks B1, B2, C1")
 
 	# Multi-select Topics + Review Missed mutual exclusion
 	scene.toggle_filter_option(scene.topic_option, 2)

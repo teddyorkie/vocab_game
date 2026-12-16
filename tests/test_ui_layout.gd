@@ -18,9 +18,10 @@ func _initialize() -> void:
 
 	for size: Vector2i in SIZES:
 		var is_portrait := size.y > size.x
-		if is_portrait:
+		var is_phone_sim := is_portrait or size == Vector2i(1536, 648)
+		if is_phone_sim:
 			platform.call("set_touch_override", 1)
-			platform.call("set_simulated_safe_area", {"left": 0, "top": 44, "right": 0, "bottom": 34})
+			platform.call("set_simulated_safe_area", {"left": 0, "top": 44, "right": 0, "bottom": 34} if is_portrait else {})
 		else:
 			platform.call("set_touch_override", 0)
 			platform.call("set_simulated_safe_area", {})
@@ -45,7 +46,7 @@ func _initialize() -> void:
 			"host_name": "HostPlayer",
 			"player_count": 1,
 			"max_players": 4,
-			"metadata": {"cefr": "B1", "topic": "Technology", "session_length": 10, "timer_enabled": true, "timer_seconds": 20, "clue_mode": 2, "wrong_penalty": "heart"},
+			"metadata": {"cefr": "B1", "topic": "Technology", "session_length": 10, "timer_seconds": 20},
 		})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "JoinRoomView")
@@ -56,11 +57,15 @@ func _initialize() -> void:
 		ui._set_play_mode(ui.PlayMode.SOLO)
 		await process_frame
 
-		# Open & verify SettingsPanel bounds & focus (including Android Play Games section)
+		# Open & verify SettingsPanel bounds & focus (including Android Play Games + Large Text Mode)
 		platform.call("set_gpgs_override", 1)
 		ui._on_settings_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
+		platform.call("update_settings", {"large_text": true})
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "SettingsPanelLarge")
+		platform.call("update_settings", {"large_text": false})
 		ui.settings_panel.close_btn.pressed.emit()
 		platform.call("set_gpgs_override", -1)
 		await process_frame
@@ -85,11 +90,14 @@ func _initialize() -> void:
 		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
 
-		# Switch to GameView (5-word session)
+		# Switch to GameView (mid-round and merged CluePanel post-round feedback)
 		ui._on_start_pressed()
 		await process_frame
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
+		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
 
 		# Verify SummaryView with mixed solved/unsolved session words
 		var sample_hist: Array[Dictionary] = [

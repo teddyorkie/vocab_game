@@ -34,6 +34,7 @@ const AUTO_HINT_PENALTY := 10
 const MIN_WORD_SCORE := 25
 const BOSS_MULTIPLIER := 2
 const MAX_HEARTS := 3
+const WRONG_LOCKOUT_SECONDS := 2.0
 
 var is_mp_active := false
 var transport_mode: TransportMode = TransportMode.LAN_ENET
@@ -303,12 +304,8 @@ func format_settings_summary(settings: Dictionary) -> String:
 	var cefr := _format_filter_value(settings.get("cefr", "All"))
 	var topic := _format_filter_value(settings.get("topic", "All"))
 	var length := int(settings.get("session_length", 5))
-	var timer_on := bool(settings.get("timer_enabled", true))
-	var timer_str := "%ds Timer" % int(settings.get("timer_seconds", 20)) if timer_on else "No Timer"
-	var clue_names := ["Definition", "Synonym", "Both Clues", "No Hint"]
-	var clue_idx := clampi(int(settings.get("clue_mode", 2)), 0, clue_names.size() - 1)
-	var penalty_str := "Lose 1 💎" if str(settings.get("wrong_penalty", "heart")) == "heart" else "1.5s Lockout"
-	return "CEFR %s • %s • %d Words • %s • %s • %s" % [cefr, topic, length, timer_str, clue_names[clue_idx], penalty_str]
+	var timer_str := "%ds Timer" % int(settings.get("timer_seconds", 20))
+	return "CEFR %s • %s • %d Words • %s" % [cefr, topic, length, timer_str]
 
 
 func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
@@ -629,14 +626,7 @@ func _detect_local_ip() -> String:
 
 
 func _count_alive_players() -> int:
-	var use_hearts := str(host_settings.get("wrong_penalty", "heart")) == "heart"
-	if not use_hearts:
-		return players.size()
-	var alive := 0
-	for pid: int in players.keys():
-		if int(players[pid].get("hearts", 0)) > 0:
-			alive += 1
-	return alive
+	return players.size()
 
 
 func _broadcast_lobby_sync() -> void:
@@ -781,8 +771,6 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 		var solved_arr: Array = p_rec.get("solved_words", [])
 		solved_arr.append(target)
 		p_rec["solved_words"] = solved_arr
-		if is_boss and str(host_settings.get("wrong_penalty", "heart")) == "heart":
-			p_rec["hearts"] = mini(MAX_HEARTS, int(p_rec.get("hearts", MAX_HEARTS)) + 1)
 		_sync_player_to_roster(sender)
 		for pid: int in players.keys():
 			if pid != sender:
@@ -791,25 +779,16 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 		_broadcast_round_finished(sender, str(p_rec.get("name", "Player")), pts, "solved")
 	else:
 		p_rec["streak"] = 0
-		var penalty_mode := str(host_settings.get("wrong_penalty", "heart"))
-		var lockout := 0.0
-		if penalty_mode == "heart":
-			p_rec["hearts"] = maxi(0, int(p_rec.get("hearts", MAX_HEARTS)) - 1)
-		else:
-			lockout = 1.5
+		var lockout := WRONG_LOCKOUT_SECONDS
 		if transport_mode == TransportMode.ONLINE_RELAY:
 			_ws_transport.broadcast_from_host({
 				"op": "player_penalized",
 				"peer_id": sender,
-				"hearts_left": int(p_rec["hearts"]),
+				"hearts_left": int(p_rec.get("hearts", MAX_HEARTS)),
 				"lockout": lockout,
 			})
 		else:
-			_rpc_player_penalized.rpc(sender, int(p_rec["hearts"]), lockout)
-		if _count_alive_players() <= 0:
-			_round_resolved = true
-			_round_active = false
-			_broadcast_round_finished(0, "No Survivors", 0, "eliminated")
+			_rpc_player_penalized.rpc(sender, int(p_rec.get("hearts", MAX_HEARTS)), lockout)
 
 
 func _server_handle_skip(sender: int) -> void:

@@ -9,6 +9,8 @@ signal closed
 @onready var music_val_label: Label = %MusicValLabel
 @onready var sfx_val_label: Label = %SfxValLabel
 @onready var voice_val_label: Label = %VoiceValLabel
+@onready var body_grid: GridContainer = %BodyGrid
+@onready var title_label: Label = %Title
 @onready var reduce_motion_check: CheckButton = %ReduceMotionCheck
 @onready var large_text_check: CheckButton = %LargeTextCheck
 @onready var pgs_section: VBoxContainer = %PgsSection
@@ -32,7 +34,11 @@ func _ready() -> void:
 	pgs_leaderboards_btn.pressed.connect(func() -> void: Platform.show_gpgs_leaderboards())
 	Platform.gpgs_status_changed.connect(_on_gpgs_status_changed)
 	close_btn.pressed.connect(_on_close_pressed)
+	var vp := get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_update_responsive_columns):
+		vp.size_changed.connect(_update_responsive_columns)
 	_refresh_pgs_ui()
+	_update_responsive_columns()
 
 
 func _exit_tree() -> void:
@@ -63,12 +69,22 @@ func _refresh_pgs_ui() -> void:
 		return
 	var avail: bool = Platform.is_gpgs_available()
 	pgs_section.visible = avail
+	_update_responsive_columns()
 	if not avail:
 		return
 	var signed_in: bool = Platform.is_gpgs_signed_in()
 	pgs_status_label.text = Platform.get_gpgs_status_text()
 	pgs_sign_in_btn.disabled = signed_in
 	pgs_sign_in_btn.text = "✅ Signed In" if signed_in else "🎮 Sign In"
+
+
+func _update_responsive_columns() -> void:
+	if not is_instance_valid(body_grid):
+		return
+	var vp := get_viewport()
+	var w := vp.get_visible_rect().size.x if vp != null else 1280.0
+	var show_two := is_instance_valid(pgs_section) and pgs_section.visible and w >= 640.0
+	body_grid.columns = 2 if show_two else 1
 
 
 func _on_changed(_val: Variant) -> void:

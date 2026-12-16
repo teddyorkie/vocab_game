@@ -68,25 +68,33 @@ layout_mode = 2
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
-[node name="HelpPagesWrap" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea"]
+[node name="ScrollPad" type="MarginContainer" parent="MarginWrap/Card/VBox/ScrollArea"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 2
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 4
+
+[node name="HelpPagesWrap" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/ScrollPad"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
-[node name="HelpPage1" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/HelpPagesWrap"]
+[node name="HelpPage1" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/ScrollPad/HelpPagesWrap"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="HelpPage2" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/HelpPagesWrap"]
+[node name="HelpPage2" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/ScrollPad/HelpPagesWrap"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="HelpPage3" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/HelpPagesWrap"]
+[node name="HelpPage3" type="VBoxContainer" parent="MarginWrap/Card/VBox/ScrollArea/ScrollPad/HelpPagesWrap"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
