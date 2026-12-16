@@ -63,6 +63,7 @@ var _peer_manual_hints: Dictionary = {}
 var _peer_auto_hints: int = 0
 var _peer_skipped: Dictionary = {}
 var _active_word_entry: Dictionary = {}
+var _wf_next_hint_tier := 1
 var _feedback_advance_timer := 0.0
 var _waiting_next_round := false
 var _rematch_active := false
@@ -119,8 +120,18 @@ func _process(delta: float) -> void:
 		_sync_accum = 0.0
 		_broadcast_timer_sync()
 
+	var game_type := str(host_settings.get("game_type", "anagram"))
 	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
-	if auto_assist_mode != "off" and _auto_assist_remaining > 0 and _auto_assist_interval > 0.0:
+	if game_type == "word_formation":
+		if auto_assist_mode != "off" and _round_total_time > 0.0:
+			var elapsed := _round_total_time - _round_time_left
+			if _wf_next_hint_tier == 1 and elapsed >= _round_total_time * 0.25:
+				_trigger_wf_hint_tier(1, "pos")
+			elif _wf_next_hint_tier == 2 and elapsed >= _round_total_time * 0.50:
+				_trigger_wf_hint_tier(2, "affix")
+			elif _wf_next_hint_tier == 3 and elapsed >= _round_total_time * 0.75:
+				_trigger_wf_hint_tier(3, "pattern")
+	elif auto_assist_mode != "off" and _auto_assist_remaining > 0 and _auto_assist_interval > 0.0:
 		_auto_assist_elapsed += delta
 		if _auto_assist_elapsed >= _auto_assist_interval:
 			_auto_assist_elapsed -= _auto_assist_interval
@@ -301,11 +312,14 @@ func _format_filter_value(val: Variant) -> String:
 
 
 func format_settings_summary(settings: Dictionary) -> String:
+	var game_type := str(settings.get("game_type", "anagram"))
+	var game_label := "Word Forge" if game_type == "word_formation" else "Word Anagram"
 	var cefr := _format_filter_value(settings.get("cefr", "All"))
 	var topic := _format_filter_value(settings.get("topic", "All"))
 	var length := int(settings.get("session_length", 5))
-	var timer_str := "%ds Timer" % int(settings.get("timer_seconds", 20))
-	return "CEFR %s • %s • %d Words • %s" % [cefr, topic, length, timer_str]
+	var default_sec := 45 if game_type == "word_formation" else 20
+	var timer_str := "%ds Timer" % int(settings.get("timer_seconds", default_sec))
+	return "%s • CEFR %s • %s • %d Words • %s" % [game_label, cefr, topic, length, timer_str]
 
 
 func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
@@ -342,8 +356,9 @@ func advance_to_next_round() -> void:
 	_active_word_entry = _word_queue[_round_index]
 	var total_rounds := _word_queue.size()
 	var is_boss := (_round_index == total_rounds - 1) or (total_rounds >= 10 and _round_index == 4)
+	var game_type := str(host_settings.get("game_type", "anagram"))
 	var target_word: String = str(_active_word_entry.get("word", "")).to_upper()
-	var scrambled := build_scrambled_letters(target_word, _active_word_entry.get("distractors", []), is_boss)
+	var scrambled: Array = [] if game_type == "word_formation" else build_scrambled_letters(target_word, _active_word_entry.get("distractors", []), is_boss)
 
 	_round_resolved = false
 	_round_active = true
@@ -353,7 +368,8 @@ func advance_to_next_round() -> void:
 	_sync_accum = 0.0
 
 	var timer_enabled: bool = bool(host_settings.get("timer_enabled", true))
-	_round_total_time = float(host_settings.get("timer_seconds", 20))
+	var default_sec := 45 if game_type == "word_formation" else 20
+	_round_total_time = float(host_settings.get("timer_seconds", default_sec))
 	_round_time_left = _round_total_time if timer_enabled else 0.0
 
 	_revealed_positions.clear()
@@ -362,7 +378,11 @@ func advance_to_next_round() -> void:
 	_semi_cursor = -1
 
 	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
-	if timer_enabled and auto_assist_mode != "off" and target_word.length() > 1:
+	if game_type == "word_formation":
+		_wf_next_hint_tier = 1 if (timer_enabled and auto_assist_mode != "off") else 4
+		_auto_assist_remaining = 0
+		_auto_assist_interval = 0.0
+	elif timer_enabled and auto_assist_mode != "off" and target_word.length() > 1:
 		var max_auto := mini(target_word.length() - 1, maxi(1, roundi(_round_total_time / 5.0)))
 		_auto_assist_remaining = max_auto
 		_auto_assist_interval = _round_total_time / float(max_auto + 1)
@@ -579,6 +599,20 @@ func decode_room_code(raw: String) -> Dictionary:
 	return {}
 
 
+static func is_word_formation_guess_correct(entry: Dictionary, guess: String) -> bool:
+	var clean := guess.strip_edges().to_upper()
+	if clean.is_empty():
+		return false
+	if clean == str(entry.get("word", "")).to_upper():
+		return true
+	var accepted: Variant = entry.get("accepted", [])
+	if accepted is Array:
+		for alt: Variant in (accepted as Array):
+			if clean == str(alt).strip_edges().to_upper():
+				return true
+	return false
+
+
 func compute_turn_score(cefr: String, timer_enabled: bool, time_left: float, next_streak: int, manual_hints: int, auto_hints: int, is_boss: bool) -> int:
 	var base: int = int(BASE_POINTS_BY_CEFR.get(cefr, 100))
 	var time_bonus := roundi(time_left * TIME_BONUS_PER_SEC) if timer_enabled else 0
@@ -641,6 +675,15 @@ func _broadcast_timer_sync() -> void:
 		_ws_transport.broadcast_from_host({"op": "sync_timer", "time_left": _round_time_left, "total_time": _round_total_time})
 	else:
 		_rpc_sync_timer.rpc(_round_time_left, _round_total_time)
+
+
+func _trigger_wf_hint_tier(tier: int, kind: String) -> void:
+	_wf_next_hint_tier = tier + 1
+	_peer_auto_hints += 1
+	if transport_mode == TransportMode.ONLINE_RELAY:
+		_ws_transport.broadcast_from_host({"op": "auto_assist", "slot_index": tier, "letter": kind})
+	else:
+		_rpc_auto_assist.rpc(tier, kind)
 
 
 func _trigger_server_auto_assist() -> void:
@@ -747,9 +790,11 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 		return
 	var target := str(_active_word_entry.get("word", "")).to_upper()
 	var clean_guess := guess.strip_edges().to_upper()
+	var game_type := str(host_settings.get("game_type", "anagram"))
+	var is_correct := is_word_formation_guess_correct(_active_word_entry, clean_guess) if game_type == "word_formation" else (clean_guess == target)
 	var p_rec: Dictionary = players[sender]
 
-	if clean_guess == target:
+	if is_correct:
 		_round_resolved = true
 		_round_active = false
 		var next_streak := int(p_rec.get("streak", 0)) + 1

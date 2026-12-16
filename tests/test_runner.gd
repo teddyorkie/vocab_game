@@ -32,6 +32,7 @@ func _initialize() -> void:
 		"test_mobile_keyboard_and_rematch_flow",
 		"test_store_release_readiness",
 		"test_gpgs_integration",
+		"test_word_formation_hub_mode",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -937,6 +938,118 @@ func test_gpgs_integration() -> bool:
 	bridge.load_ids_config()
 	bridge._is_signed_in = false
 	platform.call("set_gpgs_override", -1)
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_word_formation_hub_mode() -> bool:
+	var main_script: Script = load("res://main.gd")
+	var wf_bank: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
+	assert_true(wf_bank.size() >= 120, "Word Forge bank has at least 120 items")
+	var wf_counts := {"B1": 0, "B2": 0, "C1": 0, "C2": 0}
+	var bad_schema := 0
+	for item: Dictionary in wf_bank:
+		var lvl := str(item.get("cefr", ""))
+		if not wf_counts.has(lvl):
+			bad_schema += 1
+		else:
+			wf_counts[lvl] = int(wf_counts[lvl]) + 1
+		var acc: Variant = item.get("accepted", [])
+		if str(item.get("stem", "")).is_empty() or str(item.get("word", "")).is_empty() or str(item.get("target_pos", "")).is_empty() or not str(item.get("sentence", "")).contains("______") or not (acc is Array) or (acc as Array).is_empty():
+			bad_schema += 1
+	assert_eq(bad_schema, 0, "All Word Forge entries satisfy schema and B1-C2 restriction")
+
+	var scene: Control = load("res://main.tscn").instantiate()
+	var mp_session: Node = root.get_node("MatchSession")
+	root.add_child(scene)
+	await process_frame
+
+	# 1. Hub switch updates CEFR list to B1..C2 and timer presets to 30/45/60s (default 45s)
+	scene.toggle_filter_option(scene.cefr_option, 1)  # select A1 in Anagram first
+	assert_true(scene.get_cefr_selection().has("A1"), "Anagram starts allowing A1")
+	scene.word_forge_game_btn.pressed.emit()
+	await process_frame
+	assert_eq(scene._game_type, scene.GameType.WORD_FORMATION, "Word Forge hub button selects WORD_FORMATION")
+	assert_eq(scene._cefr_items, ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
+	assert_true(not scene.get_cefr_selection().has("A1"), "Switching to Word Forge strips A1 from selection")
+
+	var wf_timer_ids: Array[int] = []
+	for i: int in range(scene.timer_duration_option.item_count):
+		wf_timer_ids.append(scene.timer_duration_option.get_item_id(i))
+	assert_eq(wf_timer_ids, [30, 45, 60], "Word Forge offers 30s, 45s, 60s timers")
+	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 45, "Word Forge defaults to 45s timer")
+	var match_script: Script = load("res://network/match_session.gd")
+	var wf_settings: Dictionary = scene._gather_settings()
+	assert_eq(str(wf_settings.get("game_type", "")), "word_formation", "Settings serialize game_type word_formation")
+	assert_true(mp_session.format_settings_summary(wf_settings).begins_with("Word Forge"), "Settings summary identifies Word Forge")
+
+	# 2. Start Solo Word Forge round: Part of speech hidden initially, typed input visible
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(scene.word_forge_box.visible and not scene.tile_bank_frame.visible, "Word Forge shows typed box and hides tile bank")
+	assert_true(not scene.answer_slots_flow.visible and not scene.hint_row.visible, "Word Forge hides Anagram slot and hint letter rows")
+	assert_true(not scene.secondary_clue_label.visible and not scene.word_forge_hint_label.visible, "POS stays hidden initially before hint or 25% time")
+
+	# 3. Progressive hints: Hint button Tier 1 POS, timed 50% Affix, timed 75% Pattern
+	scene._on_hint_pressed()
+	assert_eq(scene._wf_hint_tier, 1, "First Solo Hint unlocks Tier 1 Part of Speech")
+	assert_true(scene.word_forge_hint_label.visible and scene.word_forge_hint_label.text.contains("Part of speech:"), "Tier 1 displays target Part of Speech")
+
+	scene._time_left = scene._total_time * 0.49
+	scene._process(0.02)
+	assert_eq(scene._wf_hint_tier, 2, "Crossing 50% elapsed auto-unlocks Tier 2 Affix hint")
+	assert_true(scene.word_forge_hint_label.text.contains("Affix:"), "Tier 2 displays Affix hint")
+
+	scene._time_left = scene._total_time * 0.24
+	scene._process(0.02)
+	assert_eq(scene._wf_hint_tier, 3, "Crossing 75% elapsed auto-unlocks Tier 3 Pattern hint")
+	assert_true(scene.word_forge_hint_label.text.contains("Pattern:"), "Tier 3 displays Pattern hint")
+	assert_true(scene.hint_button.disabled, "Hint button disabled once Tier 3 reached")
+
+	# 4. Alias matching & wrong guess 2.0s lockout
+	var alias_entry := {
+		"id": "wf_alias_test",
+		"stem": "HUMOR",
+		"word": "humorous",
+		"accepted": ["humorous", "humourous"],
+		"cefr": "B2",
+		"topic": "Mindset",
+		"target_pos": "adjective",
+		"prefix_hint": "",
+		"suffix_hint": "-ous",
+		"sentence": "Her ______ speech cheered everyone up.",
+		"grammar_note": "Drop final inflection and add -ous.",
+		"ipa": "/ˈhjuːmərəs/",
+		"boss_eligible": false,
+	}
+	assert_true(match_script.is_word_formation_guess_correct(alias_entry, "  HUMOUROUS "), "Accepts case-insensitive accepted variant")
+	assert_true(not match_script.is_word_formation_guess_correct(alias_entry, "humor"), "Rejects unformed root stem")
+
+	scene._begin_turn_ui(0, 5, alias_entry, [], false, wf_settings)
+	scene.word_forge_input.text = "humorless"
+	scene._on_check_pressed()
+	assert_true(scene._lockout_left > 0.0 and scene.check_button.disabled, "Wrong Word Forge answer triggers 2s lockout")
+	scene._lockout_left = 0.0
+	scene.check_button.disabled = false
+	scene.word_forge_input.text = "Humourous"
+	scene._on_check_pressed()
+	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Correct Word Forge answer scores points and shows feedback")
+	assert_true(scene.example_rich_label.text.contains("Drop final inflection"), "Feedback shows grammar note")
+
+	# 5. MatchSession server validation supports Word Forge variant guesses
+	mp_session.call("leave_room")
+	mp_session.set("is_mp_active", true)
+	mp_session.set("_round_active", true)
+	mp_session.set("_round_resolved", false)
+	mp_session.set("_active_word_entry", alias_entry)
+	mp_session.set("host_settings", wf_settings)
+	mp_session.set("_round_time_left", 30.0)
+	mp_session.set("players", {1: mp_session.call("_make_player_record", "Host")})
+	mp_session.call("_server_handle_submit_answer", 1, "humourous")
+	assert_true(mp_session.get("_round_active") == false and int((mp_session.get("players") as Dictionary)[1]["score"]) > 0, "MatchSession accepts Word Forge accepted variant in MP")
+	mp_session.call("leave_room")
+
 	scene.queue_free()
 	await process_frame
 	return true

@@ -1,0 +1,2456 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "wf_b1_expect",
+      "stem": "EXPECT",
+      "word": "unexpected",
+      "accepted": [
+        "unexpected"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ed",
+      "sentence": "The sudden summer hailstorm was completely ______ for the campers.",
+      "grammar_note": "Add negative prefix 'un-' + '-ed' to form the adjective.",
+      "ipa": "/ˌʌnɪkˈspektɪd/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_comfort",
+      "stem": "COMFORT",
+      "word": "uncomfortable",
+      "accepted": [
+        "uncomfortable"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "Sitting on the hard wooden bench for two hours felt quite ______.",
+      "grammar_note": "Add negative prefix 'un-' + '-able'.",
+      "ipa": "/ʌnˈkʌmftərbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_happy",
+      "stem": "HAPPY",
+      "word": "unhappily",
+      "accepted": [
+        "unhappily"
+      ],
+      "cefr": "B1",
+      "topic": "Mindset",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ily",
+      "sentence": "He sighed ______ after dropping his ice cream cone on the pavement.",
+      "grammar_note": "Add 'un-' and change '-y' to '-ily'.",
+      "ipa": "/ʌnˈhæpɪli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_decide",
+      "stem": "DECIDE",
+      "word": "decision",
+      "accepted": [
+        "decision"
+      ],
+      "cefr": "B1",
+      "topic": "Mindset",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-sion",
+      "sentence": "Choosing which science project to build was a tough ______.",
+      "grammar_note": "Change '-de' to '-sion' to form the noun.",
+      "ipa": "/dɪˈsɪʒən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_invent",
+      "stem": "INVENT",
+      "word": "invention",
+      "accepted": [
+        "invention"
+      ],
+      "cefr": "B1",
+      "topic": "Technology",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "The printing press was a world-changing ______.",
+      "grammar_note": "Add noun suffix '-ion'.",
+      "ipa": "/ɪnˈvenʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_care",
+      "stem": "CARE",
+      "word": "carelessly",
+      "accepted": [
+        "carelessly"
+      ],
+      "cefr": "B1",
+      "topic": "School",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-less + -ly",
+      "sentence": "He ______ spilled water over his math notebook.",
+      "grammar_note": "Add '-less' (without care) + adverb suffix '-ly'.",
+      "ipa": "/ˈkeərləsli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_friend",
+      "stem": "FRIEND",
+      "word": "friendship",
+      "accepted": [
+        "friendship"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "noun (abstract)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ship",
+      "sentence": "Their close ______ lasted all the way through middle school.",
+      "grammar_note": "Add noun suffix '-ship' for a relationship.",
+      "ipa": "/ˈfrendʃɪp/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_help",
+      "stem": "HELP",
+      "word": "helpful",
+      "accepted": [
+        "helpful"
+      ],
+      "cefr": "B1",
+      "topic": "School",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ful",
+      "sentence": "The librarian gave us some very ______ tips for finding maps.",
+      "grammar_note": "Add adjective suffix '-ful'.",
+      "ipa": "/ˈhelpfəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_danger",
+      "stem": "DANGER",
+      "word": "dangerous",
+      "accepted": [
+        "dangerous"
+      ],
+      "cefr": "B1",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ous",
+      "sentence": "Swimming near hungry crocodiles is extremely ______.",
+      "grammar_note": "Add adjective suffix '-ous'.",
+      "ipa": "/ˈdeɪndʒərəs/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_excite",
+      "stem": "EXCITE",
+      "word": "excitement",
+      "accepted": [
+        "excitement"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ment",
+      "sentence": "The stadium buzzed with ______ before the final whistle.",
+      "grammar_note": "Add noun suffix '-ment'.",
+      "ipa": "/ɪkˈsaɪtmənt/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_appear",
+      "stem": "APPEAR",
+      "word": "disappeared",
+      "accepted": [
+        "disappeared"
+      ],
+      "cefr": "B1",
+      "topic": "Animals",
+      "target_pos": "verb (past, negative)",
+      "prefix_hint": "dis-",
+      "suffix_hint": "-ed",
+      "sentence": "The camouflaged lizard quickly ______ into the leafy bushes.",
+      "grammar_note": "Add negative prefix 'dis-' + past ending '-ed'.",
+      "ipa": "/ˌdɪsəˈpɪərd/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_agree",
+      "stem": "AGREE",
+      "word": "disagreement",
+      "accepted": [
+        "disagreement"
+      ],
+      "cefr": "B1",
+      "topic": "Mindset",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "dis-",
+      "suffix_hint": "-ment",
+      "sentence": "The siblings had a brief ______ about whose turn it was to wash dishes.",
+      "grammar_note": "Add prefix 'dis-' + noun suffix '-ment'.",
+      "ipa": "/ˌdɪsəˈɡriːmənt/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_possible",
+      "stem": "POSSIBLE",
+      "word": "impossible",
+      "accepted": [
+        "impossible"
+      ],
+      "cefr": "B1",
+      "topic": "School",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "im-",
+      "suffix_hint": "(none)",
+      "sentence": "Without a telescope, seeing Saturn's rings clearly is ______.",
+      "grammar_note": "Use negative prefix 'im-' before 'p'.",
+      "ipa": "/ɪmˈpɑːsəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_patient",
+      "stem": "PATIENT",
+      "word": "impatiently",
+      "accepted": [
+        "impatiently"
+      ],
+      "cefr": "B1",
+      "topic": "Mindset",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "im-",
+      "suffix_hint": "-ly",
+      "sentence": "She tapped her foot ______ while waiting for the download to finish.",
+      "grammar_note": "Use 'im-' before 'p' + '-ly' to form the adverb.",
+      "ipa": "/ɪmˈpeɪʃəntli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_act",
+      "stem": "ACT",
+      "word": "active",
+      "accepted": [
+        "active"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive",
+      "sentence": "Playing soccer after school keeps students healthy and ______.",
+      "grammar_note": "Add adjective suffix '-ive'.",
+      "ipa": "/ˈæktɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_create",
+      "stem": "CREATE",
+      "word": "creative",
+      "accepted": [
+        "creative"
+      ],
+      "cefr": "B1",
+      "topic": "Technology",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive",
+      "sentence": "She came up with a ______ way to power the model boat using rubber bands.",
+      "grammar_note": "Drop silent '-e' and add '-ive'.",
+      "ipa": "/kriˈeɪtɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_educate",
+      "stem": "EDUCATE",
+      "word": "education",
+      "accepted": [
+        "education"
+      ],
+      "cefr": "B1",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Good ______ opens doors to exciting future careers.",
+      "grammar_note": "Drop '-e' and add '-ion'.",
+      "ipa": "/ˌedʒuˈkeɪʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_protect",
+      "stem": "PROTECT",
+      "word": "protection",
+      "accepted": [
+        "protection"
+      ],
+      "cefr": "B1",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Sea turtles need strict ______ along their nesting beaches.",
+      "grammar_note": "Add noun suffix '-ion'.",
+      "ipa": "/prəˈtekʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_pollute",
+      "stem": "POLLUTE",
+      "word": "pollution",
+      "accepted": [
+        "pollution"
+      ],
+      "cefr": "B1",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Planting city trees helps reduce air ______.",
+      "grammar_note": "Drop '-te' and add '-tion'.",
+      "ipa": "/pəˈluːʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_strong",
+      "stem": "STRONG",
+      "word": "strength",
+      "accepted": [
+        "strength"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "(vowel + -th)",
+      "sentence": "Lifting crates every day builds impressive upper-body ______.",
+      "grammar_note": "Vowel shifts from 'o' to 'e' + '-th': strong -> strength.",
+      "ipa": "/streŋθ/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_wide",
+      "stem": "WIDE",
+      "word": "widened",
+      "accepted": [
+        "widened"
+      ],
+      "cefr": "B1",
+      "topic": "Environment",
+      "target_pos": "verb (past)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-en + -ed",
+      "sentence": "Engineers ______ the narrow river bridge to ease morning traffic.",
+      "grammar_note": "Add verb suffix '-en' + past '-ed'.",
+      "ipa": "/ˈwaɪdənd/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_warm",
+      "stem": "WARM",
+      "word": "warmth",
+      "accepted": [
+        "warmth"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-th",
+      "sentence": "We stepped inside to enjoy the cozy ______ of the fireplace.",
+      "grammar_note": "Add noun suffix '-th'.",
+      "ipa": "/wɔːrmθ/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_luck",
+      "stem": "LUCK",
+      "word": "unluckily",
+      "accepted": [
+        "unluckily"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ily",
+      "sentence": "______, the outdoor picnic started right before a heavy downpour.",
+      "grammar_note": "Add 'un-' + change '-y' to '-ily'.",
+      "ipa": "/ʌnˈlʌkɪli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_beauty",
+      "stem": "BEAUTY",
+      "word": "beautifully",
+      "accepted": [
+        "beautifully"
+      ],
+      "cefr": "B1",
+      "topic": "Environment",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-iful + -ly",
+      "sentence": "The migrating swans glided ______ across the quiet lake.",
+      "grammar_note": "Change '-y' to '-iful' + '-ly'.",
+      "ipa": "/ˈbjuːtɪfəli/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_honest",
+      "stem": "HONEST",
+      "word": "honesty",
+      "accepted": [
+        "honesty"
+      ],
+      "cefr": "B1",
+      "topic": "Mindset",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-y",
+      "sentence": "Everyone respected her ______ when she admitted making the mistake.",
+      "grammar_note": "Add noun suffix '-y'.",
+      "ipa": "/ˈɑːnəsti/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_safe",
+      "stem": "SAFE",
+      "word": "safety",
+      "accepted": [
+        "safety"
+      ],
+      "cefr": "B1",
+      "topic": "Technology",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ty",
+      "sentence": "Astronauts double-check every valve for crew ______ before launch.",
+      "grammar_note": "Add noun suffix '-ty'.",
+      "ipa": "/ˈseɪfti/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_science",
+      "stem": "SCIENCE",
+      "word": "scientist",
+      "accepted": [
+        "scientist"
+      ],
+      "cefr": "B1",
+      "topic": "Career",
+      "target_pos": "noun (person)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ist",
+      "sentence": "The marine ______ tagged twenty sharks to study ocean migration.",
+      "grammar_note": "Change '-ce' to person suffix '-ist'.",
+      "ipa": "/ˈsaɪəntɪst/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_cook",
+      "stem": "COOK",
+      "word": "uncooked",
+      "accepted": [
+        "uncooked"
+      ],
+      "cefr": "B1",
+      "topic": "Food",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ed",
+      "sentence": "Never eat ______ chicken; always roast it thoroughly first.",
+      "grammar_note": "Add negative prefix 'un-' + '-ed'.",
+      "ipa": "/ʌnˈkʊkt/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_taste",
+      "stem": "TASTE",
+      "word": "tasteless",
+      "accepted": [
+        "tasteless"
+      ],
+      "cefr": "B1",
+      "topic": "Food",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-less",
+      "sentence": "Without a pinch of salt or herbs, the plain soup was ______.",
+      "grammar_note": "Add '-less' meaning lacking flavor.",
+      "ipa": "/ˈteɪstləs/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_nutrition",
+      "stem": "NUTRITION",
+      "word": "nutritious",
+      "accepted": [
+        "nutritious"
+      ],
+      "cefr": "B1",
+      "topic": "Food",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ious",
+      "sentence": "Fresh broccoli and avocados make a very ______ snack.",
+      "grammar_note": "Change '-tion' to adjective suffix '-tious'.",
+      "ipa": "/nuˈtrɪʃəs/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b1_explore",
+      "stem": "EXPLORE",
+      "word": "explorers",
+      "accepted": [
+        "explorers"
+      ],
+      "cefr": "B1",
+      "topic": "Career",
+      "target_pos": "noun (plural person)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ers",
+      "sentence": "Deep-sea ______ mapped the glowing coral trench with tiny submarines.",
+      "grammar_note": "Drop '-e' and add plural person suffix '-ers'.",
+      "ipa": "/ɪkˈsplɔːrərz/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_inform",
+      "stem": "INFORM",
+      "word": "information",
+      "accepted": [
+        "information"
+      ],
+      "cefr": "B1",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ation",
+      "sentence": "Check reliable encyclopedias when gathering ______ for your report.",
+      "grammar_note": "Add noun suffix '-ation'.",
+      "ipa": "/ˌɪnfərˈmeɪʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_solve",
+      "stem": "SOLVE",
+      "word": "solution",
+      "accepted": [
+        "solution"
+      ],
+      "cefr": "B1",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ution",
+      "sentence": "She found an elegant algebraic ______ in under thirty seconds.",
+      "grammar_note": "Change '-ve' to '-ution': solve -> solution.",
+      "ipa": "/səˈluːʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_choose",
+      "stem": "CHOOSE",
+      "word": "choice",
+      "accepted": [
+        "choice"
+      ],
+      "cefr": "B1",
+      "topic": "Daily Life",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "(stem shift)",
+      "sentence": "Taking the scenic mountain trail turned out to be a wise ______.",
+      "grammar_note": "Verb 'choose' becomes noun 'choice'.",
+      "ipa": "/tʃɔɪs/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_fly",
+      "stem": "FLY",
+      "word": "flight",
+      "accepted": [
+        "flight"
+      ],
+      "cefr": "B1",
+      "topic": "Animals",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "(stem shift)",
+      "sentence": "The eagle's silent ______ over the canyon thrilled the hikers.",
+      "grammar_note": "Verb 'fly' becomes noun 'flight'.",
+      "ipa": "/flaɪt/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b1_grow",
+      "stem": "GROW",
+      "word": "growth",
+      "accepted": [
+        "growth"
+      ],
+      "cefr": "B1",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-th",
+      "sentence": "Warm sunlight and steady rain encourage rapid plant ______.",
+      "grammar_note": "Add noun suffix '-th': grow -> growth.",
+      "ipa": "/ɡroʊθ/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_rely",
+      "stem": "RELY",
+      "word": "unreliable",
+      "accepted": [
+        "unreliable"
+      ],
+      "cefr": "B2",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "A battery that dies after twenty minutes is completely ______.",
+      "grammar_note": "Add 'un-', change '-y' to '-i', and add '-able'.",
+      "ipa": "/ˌʌnrɪˈlaɪəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_fortune",
+      "stem": "FORTUNE",
+      "word": "unfortunately",
+      "accepted": [
+        "unfortunately"
+      ],
+      "cefr": "B2",
+      "topic": "Daily Life",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ately",
+      "sentence": "______, our robotics kit missed the final part needed for competition.",
+      "grammar_note": "Add 'un-' + '-ly': fortune -> unfortunately.",
+      "ipa": "/ʌnˈfɔːrtʃənətli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_courage",
+      "stem": "COURAGE",
+      "word": "encouraging",
+      "accepted": [
+        "encouraging"
+      ],
+      "cefr": "B2",
+      "topic": "Mindset",
+      "target_pos": "adjective",
+      "prefix_hint": "en-",
+      "suffix_hint": "-ing",
+      "sentence": "Her coach's ______ words helped her finish the marathon.",
+      "grammar_note": "Add prefix 'en-' + '-ing'.",
+      "ipa": "/ɪnˈkɜːrɪdʒɪŋ/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_behave",
+      "stem": "BEHAVE",
+      "word": "misbehaviour",
+      "accepted": [
+        "misbehaviour",
+        "misbehavior"
+      ],
+      "cefr": "B2",
+      "topic": "School",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "mis-",
+      "suffix_hint": "-iour / -ior",
+      "sentence": "Repeated ______ during the lab experiment cost the team points.",
+      "grammar_note": "Prefix 'mis-' (badly) + noun ending '-iour' / '-ior'.",
+      "ipa": "/ˌmɪsbɪˈheɪvjər/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_understand",
+      "stem": "UNDERSTAND",
+      "word": "misunderstanding",
+      "accepted": [
+        "misunderstanding"
+      ],
+      "cefr": "B2",
+      "topic": "Mindset",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "mis-",
+      "suffix_hint": "-ing",
+      "sentence": "A simple ______ over the meeting time left half the club waiting outside.",
+      "grammar_note": "Prefix 'mis-' + '-ing': misunderstand -> misunderstanding.",
+      "ipa": "/ˌmɪsʌndərˈstændɪŋ/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_able",
+      "stem": "ABLE",
+      "word": "disability",
+      "accepted": [
+        "disability"
+      ],
+      "cefr": "B2",
+      "topic": "Daily Life",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "dis-",
+      "suffix_hint": "-ility",
+      "sentence": "Ramp access ensures students with a physical ______ can enter every room.",
+      "grammar_note": "Prefix 'dis-' + change '-le' to '-ility'.",
+      "ipa": "/ˌdɪsəˈbɪləti/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_know",
+      "stem": "KNOW",
+      "word": "knowledgeable",
+      "accepted": [
+        "knowledgeable"
+      ],
+      "cefr": "B2",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ledge + -able",
+      "sentence": "The museum guide was remarkably ______ about ancient bronze tools.",
+      "grammar_note": "Form 'knowledge' + '-able' (keep the 'e' before '-able').",
+      "ipa": "/ˈnɑːlɪdʒəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_conclude",
+      "stem": "CONCLUDE",
+      "word": "conclusive",
+      "accepted": [
+        "conclusive"
+      ],
+      "cefr": "B2",
+      "topic": "School",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-sive",
+      "sentence": "DNA testing provided ______ proof that the fossils belonged to one species.",
+      "grammar_note": "Change '-de' to '-sive'.",
+      "ipa": "/kənˈkluːsɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_succeed",
+      "stem": "SUCCEED",
+      "word": "unsuccessfully",
+      "accepted": [
+        "unsuccessfully"
+      ],
+      "cefr": "B2",
+      "topic": "Career",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ful + -ly",
+      "sentence": "They searched ______ for the missing drone until sunset.",
+      "grammar_note": "Form noun/adj 'success' -> 'un-' + '-ful' + '-ly'.",
+      "ipa": "/ˌʌnsəkˈsesfəli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_explain",
+      "stem": "EXPLAIN",
+      "word": "explanation",
+      "accepted": [
+        "explanation"
+      ],
+      "cefr": "B2",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ation",
+      "sentence": "Please write a clear ______ of how you factored that polynomial.",
+      "grammar_note": "Note vowel drop: explain -> explanation (no 'i').",
+      "ipa": "/ˌekspləˈneɪʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_deep",
+      "stem": "DEEP",
+      "word": "depth",
+      "accepted": [
+        "depth"
+      ],
+      "cefr": "B2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "(vowel + -th)",
+      "sentence": "The submarine measured the exact ______ of the Pacific trench.",
+      "grammar_note": "Vowel shifts 'ee' -> 'e' + '-th': deep -> depth.",
+      "ipa": "/depθ/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_long",
+      "stem": "LONG",
+      "word": "length",
+      "accepted": [
+        "length"
+      ],
+      "cefr": "B2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "(vowel + -th)",
+      "sentence": "Calculate the total ______ of the river's winding coastline.",
+      "grammar_note": "Vowel shifts 'o' -> 'e' + '-th': long -> length.",
+      "ipa": "/leŋθ/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_high",
+      "stem": "HIGH",
+      "word": "height",
+      "accepted": [
+        "height"
+      ],
+      "cefr": "B2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-t",
+      "sentence": "Climbing clouds forced pilots to double their cruising ______.",
+      "grammar_note": "Noun of 'high' is 'height'.",
+      "ipa": "/haɪt/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_weigh",
+      "stem": "WEIGH",
+      "word": "weight",
+      "accepted": [
+        "weight"
+      ],
+      "cefr": "B2",
+      "topic": "Food",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-t",
+      "sentence": "Check the exact ______ of flour on the digital kitchen scale.",
+      "grammar_note": "Add '-t': weigh -> weight.",
+      "ipa": "/weɪt/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_accurate",
+      "stem": "ACCURATE",
+      "word": "inaccurate",
+      "accepted": [
+        "inaccurate"
+      ],
+      "cefr": "B2",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "(none)",
+      "sentence": "A crooked ruler will give ______ measurements.",
+      "grammar_note": "Add negative prefix 'in-'.",
+      "ipa": "/ɪnˈækjərət/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_efficient",
+      "stem": "EFFICIENT",
+      "word": "efficiency",
+      "accepted": [
+        "efficiency"
+      ],
+      "cefr": "B2",
+      "topic": "Technology",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-cy",
+      "sentence": "Solar panels have improved dramatically in energy ______.",
+      "grammar_note": "Change '-t' to '-cy': efficient -> efficiency.",
+      "ipa": "/ɪˈfɪʃənsi/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_frequent",
+      "stem": "FREQUENT",
+      "word": "frequently",
+      "accepted": [
+        "frequently"
+      ],
+      "cefr": "B2",
+      "topic": "Daily Life",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ly",
+      "sentence": "Migratory whales ______ return to the same warm bays every winter.",
+      "grammar_note": "Add adverb suffix '-ly'.",
+      "ipa": "/ˈfriːkwəntli/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_compete",
+      "stem": "COMPETE",
+      "word": "competitive",
+      "accepted": [
+        "competitive"
+      ],
+      "cefr": "B2",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-itive",
+      "sentence": "Both robotics teams stayed fiercely ______ until the final round.",
+      "grammar_note": "Drop '-e' and add '-itive'.",
+      "ipa": "/kəmˈpetətɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_attract",
+      "stem": "ATTRACT",
+      "word": "attractive",
+      "accepted": [
+        "attractive"
+      ],
+      "cefr": "B2",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive",
+      "sentence": "Peacocks display bright feathers that look ______ to mates.",
+      "grammar_note": "Add adjective suffix '-ive'.",
+      "ipa": "/əˈtræktɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_destroy",
+      "stem": "DESTROY",
+      "word": "destruction",
+      "accepted": [
+        "destruction"
+      ],
+      "cefr": "B2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-uction",
+      "sentence": "Uncontrolled wildfires caused widespread forest ______.",
+      "grammar_note": "Stem shifts: destroy -> destruction.",
+      "ipa": "/dɪˈstrʌkʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_survive",
+      "stem": "SURVIVE",
+      "word": "survival",
+      "accepted": [
+        "survival"
+      ],
+      "cefr": "B2",
+      "topic": "Animals",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-al",
+      "sentence": "Thick blubber is essential for polar bear ______ in freezing seas.",
+      "grammar_note": "Drop '-e' and add noun suffix '-al'.",
+      "ipa": "/sərˈvaɪvəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_vary",
+      "stem": "VARY",
+      "word": "variety",
+      "accepted": [
+        "variety"
+      ],
+      "cefr": "B2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-iety",
+      "sentence": "Rainforests support an astonishing ______ of tree frogs and insects.",
+      "grammar_note": "Change '-y' to '-iety'.",
+      "ipa": "/vəˈraɪəti/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_value",
+      "stem": "VALUE",
+      "word": "valuable",
+      "accepted": [
+        "valuable"
+      ],
+      "cefr": "B2",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-able",
+      "sentence": "Internship experience teaches ______ teamwork skills.",
+      "grammar_note": "Drop '-e' and add '-able'.",
+      "ipa": "/ˈvæljuəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_harm",
+      "stem": "HARM",
+      "word": "harmless",
+      "accepted": [
+        "harmless"
+      ],
+      "cefr": "B2",
+      "topic": "Animals",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-less",
+      "sentence": "Despite its fierce spikes, this tiny garden lizard is completely ______.",
+      "grammar_note": "Add '-less' (causing no harm).",
+      "ipa": "/ˈhɑːrmləs/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_satisfy",
+      "stem": "SATISFY",
+      "word": "dissatisfied",
+      "accepted": [
+        "dissatisfied"
+      ],
+      "cefr": "B2",
+      "topic": "Daily Life",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "dis-",
+      "suffix_hint": "-ied",
+      "sentence": "Customers felt ______ when the delivery arrived cold and late.",
+      "grammar_note": "Prefix 'dis-' + change '-y' to '-ied'.",
+      "ipa": "/dɪsˈsætɪsfaɪd/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_impress",
+      "stem": "IMPRESS",
+      "word": "impressive",
+      "accepted": [
+        "impressive"
+      ],
+      "cefr": "B2",
+      "topic": "School",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive",
+      "sentence": "The twelve-year-old's mental arithmetic speed was truly ______.",
+      "grammar_note": "Add adjective suffix '-ive'.",
+      "ipa": "/ɪmˈpresɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_imagine",
+      "stem": "IMAGINE",
+      "word": "imaginative",
+      "accepted": [
+        "imaginative"
+      ],
+      "cefr": "B2",
+      "topic": "Mindset",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ative",
+      "sentence": "Writing a sci-fi mystery requires an ______ plot.",
+      "grammar_note": "Drop '-e' and add '-ative'.",
+      "ipa": "/ɪˈmædʒɪnətɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_critic",
+      "stem": "CRITIC",
+      "word": "criticism",
+      "accepted": [
+        "criticism"
+      ],
+      "cefr": "B2",
+      "topic": "Mindset",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ism",
+      "sentence": "Constructive ______ helps artists polish their sketches.",
+      "grammar_note": "Add noun suffix '-ism'.",
+      "ipa": "/ˈkrɪtɪsɪzəm/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_curious",
+      "stem": "CURIOUS",
+      "word": "curiosity",
+      "accepted": [
+        "curiosity"
+      ],
+      "cefr": "B2",
+      "topic": "Mindset",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-osity",
+      "sentence": "Scientific breakthroughs almost always begin with childlike ______.",
+      "grammar_note": "Drop 'u' in '-ous' -> '-osity': curious -> curiosity.",
+      "ipa": "/ˌkjʊriˈɑːsəti/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_generous",
+      "stem": "GENEROUS",
+      "word": "generosity",
+      "accepted": [
+        "generosity"
+      ],
+      "cefr": "B2",
+      "topic": "Daily Life",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-osity",
+      "sentence": "The town praised the volunteers' incredible ______.",
+      "grammar_note": "Drop 'u' in '-ous' -> '-osity': generous -> generosity.",
+      "ipa": "/ˌdʒenəˈrɑːsəti/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_anxious",
+      "stem": "ANXIOUS",
+      "word": "anxiety",
+      "accepted": [
+        "anxiety"
+      ],
+      "cefr": "B2",
+      "topic": "Mindset",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-iety",
+      "sentence": "Deep breathing before a math olympiad eases test ______.",
+      "grammar_note": "Change '-ous' to '-iety': anxious -> anxiety.",
+      "ipa": "/æŋˈzaɪəti/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_digest",
+      "stem": "DIGEST",
+      "word": "digestion",
+      "accepted": [
+        "digestion"
+      ],
+      "cefr": "B2",
+      "topic": "Food",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Fiber-rich vegetables support healthy ______.",
+      "grammar_note": "Add noun suffix '-ion'.",
+      "ipa": "/daɪˈdʒestʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_preserve",
+      "stem": "PRESERVE",
+      "word": "preservatives",
+      "accepted": [
+        "preservatives"
+      ],
+      "cefr": "B2",
+      "topic": "Food",
+      "target_pos": "noun (plural)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-atives",
+      "sentence": "Fresh homemade jam tastes great with zero artificial ______.",
+      "grammar_note": "Drop '-e' and add plural noun suffix '-atives'.",
+      "ipa": "/prɪˈzɜːrvətɪvz/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_flavor",
+      "stem": "FLAVOR",
+      "word": "flavorful",
+      "accepted": [
+        "flavorful",
+        "flavourful"
+      ],
+      "cefr": "B2",
+      "topic": "Food",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ful",
+      "sentence": "Simmering roasted garlic made the tomato sauce deeply ______.",
+      "grammar_note": "Add '-ful' (US 'flavorful' / UK 'flavourful' both accepted).",
+      "ipa": "/ˈfleɪvərfəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_automate",
+      "stem": "AUTOMATE",
+      "word": "automatically",
+      "accepted": [
+        "automatically"
+      ],
+      "cefr": "B2",
+      "topic": "Technology",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ic + -ally",
+      "sentence": "The smart thermostat ______ lowers heating when nobody is home.",
+      "grammar_note": "Form '-ic' + '-ally' -> automatically.",
+      "ipa": "/ˌɔːtəˈmætɪkli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_connect",
+      "stem": "CONNECT",
+      "word": "disconnected",
+      "accepted": [
+        "disconnected"
+      ],
+      "cefr": "B2",
+      "topic": "Technology",
+      "target_pos": "adjective/verb (negative)",
+      "prefix_hint": "dis-",
+      "suffix_hint": "-ed",
+      "sentence": "When lightning hit the tower, our Wi-Fi briefly ______.",
+      "grammar_note": "Add negative prefix 'dis-' + '-ed'.",
+      "ipa": "/ˌdɪskəˈnektɪd/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_endanger",
+      "stem": "DANGER",
+      "word": "endangered",
+      "accepted": [
+        "endangered"
+      ],
+      "cefr": "B2",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "en-",
+      "suffix_hint": "-ed",
+      "sentence": "Snow leopards remain an ______ mountain species.",
+      "grammar_note": "Add prefix 'en-' (put in danger) + '-ed'.",
+      "ipa": "/ɪnˈdeɪndʒərd/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_adapt",
+      "stem": "ADAPT",
+      "word": "adaptation",
+      "accepted": [
+        "adaptation"
+      ],
+      "cefr": "B2",
+      "topic": "Animals",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ation",
+      "sentence": "White winter fur is a clever Arctic fox ______.",
+      "grammar_note": "Add noun suffix '-ation'.",
+      "ipa": "/ˌædæpˈteɪʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_b2_employ",
+      "stem": "EMPLOY",
+      "word": "unemployment",
+      "accepted": [
+        "unemployment"
+      ],
+      "cefr": "B2",
+      "topic": "Career",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ment",
+      "sentence": "New clean-tech factories lowered local ______.",
+      "grammar_note": "Add 'un-' + '-ment'.",
+      "ipa": "/ˌʌnɪmˈplɔɪmənt/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_b2_qualify",
+      "stem": "QUALIFY",
+      "word": "qualifications",
+      "accepted": [
+        "qualifications"
+      ],
+      "cefr": "B2",
+      "topic": "Career",
+      "target_pos": "noun (plural)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ications",
+      "sentence": "Every applicant submitted their academic ______ before the interview.",
+      "grammar_note": "Change '-y' to '-ications'.",
+      "ipa": "/ˌkwɑːlɪfɪˈkeɪʃənz/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_responsible",
+      "stem": "RESPONSIBLE",
+      "word": "irresponsibility",
+      "accepted": [
+        "irresponsibility"
+      ],
+      "cefr": "C1",
+      "topic": "Mindset",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "ir-",
+      "suffix_hint": "-ility",
+      "sentence": "Leaving the campfire glowing in dry pine woods showed sheer ______.",
+      "grammar_note": "Prefix 'ir-' (before 'r') + change '-ble' to '-bility'.",
+      "ipa": "/ˌɪrɪˌspɑːnsəˈbɪləti/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_signify",
+      "stem": "SIGNIFY",
+      "word": "insignificant",
+      "accepted": [
+        "insignificant"
+      ],
+      "cefr": "C1",
+      "topic": "School",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-cant",
+      "sentence": "A 0.001-gram rounding error was statistically ______.",
+      "grammar_note": "Prefix 'in-' + change '-fy' to '-ficant'.",
+      "ipa": "/ˌɪnsɪɡˈnɪfɪkənt/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_vary",
+      "stem": "VARY",
+      "word": "invariably",
+      "accepted": [
+        "invariably"
+      ],
+      "cefr": "C1",
+      "topic": "Daily Life",
+      "target_pos": "adverb (negative stem)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-iably",
+      "sentence": "Whenever Dad cooks pancakes on Sunday, the dog ______ sits by the stove.",
+      "grammar_note": "Prefix 'in-' + change '-y' to '-iably' ('always / without change').",
+      "ipa": "/ɪnˈveriəbli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_explain",
+      "stem": "EXPLAIN",
+      "word": "inexplicable",
+      "accepted": [
+        "inexplicable"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-icable",
+      "sentence": "Engineers puzzled over an ______ drop in satellite signal strength.",
+      "grammar_note": "Negative prefix 'in-' + Latin root shift -> inexplicable.",
+      "ipa": "/ˌɪnɪkˈsplɪkəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_compare",
+      "stem": "COMPARE",
+      "word": "incomparable",
+      "accepted": [
+        "incomparable"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-able",
+      "sentence": "Standing on the rim of the Grand Canyon offers an ______ view.",
+      "grammar_note": "Prefix 'in-' + '-able' (beyond comparison).",
+      "ipa": "/ɪnˈkɑːmpərəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_believe",
+      "stem": "BELIEVE",
+      "word": "unbelievably",
+      "accepted": [
+        "unbelievably"
+      ],
+      "cefr": "C1",
+      "topic": "Daily Life",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ably",
+      "sentence": "The mountain lake looked ______ clear under the noon sun.",
+      "grammar_note": "Prefix 'un-' + drop '-e' -> '-ably'.",
+      "ipa": "/ˌʌnbɪˈliːvəbli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_enthusiasm",
+      "stem": "ENTHUSIASM",
+      "word": "enthusiastically",
+      "accepted": [
+        "enthusiastically"
+      ],
+      "cefr": "C1",
+      "topic": "Mindset",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-tic + -ally",
+      "sentence": "Both kids cheered ______ when their bridge model held ten bricks.",
+      "grammar_note": "Form '-tic' + '-ally': enthusiasm -> enthusiastically.",
+      "ipa": "/ɪnˌθuːziˈæstɪkli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_character",
+      "stem": "CHARACTER",
+      "word": "characteristically",
+      "accepted": [
+        "characteristically"
+      ],
+      "cefr": "C1",
+      "topic": "Mindset",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-istic + -ally",
+      "sentence": "Ever calm under pressure, she ______ checked her algebra step by step.",
+      "grammar_note": "Add '-istic' + '-ally'.",
+      "ipa": "/ˌkærəktəˈrɪstɪkli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_recognize",
+      "stem": "RECOGNIZE",
+      "word": "unrecognizable",
+      "accepted": [
+        "unrecognizable",
+        "unrecognisable"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "After the restoration, the dusty painting was ______—its colors glowed.",
+      "grammar_note": "Prefix 'un-' + drop '-e' + '-able'.",
+      "ipa": "/ʌnˈrekəɡnaɪzəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_replace",
+      "stem": "REPLACE",
+      "word": "irreplaceable",
+      "accepted": [
+        "irreplaceable"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "ir-",
+      "suffix_hint": "-able",
+      "sentence": "Ancient old-growth redwood forests are truly ______.",
+      "grammar_note": "Prefix 'ir-' (before 'r') + keep 'e' before '-able': irreplaceable.",
+      "ipa": "/ˌɪrɪˈpleɪsəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_reverse",
+      "stem": "REVERSE",
+      "word": "irreversible",
+      "accepted": [
+        "irreversible"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "ir-",
+      "suffix_hint": "-ible",
+      "sentence": "Wait too long and coral bleaching can cause ______ reef damage.",
+      "grammar_note": "Prefix 'ir-' + '-ible' (note '-ible', not '-able').",
+      "ipa": "/ˌɪrɪˈvɜːrsəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_logic",
+      "stem": "LOGIC",
+      "word": "illogical",
+      "accepted": [
+        "illogical"
+      ],
+      "cefr": "C1",
+      "topic": "School",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "il-",
+      "suffix_hint": "-al",
+      "sentence": "Skipping units in a physics equation leads to an ______ answer.",
+      "grammar_note": "Negative prefix 'il-' before 'l' + '-al'.",
+      "ipa": "/ɪˈlɑːdʒɪkəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_literate",
+      "stem": "LITERATE",
+      "word": "illiteracy",
+      "accepted": [
+        "illiteracy"
+      ],
+      "cefr": "C1",
+      "topic": "School",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "il-",
+      "suffix_hint": "-cy",
+      "sentence": "Expanding public libraries drastically lowered regional ______.",
+      "grammar_note": "Prefix 'il-' + change '-te' to '-cy'.",
+      "ipa": "/ɪˈlɪtərəsi/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_precise",
+      "stem": "PRECISE",
+      "word": "precision",
+      "accepted": [
+        "precision"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-sion",
+      "sentence": "Laser cutters carve microchips with sub-millimeter ______.",
+      "grammar_note": "Change '-se' to '-sion': precise -> precision.",
+      "ipa": "/prɪˈsɪʒən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_perceive",
+      "stem": "PERCEIVE",
+      "word": "perception",
+      "accepted": [
+        "perception"
+      ],
+      "cefr": "C1",
+      "topic": "Mindset",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ception",
+      "sentence": "Optical illusions trick our visual ______ of depth.",
+      "grammar_note": "Change '-ceive' to '-ception'.",
+      "ipa": "/pərˈsepʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_assume",
+      "stem": "ASSUME",
+      "word": "assumption",
+      "accepted": [
+        "assumption"
+      ],
+      "cefr": "C1",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-umption",
+      "sentence": "Always test an ______ with an experiment before trusting it.",
+      "grammar_note": "Change '-ume' to '-umption'.",
+      "ipa": "/əˈsʌmpʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_consume",
+      "stem": "CONSUME",
+      "word": "consumption",
+      "accepted": [
+        "consumption"
+      ],
+      "cefr": "C1",
+      "topic": "Food",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-umption",
+      "sentence": "Reducing daily sugar ______ improves long-term energy.",
+      "grammar_note": "Change '-ume' to '-umption': consume -> consumption.",
+      "ipa": "/kənˈsʌmpʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_sustain",
+      "stem": "SUSTAIN",
+      "word": "sustainable",
+      "accepted": [
+        "sustainable"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-able",
+      "sentence": "Wind farms offer a clean and ______ source of electricity.",
+      "grammar_note": "Add adjective suffix '-able'.",
+      "ipa": "/səˈsteɪnəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_renew",
+      "stem": "RENEW",
+      "word": "renewable",
+      "accepted": [
+        "renewable"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "adjective",
+      "prefix_hint": "re-",
+      "suffix_hint": "-able",
+      "sentence": "Solar and hydro power are vital ______ energy resources.",
+      "grammar_note": "Add '-able': renew -> renewable.",
+      "ipa": "/rɪˈnuːəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_exhaust",
+      "stem": "EXHAUST",
+      "word": "inexhaustible",
+      "accepted": [
+        "inexhaustible"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-ible",
+      "sentence": "Geothermal heat deep underground seems almost ______.",
+      "grammar_note": "Negative prefix 'in-' + '-ible' ('never running out').",
+      "ipa": "/ˌɪnɪɡˈzɔːstəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_predict",
+      "stem": "PREDICT",
+      "word": "unpredictable",
+      "accepted": [
+        "unpredictable"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "Solar storms can trigger ______ surges in radio noise.",
+      "grammar_note": "Prefix 'un-' + '-able'.",
+      "ipa": "/ˌʌnprɪˈdɪktəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_solve_c1",
+      "stem": "SOLVE",
+      "word": "insoluble",
+      "accepted": [
+        "insoluble"
+      ],
+      "cefr": "C1",
+      "topic": "Mindset",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-uble",
+      "sentence": "At first, Fermat's Last Theorem looked completely ______.",
+      "grammar_note": "Prefix 'in-' + Latin stem '-uble': solve -> insoluble.",
+      "ipa": "/ɪnˈsɑːljəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_benefit",
+      "stem": "BENEFIT",
+      "word": "beneficial",
+      "accepted": [
+        "beneficial"
+      ],
+      "cefr": "C1",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-icial",
+      "sentence": "Bilingual practice is hugely ______ for cognitive flexibility.",
+      "grammar_note": "Change '-fit' to '-ficial'.",
+      "ipa": "/ˌbenɪˈfɪʃəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_economy",
+      "stem": "ECONOMY",
+      "word": "economical",
+      "accepted": [
+        "economical"
+      ],
+      "cefr": "C1",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ical",
+      "sentence": "Electric trains are far more ______ than short-haul flights.",
+      "grammar_note": "Change '-y' to '-ical' (thrifty / efficient).",
+      "ipa": "/ˌekəˈnɑːmɪkəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_ambition",
+      "stem": "AMBITION",
+      "word": "ambitious",
+      "accepted": [
+        "ambitious"
+      ],
+      "cefr": "C1",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ious",
+      "sentence": "Building a satellite by age fifteen is an ______ goal.",
+      "grammar_note": "Change '-tion' to '-tious'.",
+      "ipa": "/æmˈbɪʃəs/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_innovate",
+      "stem": "INNOVATE",
+      "word": "innovative",
+      "accepted": [
+        "innovative"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive",
+      "sentence": "Young coders built an ______ sign-language translator app.",
+      "grammar_note": "Drop '-e' and add '-ive'.",
+      "ipa": "/ˈɪnəveɪtɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_collaborate",
+      "stem": "COLLABORATE",
+      "word": "collaboration",
+      "accepted": [
+        "collaboration"
+      ],
+      "cefr": "C1",
+      "topic": "Career",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Close ______ between biologists and programmers cracked protein folding.",
+      "grammar_note": "Drop '-e' and add '-ion'.",
+      "ipa": "/kəˌlæbəˈreɪʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_persuade",
+      "stem": "PERSUADE",
+      "word": "persuasive",
+      "accepted": [
+        "persuasive"
+      ],
+      "cefr": "C1",
+      "topic": "Mindset",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-sive",
+      "sentence": "Her debate speech used clear charts and ______ reasoning.",
+      "grammar_note": "Change '-de' to '-sive'.",
+      "ipa": "/pərˈsweɪsɪv/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_controversy",
+      "stem": "CONTROVERSY",
+      "word": "controversial",
+      "accepted": [
+        "controversial"
+      ],
+      "cefr": "C1",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ial",
+      "sentence": "Banning phones in schools remains a ______ policy debate.",
+      "grammar_note": "Change '-y' to '-ial'.",
+      "ipa": "/ˌkɑːntrəˈvɜːrʃəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_ordinary",
+      "stem": "ORDINARY",
+      "word": "extraordinary",
+      "accepted": [
+        "extraordinary"
+      ],
+      "cefr": "C1",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "extra-",
+      "suffix_hint": "(none)",
+      "sentence": "Octopuses show ______ problem-solving skill when opening jars.",
+      "grammar_note": "Add prefix 'extra-' (beyond ordinary).",
+      "ipa": "/ɪkˈstrɔːrdəneri/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_instinct",
+      "stem": "INSTINCT",
+      "word": "instinctively",
+      "accepted": [
+        "instinctively"
+      ],
+      "cefr": "C1",
+      "topic": "Animals",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive + -ly",
+      "sentence": "Newly hatched sea turtles ______ crawl toward moonlit waves.",
+      "grammar_note": "Add '-ive' + '-ly'.",
+      "ipa": "/ɪnˈstɪŋktɪvli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_fertile",
+      "stem": "FERTILE",
+      "word": "fertility",
+      "accepted": [
+        "fertility"
+      ],
+      "cefr": "C1",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ity",
+      "sentence": "Crop rotation naturally restores soil ______.",
+      "grammar_note": "Drop '-e' and add '-ity'.",
+      "ipa": "/fərˈtɪləti/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_nutrition",
+      "stem": "NUTRITION",
+      "word": "malnutrition",
+      "accepted": [
+        "malnutrition"
+      ],
+      "cefr": "C1",
+      "topic": "Food",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "mal-",
+      "suffix_hint": "(none)",
+      "sentence": "Balanced school lunches protect children against ______.",
+      "grammar_note": "Add prefix 'mal-' (bad/poor).",
+      "ipa": "/ˌmælnuˈtrɪʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_edible",
+      "stem": "EDIBLE",
+      "word": "inedible",
+      "accepted": [
+        "inedible"
+      ],
+      "cefr": "C1",
+      "topic": "Food",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "(none)",
+      "sentence": "Bitter wild acorns are ______ until carefully leached and roasted.",
+      "grammar_note": "Add negative prefix 'in-'.",
+      "ipa": "/ɪnˈedəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_ferment",
+      "stem": "FERMENT",
+      "word": "fermentation",
+      "accepted": [
+        "fermentation"
+      ],
+      "cefr": "C1",
+      "topic": "Food",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ation",
+      "sentence": "Yogurt relies on helpful bacteria driving natural ______.",
+      "grammar_note": "Add noun suffix '-ation'.",
+      "ipa": "/ˌfɜːrmenˈteɪʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_access",
+      "stem": "ACCESS",
+      "word": "inaccessible",
+      "accepted": [
+        "inaccessible"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-ible",
+      "sentence": "Without backup keys, encrypted drives become completely ______.",
+      "grammar_note": "Prefix 'in-' + '-ible' (note '-ible').",
+      "ipa": "/ˌɪnækˈsesəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c1_compatible",
+      "stem": "COMPATIBLE",
+      "word": "incompatible",
+      "accepted": [
+        "incompatible"
+      ],
+      "cefr": "C1",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "(none)",
+      "sentence": "Older chargers were ______ with the new USB-C port.",
+      "grammar_note": "Add negative prefix 'in-'.",
+      "ipa": "/ˌɪnkəmˈpætəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_migrate",
+      "stem": "MIGRATE",
+      "word": "migratory",
+      "accepted": [
+        "migratory"
+      ],
+      "cefr": "C1",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ory",
+      "sentence": "Arctic terns complete the longest ______ journey of any bird.",
+      "grammar_note": "Drop '-e' and add '-ory'.",
+      "ipa": "/ˈmaɪɡrətɔːri/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_threat",
+      "stem": "THREAT",
+      "word": "threatening",
+      "accepted": [
+        "threatening"
+      ],
+      "cefr": "C1",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-en + -ing",
+      "sentence": "A cobra's raised hood looks deeply ______ to predators.",
+      "grammar_note": "Add verb suffix '-en' + '-ing'.",
+      "ipa": "/ˈθretənɪŋ/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c1_clarify",
+      "stem": "CLARIFY",
+      "word": "clarification",
+      "accepted": [
+        "clarification"
+      ],
+      "cefr": "C1",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ication",
+      "sentence": "Two students raised their hands to ask for ______ on step four.",
+      "grammar_note": "Change '-y' to '-ication'.",
+      "ipa": "/ˌklærəfɪˈkeɪʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_precede",
+      "stem": "PRECEDE",
+      "word": "unprecedented",
+      "accepted": [
+        "unprecedented"
+      ],
+      "cefr": "C2",
+      "topic": "School",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ed",
+      "sentence": "The telescope captured ______ detail inside a distant nebula.",
+      "grammar_note": "Prefix 'un-' + drop '-e' -> '-ed' ('never done before').",
+      "ipa": "/ʌnˈpresɪdentɪd/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_reconcile",
+      "stem": "RECONCILE",
+      "word": "irreconcilable",
+      "accepted": [
+        "irreconcilable"
+      ],
+      "cefr": "C2",
+      "topic": "Mindset",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "ir-",
+      "suffix_hint": "-able",
+      "sentence": "Two ______ theories forced physicists to rethink gravity.",
+      "grammar_note": "Prefix 'ir-' (before 'r') + drop '-e' + '-able'.",
+      "ipa": "/ɪˌrekənˈsaɪləbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_dispute",
+      "stem": "DISPUTE",
+      "word": "indisputable",
+      "accepted": [
+        "indisputable"
+      ],
+      "cefr": "C2",
+      "topic": "School",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-able",
+      "sentence": "Fossilized footprints offered ______ evidence of early dinosaurs.",
+      "grammar_note": "Prefix 'in-' + drop '-e' + '-able' ('beyond doubt').",
+      "ipa": "/ˌɪndɪˈspjuːtəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_escape",
+      "stem": "ESCAPE",
+      "word": "inescapable",
+      "accepted": [
+        "inescapable"
+      ],
+      "cefr": "C2",
+      "topic": "Environment",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-able",
+      "sentence": "Rising sea levels present an ______ challenge for coastal cities.",
+      "grammar_note": "Prefix 'in-' + drop '-e' + '-able'.",
+      "ipa": "/ˌɪnɪˈskeɪpəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_proportion",
+      "stem": "PROPORTION",
+      "word": "disproportionate",
+      "accepted": [
+        "disproportionate"
+      ],
+      "cefr": "C2",
+      "topic": "School",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "dis-",
+      "suffix_hint": "-ate",
+      "sentence": "Tiny plankton play a ______ role in producing Earth's oxygen.",
+      "grammar_note": "Prefix 'dis-' + '-ate' ('far larger than its size').",
+      "ipa": "/ˌdɪsprəˈpɔːrʃənət/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_conceive",
+      "stem": "CONCEIVE",
+      "word": "inconceivable",
+      "accepted": [
+        "inconceivable"
+      ],
+      "cefr": "C2",
+      "topic": "Mindset",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "in-",
+      "suffix_hint": "-able",
+      "sentence": "To medieval sailors, flying across the Atlantic in six hours seemed ______.",
+      "grammar_note": "Prefix 'in-' + drop '-e' + '-able'.",
+      "ipa": "/ˌɪnkənˈsiːvəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_perish",
+      "stem": "PERISH",
+      "word": "nonperishable",
+      "accepted": [
+        "nonperishable"
+      ],
+      "cefr": "C2",
+      "topic": "Food",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "non-",
+      "suffix_hint": "-able",
+      "sentence": "Astronaut rations pack ______ freeze-dried meals.",
+      "grammar_note": "Prefix 'non-' + '-able'.",
+      "ipa": "/ˌnɑːnˈperɪʃəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_deteriorate",
+      "stem": "DETERIORATE",
+      "word": "deterioration",
+      "accepted": [
+        "deterioration"
+      ],
+      "cefr": "C2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Acid rain accelerated the ______ of limestone statues.",
+      "grammar_note": "Drop '-e' and add '-ion'.",
+      "ipa": "/dɪˌtɪriəˈreɪʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_interpret",
+      "stem": "INTERPRET",
+      "word": "misinterpretation",
+      "accepted": [
+        "misinterpretation"
+      ],
+      "cefr": "C2",
+      "topic": "Daily Life",
+      "target_pos": "noun (negative)",
+      "prefix_hint": "mis-",
+      "suffix_hint": "-ation",
+      "sentence": "Literal translation led to a comical ______ of the idiom.",
+      "grammar_note": "Prefix 'mis-' + '-ation'.",
+      "ipa": "/ˌmɪsɪnˌtɜːrprəˈteɪʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_estimate",
+      "stem": "ESTIMATE",
+      "word": "underestimated",
+      "accepted": [
+        "underestimated"
+      ],
+      "cefr": "C2",
+      "topic": "Career",
+      "target_pos": "verb (past)",
+      "prefix_hint": "under-",
+      "suffix_hint": "-ed",
+      "sentence": "Rivals badly ______ the twelve-year-old's endgame strategy.",
+      "grammar_note": "Prefix 'under-' + '-ed' ('judged too low').",
+      "ipa": "/ˌʌndərˈestɪmeɪtɪd/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_simplify",
+      "stem": "SIMPLE",
+      "word": "oversimplification",
+      "accepted": [
+        "oversimplification"
+      ],
+      "cefr": "C2",
+      "topic": "School",
+      "target_pos": "noun",
+      "prefix_hint": "over-",
+      "suffix_hint": "-ification",
+      "sentence": "Calling gravity 'just magnets' is a severe ______.",
+      "grammar_note": "Prefix 'over-' + simple -> -ification.",
+      "ipa": "/ˌoʊvərˌsɪmplɪfɪˈkeɪʃən/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_equivocal",
+      "stem": "EQUIVOCAL",
+      "word": "unequivocally",
+      "accepted": [
+        "unequivocally"
+      ],
+      "cefr": "C2",
+      "topic": "Mindset",
+      "target_pos": "adverb (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ly",
+      "sentence": "Every witness stated ______ that the flash came from the north.",
+      "grammar_note": "Prefix 'un-' + '-ly' ('leaving zero doubt').",
+      "ipa": "/ˌʌnɪˈkwɪvəkəli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_compromise",
+      "stem": "COMPROMISE",
+      "word": "uncompromising",
+      "accepted": [
+        "uncompromising"
+      ],
+      "cefr": "C2",
+      "topic": "Career",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-ing",
+      "sentence": "The watchmaker's ______ precision made every gear silent.",
+      "grammar_note": "Prefix 'un-' + drop '-e' + '-ing'.",
+      "ipa": "/ʌnˈkɑːmprəmaɪzɪŋ/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_remedy",
+      "stem": "REMEDY",
+      "word": "irremediable",
+      "accepted": [
+        "irremediable"
+      ],
+      "cefr": "C2",
+      "topic": "Environment",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "ir-",
+      "suffix_hint": "-iable",
+      "sentence": "Polluting ancient aquifers can inflict ______ harm.",
+      "grammar_note": "Prefix 'ir-' + change '-y' to '-iable'.",
+      "ipa": "/ˌɪrɪˈmiːdiəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_fathom",
+      "stem": "FATHOM",
+      "word": "unfathomable",
+      "accepted": [
+        "unfathomable"
+      ],
+      "cefr": "C2",
+      "topic": "Mindset",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "The sheer scale of two trillion galaxies feels almost ______.",
+      "grammar_note": "Prefix 'un-' + '-able' ('impossible to fully grasp').",
+      "ipa": "/ʌnˈfæðəməbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_break",
+      "stem": "BREAK",
+      "word": "unbreakable",
+      "accepted": [
+        "unbreakable"
+      ],
+      "cefr": "C2",
+      "topic": "Technology",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "Quantum encryption aims to build ______ communication links.",
+      "grammar_note": "Prefix 'un-' + '-able'.",
+      "ipa": "/ʌnˈbreɪkəbəl/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_reproach",
+      "stem": "REPROACH",
+      "word": "irreproachable",
+      "accepted": [
+        "irreproachable"
+      ],
+      "cefr": "C2",
+      "topic": "Mindset",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "ir-",
+      "suffix_hint": "-able",
+      "sentence": "Throughout the tournament, the team captain showed ______ sportsmanship.",
+      "grammar_note": "Prefix 'ir-' + '-able' ('beyond fault').",
+      "ipa": "/ˌɪrɪˈproʊtʃəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_exhaust_adv",
+      "stem": "EXHAUST",
+      "word": "exhaustively",
+      "accepted": [
+        "exhaustively"
+      ],
+      "cefr": "C2",
+      "topic": "School",
+      "target_pos": "adverb",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ive + -ly",
+      "sentence": "Researchers tested the bridge alloy ______ across extreme temperatures.",
+      "grammar_note": "Add '-ive' + '-ly'.",
+      "ipa": "/ɪɡˈzɔːstɪvli/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_emerge",
+      "stem": "EMERGE",
+      "word": "emergence",
+      "accepted": [
+        "emergence"
+      ],
+      "cefr": "C2",
+      "topic": "Animals",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ence",
+      "sentence": "Spring warmth triggers the synchronized ______ of millions of cicadas.",
+      "grammar_note": "Drop '-e' and add '-ence'.",
+      "ipa": "/ɪˈmɜːrdʒəns/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_extinct",
+      "stem": "EXTINCT",
+      "word": "extinction",
+      "accepted": [
+        "extinction"
+      ],
+      "cefr": "C2",
+      "topic": "Animals",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ion",
+      "sentence": "Habitat corridors help save shy pandas from ______.",
+      "grammar_note": "Add noun suffix '-ion'.",
+      "ipa": "/ɪkˈstɪŋkʃən/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_predator",
+      "stem": "PREDATOR",
+      "word": "predatory",
+      "accepted": [
+        "predatory"
+      ],
+      "cefr": "C2",
+      "topic": "Animals",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ory",
+      "sentence": "Owls possess silent wings built for ______ night hunting.",
+      "grammar_note": "Change '-or' to '-ory'.",
+      "ipa": "/ˈpredətɔːri/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_simulate",
+      "stem": "SIMULATE",
+      "word": "simulations",
+      "accepted": [
+        "simulations"
+      ],
+      "cefr": "C2",
+      "topic": "Technology",
+      "target_pos": "noun (plural)",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ions",
+      "sentence": "Aerospace engineers ran ten thousand wind-tunnel ______ overnight.",
+      "grammar_note": "Drop '-e' and add '-ions'.",
+      "ipa": "/ˌsɪmjəˈleɪʃənz/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_cipher",
+      "stem": "CIPHER",
+      "word": "decipherable",
+      "accepted": [
+        "decipherable"
+      ],
+      "cefr": "C2",
+      "topic": "Technology",
+      "target_pos": "adjective",
+      "prefix_hint": "de-",
+      "suffix_hint": "-able",
+      "sentence": "Once they spotted the frequency clue, the cipher became ______.",
+      "grammar_note": "Prefix 'de-' + '-able'.",
+      "ipa": "/dɪˈsaɪfərəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_nourish",
+      "stem": "NOURISH",
+      "word": "undernourished",
+      "accepted": [
+        "undernourished"
+      ],
+      "cefr": "C2",
+      "topic": "Food",
+      "target_pos": "adjective",
+      "prefix_hint": "under-",
+      "suffix_hint": "-ed",
+      "sentence": "Wilting seedlings in poor soil looked pale and ______.",
+      "grammar_note": "Prefix 'under-' + '-ed'.",
+      "ipa": "/ˌʌndərˈnɜːrɪʃt/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_pale",
+      "stem": "PALATE",
+      "word": "unpalatable",
+      "accepted": [
+        "unpalatable"
+      ],
+      "cefr": "C2",
+      "topic": "Food",
+      "target_pos": "adjective (negative)",
+      "prefix_hint": "un-",
+      "suffix_hint": "-able",
+      "sentence": "Burnt herbs made the otherwise promising stew completely ______.",
+      "grammar_note": "Prefix 'un-' + drop '-e' + '-able'.",
+      "ipa": "/ʌnˈpælətəbəl/",
+      "boss_eligible": true
+    },
+    {
+      "id": "wf_c2_persist",
+      "stem": "PERSIST",
+      "word": "persistence",
+      "accepted": [
+        "persistence"
+      ],
+      "cefr": "C2",
+      "topic": "Career",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ence",
+      "sentence": "Quiet ______ beats sudden bursts of luck in math competitions.",
+      "grammar_note": "Add noun suffix '-ence'.",
+      "ipa": "/pərˈsɪstəns/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_resilient",
+      "stem": "RESILIENT",
+      "word": "resilience",
+      "accepted": [
+        "resilience"
+      ],
+      "cefr": "C2",
+      "topic": "Environment",
+      "target_pos": "noun",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ence",
+      "sentence": "Mangrove roots give tropical coastlines remarkable storm ______.",
+      "grammar_note": "Change '-t' to '-ce': resilient -> resilience.",
+      "ipa": "/rɪˈzɪliəns/",
+      "boss_eligible": false
+    },
+    {
+      "id": "wf_c2_supervise",
+      "stem": "SUPERVISE",
+      "word": "supervisory",
+      "accepted": [
+        "supervisory"
+      ],
+      "cefr": "C2",
+      "topic": "Career",
+      "target_pos": "adjective",
+      "prefix_hint": "(none)",
+      "suffix_hint": "-ory",
+      "sentence": "She stepped into a ______ role mentoring younger lab interns.",
+      "grammar_note": "Drop '-e' and add '-ory'.",
+      "ipa": "/ˌsuːpərˈvaɪzəri/",
+      "boss_eligible": false
+    }
+  ]
+}

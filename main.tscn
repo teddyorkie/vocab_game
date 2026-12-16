@@ -87,7 +87,7 @@ text = "?"
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 26
-text = "ESL Anagram & Trivia"
+text = "WordSpark Arcade"
 
 [node name="BestStatsLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=1205982338]
 unique_name_in_owner = true
@@ -129,6 +129,38 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(118, 44)
 layout_mode = 2
 text = "⚙ Settings"
+
+[node name="GameFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox" unique_id=1441857560]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("2_dotted")
+pad_x = 18
+pad_y = 12
+border_color = Color(0.55, 0.96, 0.68, 0.78)
+
+[node name="GameHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/GameFrame" unique_id=1441857561]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+alignment = 1
+
+[node name="AnagramGameBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/GameFrame/GameHBox" unique_id=2061917730]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+button_pressed = true
+text = "🔤 Word Anagram"
+
+[node name="WordForgeGameBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/GameFrame/GameHBox" unique_id=2061917731]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "⚒️ Word Forge"
 
 [node name="ModeFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox" unique_id=1441857558]
 layout_mode = 2
@@ -526,9 +558,11 @@ theme_override_constants/v_separation = 6
 
 [node name="MetaLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/CluePanel/ClueSplit/ClueVBox/MetaHBox" unique_id=661425136]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "B1 • Mindset"
+autowrap_mode = 3
 
 [node name="DefinitionLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/CluePanel/ClueSplit/ClueVBox" unique_id=334333742]
 unique_name_in_owner = true
@@ -619,6 +653,7 @@ theme_override_constants/v_separation = 8
 alignment = 1
 
 [node name="TileBankFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=2099183779]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("2_dotted")
@@ -630,6 +665,47 @@ size_flags_horizontal = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 8
 alignment = 1
+
+[node name="WordForgeBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=2099183780]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="StemRow" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183781]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="StemTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox/StemRow" unique_id=2099183782]
+layout_mode = 2
+text = "Root Word:"
+
+[node name="StemBadgeLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox/StemRow" unique_id=2099183783]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "EXPECT"
+
+[node name="WordForgeHintLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183784]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.55, 0.96, 0.68, 1)
+text = "Hint appears here"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="WordForgeInput" type="LineEdit" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183785]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(260, 56)
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Type exact word form..."
+alignment = 1
+clear_button_enabled = true
 
 [node name="StatusBannerLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=691171592]
 unique_name_in_owner = true
