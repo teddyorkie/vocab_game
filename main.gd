@@ -18,13 +18,46 @@ const CEFR_ORDER: Array[String] = ["A1", "A2", "B1", "B2", "C1", "C2"]
 enum PlayMode { SOLO, HOST_MP, JOIN_MP }
 enum GameType { ANAGRAM, WORD_FORMATION }
 
-# Setup / Lobby nodes
+const GAME_CATALOG: Array[Dictionary] = [
+	{
+		"id": "anagram",
+		"type": GameType.ANAGRAM,
+		"icon": "🔤",
+		"title": "Word Anagram",
+		"badge": "A1–C2 • Tile Scramble",
+		"description": "Unscramble colorful letter tiles against the clock. Spot 2 extra decoy letters on Boss Rounds!",
+		"accent": Color(0.32, 0.88, 1.0),
+		"setup_features": {"cefr": true, "topic": true, "length": true, "timer": true, "auto_assist": true},
+	},
+	{
+		"id": "word_formation",
+		"type": GameType.WORD_FORMATION,
+		"icon": "⚒️",
+		"title": "Word Forge",
+		"badge": "B1–C2 • Type Word Forms",
+		"description": "Transform a root stem into the exact grammatical word that completes each sentence.",
+		"accent": Color(0.45, 0.96, 0.70),
+		"setup_features": {"cefr": true, "topic": true, "length": true, "timer": true, "auto_assist": true},
+	},
+]
+
+# Hub & Setup / Lobby nodes
 @onready var safe_margin: MarginContainer = %SafeMargin
 @onready var scroll_wrap: ScrollContainer = %ScrollWrap
+@onready var hub_view: PanelContainer = %HubView
+@onready var game_cards_grid: GridContainer = %GameCardsGrid
+@onready var hub_join_btn: Button = %HubJoinBtn
+@onready var back_to_hub_btn: Button = %BackToHubBtn
 @onready var setup_help_btn: Button = %SetupHelpBtn
 @onready var game_help_btn: Button = %GameHelpBtn
 @onready var setup_view: PanelContainer = %SetupView
+@onready var setup_title_label: Label = %TitleLabel
 @onready var filters_grid: GridContainer = %FiltersGrid
+@onready var cefr_cell: Control = %CefrCell
+@onready var topic_cell: Control = %TopicCell
+@onready var length_cell: Control = %LengthCell
+@onready var timer_duration_cell: Control = %TimerDurationCell
+@onready var auto_assist_cell: Control = %AutoAssistCell
 @onready var best_stats_label: Label = %BestStatsLabel
 @onready var sound_toggle_btn: Button = %SoundToggleBtn
 @onready var word_book_btn: Button = %WordBookBtn
@@ -34,9 +67,6 @@ enum GameType { ANAGRAM, WORD_FORMATION }
 @onready var solo_mode_btn: Button = %SoloModeBtn
 @onready var host_mode_btn: Button = %HostModeBtn
 @onready var join_mode_btn: Button = %JoinModeBtn
-@onready var game_frame: Control = %GameFrame
-@onready var anagram_game_btn: Button = %AnagramGameBtn
-@onready var word_forge_game_btn: Button = %WordForgeGameBtn
 @onready var cefr_option: MenuButton = %CefrOption
 @onready var topic_option: MenuButton = %TopicOption
 @onready var length_option: OptionButton = %LengthOption
@@ -197,6 +227,7 @@ var _relay_available := false
 var _rematch_cancelled_exit := false
 var _pending_decline_exit := false
 var _last_rematch_notice := ""
+var _hub_play_buttons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -218,9 +249,16 @@ func _ready() -> void:
 	boss_badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
 	setup_help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
 	game_help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+	hub_join_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+	word_forge_input.add_theme_stylebox_override("normal", GameUITheme.make_word_forge_input_style(false))
+	word_forge_input.add_theme_stylebox_override("focus", GameUITheme.make_word_forge_input_style(true))
+	word_forge_input.caret_blink = true
+	word_forge_input.caret_blink_interval = 0.55
+	word_forge_input.caret_force_displayed = true
 	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
 	_load_word_bank()
+	_build_game_select_hub()
 	_populate_setup_options()
 	_connect_ui_signals()
 	_connect_platform_and_network()
@@ -230,7 +268,7 @@ func _ready() -> void:
 	_refresh_best_stats_label()
 	_apply_safe_area_margins(Platform.get_safe_area_margins())
 	_set_play_mode(PlayMode.SOLO)
-	_show_screen(&"setup")
+	_show_screen(&"hub")
 	_handle_cli_args()
 
 
@@ -267,6 +305,7 @@ func _apply_responsive_sizing(scale_val: float) -> void:
 		summary_title_label,
 		confirm_title_label,
 		rematch_notice_title,
+		get_node_or_null("%HubTitleLabel") as Control,
 		get_node_or_null("%TitleLabel") as Control,
 		get_node_or_null("%HintPrefixLabel") as Control,
 	]
@@ -294,7 +333,7 @@ func _apply_responsive_sizing(scale_val: float) -> void:
 	var action_btns: Array[Control] = [
 		start_button, clear_button, hint_button, skip_button, check_button,
 		next_word_button, play_again_button, change_filters_button,
-		anagram_game_btn, word_forge_game_btn,
+		hub_join_btn, back_to_hub_btn,
 	]
 	for b: Control in action_btns:
 		if b != null and is_instance_valid(b):
@@ -309,6 +348,11 @@ func _apply_responsive_sizing(scale_val: float) -> void:
 	else:
 		_tile_min_size = Vector2(64, 64)
 		_tile_font_size = 28
+
+	if is_instance_valid(word_forge_input):
+		var wf_h := 88 if scale_val >= 1.50 else (82 if scale_val >= 1.32 else 74)
+		word_forge_input.custom_minimum_size = Vector2(280, wf_h)
+		word_forge_input.add_theme_font_size_override("font_size", _tile_font_size)
 
 	for slot_item: Dictionary in _slots:
 		var sbtn: Button = slot_item.get("btn") as Button
@@ -334,6 +378,7 @@ func _process(delta: float) -> void:
 		if _lockout_left <= 0.0:
 			status_banner_label.hide()
 			check_button.disabled = false
+			_focus_word_forge_input()
 
 	# In multiplayer, the server broadcasts authoritative time ticks and auto-assist events;
 	# clients interpolate locally between 0.25s sync packets.
@@ -669,11 +714,11 @@ func _populate_setup_options() -> void:
 
 
 func _connect_ui_signals() -> void:
+	hub_join_btn.pressed.connect(_open_join_from_hub)
+	back_to_hub_btn.pressed.connect(_on_back_to_hub_pressed)
 	solo_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.SOLO))
 	host_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.HOST_MP))
 	join_mode_btn.pressed.connect(_set_play_mode.bind(PlayMode.JOIN_MP))
-	anagram_game_btn.pressed.connect(_set_game_type.bind(GameType.ANAGRAM))
-	word_forge_game_btn.pressed.connect(_set_game_type.bind(GameType.WORD_FORMATION))
 	sound_toggle_btn.toggled.connect(_on_sound_toggled)
 	setup_help_btn.pressed.connect(_on_help_pressed.bind(setup_help_btn))
 	game_help_btn.pressed.connect(_on_help_pressed.bind(game_help_btn))
@@ -752,6 +797,7 @@ func _connect_platform_and_network() -> void:
 
 
 func _exit_tree() -> void:
+	_hub_play_buttons.clear()
 	if Platform.gpgs_status_changed.is_connected(_on_gpgs_status_changed):
 		Platform.gpgs_status_changed.disconnect(_on_gpgs_status_changed)
 
@@ -771,10 +817,12 @@ func _refresh_gpgs_buttons() -> void:
 func _handle_cli_args() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--host" in args:
+		_show_screen(&"setup")
 		_select_option_by_id(transport_option, MatchSession.TransportMode.LAN_ENET)
 		_set_play_mode(PlayMode.HOST_MP)
 		_on_create_room_pressed()
 	elif "--join" in args:
+		_show_screen(&"setup")
 		var idx := args.find("--join")
 		var addr := args[idx + 1] if idx + 1 < args.size() else "127.0.0.1"
 		_select_option_by_id(transport_option, MatchSession.TransportMode.LAN_ENET)
@@ -785,6 +833,7 @@ func _handle_cli_args() -> void:
 	else:
 		var deep_code: String = Platform.get_pending_deep_link_code()
 		if not deep_code.is_empty():
+			_show_screen(&"setup")
 			_select_option_by_id(transport_option, MatchSession.TransportMode.ONLINE_RELAY)
 			_on_transport_changed(transport_option.selected)
 			_set_play_mode(PlayMode.JOIN_MP)
@@ -862,9 +911,11 @@ func _on_local_viewport_resized() -> void:
 	if vp == null:
 		return
 	var w := vp.get_visible_rect().size.x
+	var grid_threshold := 600.0 if _last_font_scale >= 1.45 else 440.0
+	if game_cards_grid != null:
+		game_cards_grid.columns = 1 if w < 780.0 else 2
 	if filters_grid != null:
-		var threshold := 600.0 if _last_font_scale >= 1.45 else 440.0
-		filters_grid.columns = 1 if w < threshold else 2
+		filters_grid.columns = 1 if w < grid_threshold else 2
 	_update_clue_split_columns()
 
 
@@ -895,20 +946,130 @@ func _refresh_length_options(include_endless: bool) -> void:
 
 
 func _show_screen(which: StringName) -> void:
+	if hub_view != null:
+		hub_view.visible = (which == &"hub")
 	setup_view.visible = (which == &"setup")
 	game_view.visible = (which == &"game")
 	summary_view.visible = (which == &"summary")
 	if music_player != null:
-		if which == &"setup":
+		if which == &"hub" or which == &"setup":
 			if music_player.stream != null and not music_player.playing:
 				music_player.play()
 		elif music_player.playing:
 			music_player.stop()
 	match which:
+		&"hub":
+			var first_btn := _hub_play_buttons.get("anagram") as Button
+			if first_btn != null and is_instance_valid(first_btn):
+				first_btn.grab_focus()
 		&"setup":
-			start_button.grab_focus()
+			if _play_mode == PlayMode.JOIN_MP:
+				join_code_edit.grab_focus()
+			else:
+				start_button.grab_focus()
 		&"summary":
 			play_again_button.grab_focus()
+
+
+func _find_game_spec(game_id: String) -> Dictionary:
+	for item: Dictionary in GAME_CATALOG:
+		if str(item.get("id", "")) == game_id:
+			return item
+	return GAME_CATALOG[0]
+
+
+func _build_game_select_hub() -> void:
+	if game_cards_grid == null:
+		return
+	for child: Node in game_cards_grid.get_children():
+		game_cards_grid.remove_child(child)
+		child.queue_free()
+	_hub_play_buttons.clear()
+
+	for spec: Dictionary in GAME_CATALOG:
+		var gid := str(spec.get("id", ""))
+		var title := str(spec.get("title", ""))
+		var icon := str(spec.get("icon", ""))
+		var badge_txt := str(spec.get("badge", ""))
+		var desc_txt := str(spec.get("description", ""))
+		var accent := spec.get("accent", GameUITheme.COL_PANEL_BORDER) as Color
+
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", GameUITheme.make_game_card_style(accent))
+		var vb := VBoxContainer.new()
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_theme_constant_override("separation", 8)
+		card.add_child(vb)
+
+		var top_row := HBoxContainer.new()
+		top_row.add_theme_constant_override("separation", 8)
+		var name_lbl := Label.new()
+		name_lbl.text = "%s %s" % [icon, title]
+		name_lbl.custom_minimum_size = Vector2(120, 0)
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.add_theme_font_size_override("font_size", 22)
+		name_lbl.add_theme_color_override("font_color", accent)
+		top_row.add_child(name_lbl)
+
+		var help_btn := Button.new()
+		help_btn.text = "?"
+		help_btn.tooltip_text = "How to Play %s" % title
+		help_btn.custom_minimum_size = Vector2(40, 40)
+		help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+		help_btn.pressed.connect(_on_help_pressed.bind(null, gid))
+		top_row.add_child(help_btn)
+		vb.add_child(top_row)
+
+		var badge_lbl := Label.new()
+		badge_lbl.text = badge_txt
+		badge_lbl.custom_minimum_size = Vector2(140, 0)
+		badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		badge_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		badge_lbl.add_theme_font_size_override("font_size", 15)
+		badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
+		vb.add_child(badge_lbl)
+
+		var desc_lbl := Label.new()
+		desc_lbl.text = desc_txt
+		desc_lbl.custom_minimum_size = Vector2(160, 0)
+		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+		vb.add_child(desc_lbl)
+
+		var play_btn := Button.new()
+		play_btn.text = "Play %s →" % title
+		play_btn.custom_minimum_size = Vector2(180, 48)
+		play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		play_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		play_btn.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
+		play_btn.pressed.connect(_select_game_from_hub.bind(gid))
+		vb.add_child(play_btn)
+		_hub_play_buttons[gid] = play_btn
+
+		game_cards_grid.add_child(card)
+
+
+func _select_game_from_hub(game_id: String) -> void:
+	_set_game_type(game_type_from_id(game_id))
+	if _play_mode == PlayMode.JOIN_MP:
+		_set_play_mode(PlayMode.SOLO)
+	_show_screen(&"setup")
+
+
+func _open_join_from_hub() -> void:
+	_set_play_mode(PlayMode.JOIN_MP)
+	_show_screen(&"setup")
+
+
+func _on_back_to_hub_pressed() -> void:
+	if MatchSession.is_mp_active:
+		MatchSession.leave_room()
+	_set_play_mode(PlayMode.SOLO)
+	_show_screen(&"hub")
 
 
 func _set_play_mode(mode: PlayMode) -> void:
@@ -930,12 +1091,13 @@ func _set_play_mode(mode: PlayMode) -> void:
 		lobby_status_label.text = "Enter host room code or IP to join."
 		lobby_players_label.text = "Players: None"
 
-	game_frame.visible = (mode != PlayMode.JOIN_MP)
+	setup_help_btn.visible = (mode != PlayMode.JOIN_MP)
 	filters_grid.visible = (mode != PlayMode.JOIN_MP)
 	mp_lobby_panel.visible = (mode != PlayMode.SOLO)
 	host_controls_vbox.visible = (mode == PlayMode.HOST_MP)
 	join_controls_hbox.visible = (mode == PlayMode.JOIN_MP)
 	_refresh_length_options(mode == PlayMode.SOLO)
+	_refresh_setup_game_header()
 
 	var editable := (mode != PlayMode.JOIN_MP)
 	_set_settings_editable(editable)
@@ -997,13 +1159,36 @@ func _on_relay_availability_checked(available: bool, message: String) -> void:
 
 func _set_game_type(gt: GameType) -> void:
 	_game_type = gt
-	if anagram_game_btn != null:
-		anagram_game_btn.set_pressed_no_signal(gt == GameType.ANAGRAM)
-	if word_forge_game_btn != null:
-		word_forge_game_btn.set_pressed_no_signal(gt == GameType.WORD_FORMATION)
+	var spec := _find_game_spec(game_type_to_id(gt))
+	_apply_setup_visibility_for_game(spec)
+	_refresh_setup_game_header()
 	_rebuild_cefr_options_for_game(gt)
 	_rebuild_timer_options_for_game(gt)
 	_on_any_setting_changed(0)
+
+
+func _refresh_setup_game_header() -> void:
+	if setup_title_label == null:
+		return
+	if _play_mode == PlayMode.JOIN_MP:
+		setup_title_label.text = "🤝 Join Multiplayer Room"
+		return
+	var spec := _find_game_spec(game_type_to_id(_game_type))
+	setup_title_label.text = "%s %s" % [str(spec.get("icon", "")), str(spec.get("title", "Setup"))]
+
+
+func _apply_setup_visibility_for_game(spec: Dictionary) -> void:
+	var feat := spec.get("setup_features", {}) as Dictionary
+	if is_instance_valid(cefr_cell):
+		cefr_cell.visible = bool(feat.get("cefr", true))
+	if is_instance_valid(topic_cell):
+		topic_cell.visible = bool(feat.get("topic", true))
+	if is_instance_valid(length_cell):
+		length_cell.visible = bool(feat.get("length", true))
+	if is_instance_valid(timer_duration_cell):
+		timer_duration_cell.visible = bool(feat.get("timer", true))
+	if is_instance_valid(auto_assist_cell):
+		auto_assist_cell.visible = bool(feat.get("auto_assist", true))
 
 
 func _rebuild_cefr_options_for_game(gt: GameType) -> void:
@@ -1045,8 +1230,6 @@ func _rebuild_timer_options_for_game(gt: GameType) -> void:
 
 
 func _set_settings_editable(editable: bool) -> void:
-	anagram_game_btn.disabled = not editable
-	word_forge_game_btn.disabled = not editable
 	cefr_option.disabled = not editable
 	topic_option.disabled = not editable
 	length_option.disabled = not editable
@@ -1584,9 +1767,20 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 		_play_sfx(&"boss")
 
 	if is_wf:
-		word_forge_input.grab_focus()
+		_focus_word_forge_input()
+		_focus_word_forge_input.call_deferred()
 	elif not _tiles.is_empty():
 		(_tiles[0]["btn"] as Button).grab_focus()
+
+
+func _focus_word_forge_input() -> void:
+	if not _round_active or not _is_word_formation_active() or not is_instance_valid(word_forge_input):
+		return
+	if how_to_play_panel.visible or quit_confirm_overlay.visible or settings_panel.visible or word_book_panel.visible:
+		return
+	word_forge_input.editable = true
+	word_forge_input.grab_focus()
+	word_forge_input.caret_column = word_forge_input.text.length()
 
 
 func _apply_word_clues(entry: Dictionary) -> void:
@@ -1787,7 +1981,7 @@ func _on_clear_pressed() -> void:
 	_play_sfx(&"undo", 0.04)
 	if _is_word_formation_active():
 		word_forge_input.text = ""
-		word_forge_input.grab_focus()
+		_focus_word_forge_input()
 		return
 	for i: int in range(_slots.size()):
 		_release_slot(i)
@@ -2223,19 +2417,20 @@ func _on_confirm_quit_pressed() -> void:
 	_show_screen(&"setup")
 
 
-func _on_help_pressed(source_btn: Button = null) -> void:
+func _on_help_pressed(source_btn: Button = null, game_id_override: String = "") -> void:
 	_help_return_btn = source_btn
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-	how_to_play_panel.call("open_guide", 0)
+	var guide_id := game_id_override if not game_id_override.is_empty() else game_type_to_id(_game_type)
+	how_to_play_panel.call("open_guide", guide_id)
 
 
 func _on_help_closed() -> void:
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
 	if game_view.visible and _round_active:
-		if _is_word_formation_active() and is_instance_valid(word_forge_input):
-			word_forge_input.grab_focus()
+		if _is_word_formation_active():
+			_focus_word_forge_input()
 			return
 		for tile_item: Dictionary in _tiles:
 			if not bool(tile_item["used"]):

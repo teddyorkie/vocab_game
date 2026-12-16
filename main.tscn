@@ -61,6 +61,92 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 14
 
+[node name="HubView" type="PanelContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter" unique_id=370338330]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="HubVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView" unique_id=370338331]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="HubHeaderHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338332]
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 6
+
+[node name="HubTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=370338333]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "WordSpark Arcade"
+autowrap_mode = 3
+
+[node name="BestStatsLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=1205982338]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Best: 0 pts"
+
+[node name="SoundToggleBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=493983337]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 44)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "🔊 Sound ON"
+
+[node name="WordBookBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=493983338]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 44)
+layout_mode = 2
+text = "📖 Word Book"
+
+[node name="AchievementsBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=493983340]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+tooltip_text = "Play Games Achievements"
+text = "🏆"
+
+[node name="LeaderboardsBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=493983341]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(46, 44)
+layout_mode = 2
+tooltip_text = "Play Games Leaderboards"
+text = "📊"
+
+[node name="SettingsBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=493983339]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(118, 44)
+layout_mode = 2
+text = "⚙ Settings"
+
+[node name="HubPromptLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338334]
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Choose a game mode or join a live family room:"
+autowrap_mode = 3
+
+[node name="GameCardsGrid" type="GridContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338335]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 14
+columns = 2
+
+[node name="HubJoinBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338336]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(200, 52)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "🤝 Join Multiplayer Room"
+autowrap_mode = 3
+
 [node name="SetupView" type="PanelContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter" unique_id=370338329]
 unique_name_in_owner = true
 visible = false
@@ -76,6 +162,12 @@ layout_mode = 2
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 4
 
+[node name="BackToHubBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=1475991990]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(108, 46)
+layout_mode = 2
+text = "← Games"
+
 [node name="SetupHelpBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=1475991923]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(46, 46)
@@ -84,83 +176,13 @@ tooltip_text = "How to Play"
 text = "?"
 
 [node name="TitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=520974534]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 26
-text = "WordSpark Arcade"
-
-[node name="BestStatsLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=1205982338]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Best: 0 pts"
-
-[node name="SoundToggleBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983337]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(130, 44)
-layout_mode = 2
-toggle_mode = true
-button_pressed = true
-text = "🔊 Sound ON"
-
-[node name="WordBookBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983338]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(130, 44)
-layout_mode = 2
-text = "📖 Word Book"
-
-[node name="AchievementsBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983340]
-unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(46, 44)
-layout_mode = 2
-tooltip_text = "Play Games Achievements"
-text = "🏆"
-
-[node name="LeaderboardsBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983341]
-unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(46, 44)
-layout_mode = 2
-tooltip_text = "Play Games Leaderboards"
-text = "📊"
-
-[node name="SettingsBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/HeaderHBox" unique_id=493983339]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(118, 44)
-layout_mode = 2
-text = "⚙ Settings"
-
-[node name="GameFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox" unique_id=1441857560]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-script = ExtResource("2_dotted")
-pad_x = 18
-pad_y = 12
-border_color = Color(0.55, 0.96, 0.68, 0.78)
-
-[node name="GameHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/GameFrame" unique_id=1441857561]
-layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 8
-alignment = 1
-
-[node name="AnagramGameBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/GameFrame/GameHBox" unique_id=2061917730]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 48)
-layout_mode = 2
-size_flags_horizontal = 3
-toggle_mode = true
-button_pressed = true
 text = "🔤 Word Anagram"
-
-[node name="WordForgeGameBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/GameFrame/GameHBox" unique_id=2061917731]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 48)
-layout_mode = 2
-size_flags_horizontal = 3
-toggle_mode = true
-text = "⚒️ Word Forge"
+autowrap_mode = 3
 
 [node name="ModeFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox" unique_id=1441857558]
 layout_mode = 2
@@ -208,6 +230,7 @@ theme_override_constants/v_separation = 10
 columns = 2
 
 [node name="CefrCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=644757317]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
@@ -227,6 +250,7 @@ alignment = 0
 clip_text = true
 
 [node name="TopicCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1529769834]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
@@ -246,6 +270,7 @@ alignment = 0
 clip_text = true
 
 [node name="LengthCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=1776947048]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
@@ -263,6 +288,7 @@ clip_text = true
 fit_to_longest_item = false
 
 [node name="TimerDurationCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2064647443]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
@@ -281,6 +307,7 @@ clip_text = true
 fit_to_longest_item = false
 
 [node name="AutoAssistCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2067370513]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
@@ -700,11 +727,15 @@ autowrap_mode = 3
 
 [node name="WordForgeInput" type="LineEdit" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183785]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(260, 56)
+custom_minimum_size = Vector2(280, 76)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
 placeholder_text = "Type exact word form..."
 alignment = 1
+caret_blink = true
+caret_blink_interval = 0.55
+caret_force_displayed = true
 clear_button_enabled = true
 
 [node name="StatusBannerLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=691171592]

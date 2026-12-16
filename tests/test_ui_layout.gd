@@ -35,7 +35,10 @@ func _initialize() -> void:
 		await process_frame
 		await process_frame
 
-		# Check SetupView bounds & focus
+		# Check HubView & SetupView bounds & focus
+		failed += _check_viewport_ui(vp, ui, size, "HubView")
+		ui._select_game_from_hub("anagram")
+		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
 
 		# Check JoinRoom layout with room preview label visible
@@ -77,16 +80,15 @@ func _initialize() -> void:
 		ui.word_book_panel.close_btn.pressed.emit()
 		await process_frame
 
-		# Open & verify HowToPlayPanel across all 3 pages (opened from SetupHelpBtn)
-		ui._on_help_pressed(ui.setup_help_btn)
+		# Open & verify DRY 1-page HowToPlayPanel for Word Anagram and Word Forge
+		ui._on_help_pressed(ui.setup_help_btn, "anagram")
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP1")
-		ui.how_to_play_panel.next_btn.pressed.emit()
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayAnagram")
+		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP2")
-		ui.how_to_play_panel.next_btn.pressed.emit()
+		ui._on_help_pressed(ui.setup_help_btn, "word_formation")
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP3")
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayWordForge")
 		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
 
@@ -100,8 +102,7 @@ func _initialize() -> void:
 		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
 
 		# Switch to Word Forge hub mode & check active round + feedback bounds
-		ui._show_screen(&"setup")
-		ui._set_game_type(ui.GameType.WORD_FORMATION)
+		ui._select_game_from_hub("word_formation")
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
 		ui._on_start_pressed()
@@ -150,7 +151,7 @@ func _check_viewport_ui(vp: SubViewport, ui: Control, size: Vector2i, stage: Str
 				errors += 1
 				push_error("[%s] %s off-screen at %s: %s" % [stage, ui.get_path_to(c), size, rect])
 
-	if stage in ["SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayP1"] and vp.gui_get_focus_owner() == null:
+	if stage in ["HubView", "SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayAnagram", "HowToPlayWordForge"] and vp.gui_get_focus_owner() == null:
 		errors += 1
 		push_error("[%s] nothing has focus at %s" % [stage, size])
 	return errors

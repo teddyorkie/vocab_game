@@ -630,52 +630,63 @@ func test_how_to_play_modal() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# ? button sits left of ESL Anagram inside SetupView HeaderHBox, and inside GameView TopHudHBox
+	# 1. Opens on HubView; selecting Word Anagram navigates to SetupView with ? left of TitleLabel
+	assert_true(scene.hub_view.visible and not scene.setup_view.visible, "App starts on initial Game Select HubView")
+	scene._select_game_from_hub("anagram")
+	await process_frame
 	assert_true(scene.get_node_or_null("%GlobalTopBar") == null, "Standalone GlobalTopBar removed")
 	assert_true(scene.setup_help_btn.is_visible_in_tree() and scene.setup_help_btn.text == "?", "SetupHelpBtn visible on SetupView")
 	var title_lbl := scene.setup_help_btn.get_parent().get_node_or_null("TitleLabel") as Label
 	assert_true(title_lbl != null and scene.setup_help_btn.get_index() < title_lbl.get_index(), "SetupHelpBtn placed to the left of TitleLabel")
 
+	# 2. Word Anagram 1-page annotated guide: Boss decoys kept, Audio & Completed Review removed
 	scene.setup_help_btn.pressed.emit()
 	await process_frame
 	var panel: Control = scene.how_to_play_panel
 	assert_true(panel.visible, "HowToPlayPanel opens from SetupHelpBtn")
-	assert_eq(int(panel.call("get_page_count")), 3, "HowToPlayPanel has 3 pages")
-	assert_eq(str(panel.page_label.text), "Page 1 / 3", "Starts on Page 1 / 3")
-	assert_true(panel.prev_btn.disabled, "Back disabled on Page 1")
-	assert_true(panel.page1.visible and not panel.page2.visible and not panel.page3.visible, "Only Page 1 visible initially")
-
-	panel.next_btn.pressed.emit()
-	await process_frame
-	assert_eq(str(panel.page_label.text), "Page 2 / 3", "Advances to Page 2 / 3")
-	assert_true(panel.page2.visible and not panel.page1.visible, "Page 2 visible after Next")
-
-	panel.next_btn.pressed.emit()
-	await process_frame
-	assert_eq(str(panel.page_label.text), "Page 3 / 3", "Advances to Page 3 / 3")
-	assert_true(panel.page3.visible and panel.next_btn.disabled, "Page 3 visible and Next disabled")
+	assert_eq(int(panel.call("get_page_count")), 1, "HowToPlayPanel shrunk to 1 single annotated page")
+	assert_eq(str(panel.call("get_active_game_id")), "anagram", "Opens Word Anagram guide by default")
 
 	var extra_tags := 0
-	for n: Node in panel.page3.find_children("*", "Label", true, false):
-		if (n as Label).text == "Extra":
+	var guide_texts: Array[String] = []
+	for n: Node in panel.guide_content.find_children("*", "Label", true, false):
+		var txt := (n as Label).text
+		guide_texts.append(txt)
+		if txt == "Extra":
 			extra_tags += 1
-	assert_eq(extra_tags, 2, "Page 3 bonus round shows 2 Extra decoy letters")
-
-	panel.prev_btn.pressed.emit()
-	await process_frame
-	assert_eq(str(panel.page_label.text), "Page 2 / 3", "Back returns from Page 3 to Page 2")
+	var joined_anagram := "\n".join(guide_texts)
+	assert_eq(extra_tags, 2, "Anagram guide explains 2 Extra decoy tiles on Boss Round")
+	assert_true(joined_anagram.contains("BONUS ROUND"), "Anagram guide retains Boss Round explanation")
+	assert_true(not joined_anagram.contains("Completed Word Review") and not joined_anagram.contains("Audio"), "Removed Completed Word Review and Audio section from Anagram guide")
 
 	panel.close_btn.pressed.emit()
 	await process_frame
 	assert_true(not panel.visible, "HowToPlayPanel closes cleanly")
 
-	# Verify GameHelpBtn works inside GameView and reuses same HowToPlayPanel
+	# 3. Switching to Word Forge shows matching 1-page annotated Word Forge guide
+	scene._on_back_to_hub_pressed()
+	await process_frame
+	assert_true(scene.hub_view.visible, "Back to Games returns cleanly to HubView")
+	scene._select_game_from_hub("word_formation")
+	await process_frame
+	scene.setup_help_btn.pressed.emit()
+	await process_frame
+	assert_eq(str(panel.call("get_active_game_id")), "word_formation", "Setup ? opens Word Forge guide when Word Forge is active")
+	var wf_texts: Array[String] = []
+	for n: Node in panel.guide_content.find_children("*", "Label", true, false):
+		wf_texts.append((n as Label).text)
+	var joined_wf := "\n".join(wf_texts)
+	assert_true(joined_wf.contains("ROOT STEM:") and joined_wf.contains("Progressive Hints"), "Word Forge 1-page guide explains stem, typing box, and progressive hints")
+	panel.close_btn.pressed.emit()
+	await process_frame
+
+	# 4. GameHelpBtn inside GameView reuses the same 1-page guide
 	scene._on_start_pressed()
 	await process_frame
 	assert_true(scene.game_help_btn.is_visible_in_tree() and scene.game_help_btn.text == "?", "GameHelpBtn visible in GameView")
 	scene.game_help_btn.pressed.emit()
 	await process_frame
-	assert_true(panel.visible, "HowToPlayPanel opens from GameHelpBtn")
+	assert_true(panel.visible and str(panel.call("get_active_game_id")) == "word_formation", "GameHelpBtn opens matching active game guide")
 	panel.close_btn.pressed.emit()
 	await process_frame
 
@@ -965,12 +976,24 @@ func test_word_formation_hub_mode() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# 1. Hub switch updates CEFR list to B1..C2 and timer presets to 30/45/60s (default 45s)
+	# 1. Hub renders game catalog + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s
+	assert_true(scene.hub_view.visible and scene.game_cards_grid.get_child_count() == 2, "HubView renders 2 game cards from catalog")
+	scene.hub_join_btn.pressed.emit()
+	await process_frame
+	assert_true(scene.setup_view.visible and scene._play_mode == scene.PlayMode.JOIN_MP, "Hub Join button opens SetupView in JOIN_MP")
+	scene.back_to_hub_btn.pressed.emit()
+	await process_frame
+	assert_true(scene.hub_view.visible and scene._play_mode == scene.PlayMode.SOLO, "Back button returns to HubView and resets to Solo")
+
+	(scene._hub_play_buttons["anagram"] as Button).pressed.emit()
+	await process_frame
 	scene.toggle_filter_option(scene.cefr_option, 1)  # select A1 in Anagram first
 	assert_true(scene.get_cefr_selection().has("A1"), "Anagram starts allowing A1")
-	scene.word_forge_game_btn.pressed.emit()
+	scene.back_to_hub_btn.pressed.emit()
 	await process_frame
-	assert_eq(scene._game_type, scene.GameType.WORD_FORMATION, "Word Forge hub button selects WORD_FORMATION")
+	(scene._hub_play_buttons["word_formation"] as Button).pressed.emit()
+	await process_frame
+	assert_eq(scene._game_type, scene.GameType.WORD_FORMATION, "Word Forge hub card selects WORD_FORMATION")
 	assert_eq(scene._cefr_items, ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
 	assert_true(not scene.get_cefr_selection().has("A1"), "Switching to Word Forge strips A1 from selection")
 
@@ -984,12 +1007,15 @@ func test_word_formation_hub_mode() -> bool:
 	assert_eq(str(wf_settings.get("game_type", "")), "word_formation", "Settings serialize game_type word_formation")
 	assert_true(mp_session.format_settings_summary(wf_settings).begins_with("Word Forge"), "Settings summary identifies Word Forge")
 
-	# 2. Start Solo Word Forge round: Part of speech hidden initially, typed input visible
+	# 2. Start Solo Word Forge round: prominent blinking-cursor typing box, POS hidden initially
 	scene._on_start_pressed()
 	await process_frame
 	assert_true(scene.word_forge_box.visible and not scene.tile_bank_frame.visible, "Word Forge shows typed box and hides tile bank")
 	assert_true(not scene.answer_slots_flow.visible and not scene.hint_row.visible, "Word Forge hides Anagram slot and hint letter rows")
 	assert_true(not scene.secondary_clue_label.visible and not scene.word_forge_hint_label.visible, "POS stays hidden initially before hint or 25% time")
+	assert_true(scene.word_forge_input.caret_blink and scene.word_forge_input.caret_force_displayed, "Word Forge input enables prominent blinking cursor")
+	assert_true(scene.word_forge_input.custom_minimum_size.y >= 72.0, "Word Forge input uses larger hero minimum height")
+	assert_true(scene.word_forge_input.has_focus(), "Word Forge input grabs focus cleanly at turn start")
 
 	# 3. Progressive hints: Hint button Tier 1 POS, timed 50% Affix, timed 75% Pattern
 	scene._on_hint_pressed()
