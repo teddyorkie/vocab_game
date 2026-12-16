@@ -53,14 +53,14 @@ const GUIDE_SPECS := {
 			{
 				"num": "3",
 				"color": Color(0.45, 0.96, 0.70),
-				"label": "Root Stem & Typing Box",
-				"text": "Change the ROOT STEM (e.g. COMFORT → uncomfortable) inside the main glowing typing box where the cursor blinks, then tap Check or press Enter.",
+				"label": "Stem Bracket & Typing Box",
+				"text": "Change the yellow uppercase word beside ______ (e.g. [COMFORT] → uncomfortable) inside the large box with the blinking cursor, then press Enter or Check.",
 			},
 			{
 				"num": "4",
 				"color": Color(1.0, 0.86, 0.30),
 				"label": "Progressive Hints",
-				"text": "Part of speech stays hidden at start and unlocks in stages: 25% elapsed (Part of Speech) → 50% (Prefix/Suffix) → 75% (Pattern). Solo Hint advances stages manually; disabled in Multiplayer.",
+				"text": "Part of speech unlocks at 25% time elapsed (or tap Solo Hint once to show Part of Speech early; disabled in Multiplayer), followed by Prefix/Suffix (50%) and Pattern (75%).",
 			},
 		],
 	},
@@ -235,11 +235,13 @@ func _populate_word_forge_snapshot(board: VBoxContainer, callouts: Array) -> voi
 	badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
 	clue_card.add_child(badge)
 
-	var sent := Label.new()
-	sent.text = "WORD FORGE • B1 — Sitting on the hard bench felt quite ______."
+	var sent := RichTextLabel.new()
+	sent.bbcode_enabled = true
+	sent.fit_content = true
+	sent.scroll_active = false
+	sent.text = "WORD FORGE • B1 — Sitting on the hard bench felt quite ______ [b][color=#FFD166][COMFORT][/color][/b]."
 	sent.custom_minimum_size = Vector2(160, 0)
 	sent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sent.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	clue_card.add_child(sent)
 	board.add_child(_annotate_row("2", _callout_color(callouts, 1), clue_card))
 
@@ -248,9 +250,9 @@ func _populate_word_forge_snapshot(board: VBoxContainer, callouts: Array) -> voi
 	input_card.add_theme_constant_override("separation", 6)
 
 	var stem_lbl := Label.new()
-	stem_lbl.text = "ROOT STEM: COMFORT"
+	stem_lbl.text = "Type exact word form..."
 	stem_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stem_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
+	stem_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
 	input_card.add_child(stem_lbl)
 
 	var mock_input := PanelContainer.new()

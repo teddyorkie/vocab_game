@@ -600,6 +600,19 @@ theme_override_font_sizes/font_size = 22
 text = "Definition appears here."
 autowrap_mode = 3
 
+[node name="SentenceClueRich" type="RichTextLabel" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/CluePanel/ClueSplit/ClueVBox" unique_id=334333743]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/normal_font_size = 22
+theme_override_font_sizes/bold_font_size = 22
+bbcode_enabled = true
+text = "Sentence with ______ [b][color=#FFD166][STEM][/color][/b]."
+fit_content = true
+scroll_active = false
+
 [node name="SecondaryClueLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/CluePanel/ClueSplit/ClueVBox" unique_id=938284942]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 0)
@@ -706,10 +719,11 @@ alignment = 1
 
 [node name="StemTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox/StemRow" unique_id=2099183782]
 layout_mode = 2
-text = "Root Word:"
+text = "Type exact word form..."
 
 [node name="StemBadgeLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox/StemRow" unique_id=2099183783]
 unique_name_in_owner = true
+visible = false
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
 text = "EXPECT"
@@ -730,8 +744,8 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(280, 76)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/caret_width = 4
 theme_override_font_sizes/font_size = 28
-placeholder_text = "Type exact word form..."
 alignment = 1
 caret_blink = true
 caret_blink_interval = 0.55

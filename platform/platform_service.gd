@@ -175,6 +175,7 @@ func default_settings() -> Dictionary:
 		"reduce_motion": false,
 		"large_text": false,
 		"relay_url": DEFAULT_RELAY_URL,
+		"player_name": "Player 1",
 	}
 
 
@@ -183,6 +184,20 @@ func get_settings() -> Dictionary:
 		_cached_stats = load_stats()
 	var s: Dictionary = _cached_stats.get("settings", default_settings())
 	return s.duplicate(true)
+
+
+func get_saved_player_name() -> String:
+	var saved := str(get_settings().get("player_name", "Player 1")).strip_edges()
+	return saved if not saved.is_empty() else "Player 1"
+
+
+func set_saved_player_name(pname: String) -> void:
+	var clean := pname.strip_edges()
+	if clean.length() > 24:
+		clean = clean.substr(0, 24).strip_edges()
+	if clean.is_empty() or clean == get_saved_player_name():
+		return
+	update_settings({"player_name": clean})
 
 
 func get_saved_relay_url() -> String:

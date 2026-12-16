@@ -675,8 +675,10 @@ func test_how_to_play_modal() -> bool:
 	var wf_texts: Array[String] = []
 	for n: Node in panel.guide_content.find_children("*", "Label", true, false):
 		wf_texts.append((n as Label).text)
+	for n: Node in panel.guide_content.find_children("*", "RichTextLabel", true, false):
+		wf_texts.append((n as RichTextLabel).text)
 	var joined_wf := "\n".join(wf_texts)
-	assert_true(joined_wf.contains("ROOT STEM:") and joined_wf.contains("Progressive Hints"), "Word Forge 1-page guide explains stem, typing box, and progressive hints")
+	assert_true(joined_wf.contains("[COMFORT]") and joined_wf.contains("Type exact word form...") and joined_wf.contains("Progressive Hints"), "Word Forge 1-page guide explains bracket stem, typing prompt, and progressive hints")
 	panel.close_btn.pressed.emit()
 	await process_frame
 
@@ -976,7 +978,22 @@ func test_word_formation_hub_mode() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# 1. Hub renders game catalog + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s
+	# 0. Player name persists across Host/Join and scene reloads
+	var platform: Node = root.get_node("Platform")
+	var prev_saved_name := str(platform.call("get_saved_player_name"))
+	scene.player_name_edit.text = "DadChamp"
+	scene._on_player_name_focus_exited()
+	assert_eq(str(platform.call("get_saved_player_name")), "DadChamp", "Player name saved cleanly on focus exit")
+	var reloaded_scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(reloaded_scene)
+	await process_frame
+	assert_eq(reloaded_scene.player_name_edit.text, "DadChamp", "Saved player name pre-populates Host/Join input on launch")
+	reloaded_scene.queue_free()
+	await process_frame
+	platform.call("update_settings", {"player_name": prev_saved_name})
+	scene.player_name_edit.text = prev_saved_name
+
+	# 1. Hub renders game catalog + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s, hiding Auto Assist
 	assert_true(scene.hub_view.visible and scene.game_cards_grid.get_child_count() == 2, "HubView renders 2 game cards from catalog")
 	scene.hub_join_btn.pressed.emit()
 	await process_frame
@@ -987,6 +1004,7 @@ func test_word_formation_hub_mode() -> bool:
 
 	(scene._hub_play_buttons["anagram"] as Button).pressed.emit()
 	await process_frame
+	assert_true(scene.auto_assist_cell.visible, "Anagram keeps Auto-Assist Letters filter visible")
 	scene.toggle_filter_option(scene.cefr_option, 1)  # select A1 in Anagram first
 	assert_true(scene.get_cefr_selection().has("A1"), "Anagram starts allowing A1")
 	scene.back_to_hub_btn.pressed.emit()
@@ -994,6 +1012,7 @@ func test_word_formation_hub_mode() -> bool:
 	(scene._hub_play_buttons["word_formation"] as Button).pressed.emit()
 	await process_frame
 	assert_eq(scene._game_type, scene.GameType.WORD_FORMATION, "Word Forge hub card selects WORD_FORMATION")
+	assert_true(not scene.auto_assist_cell.visible, "Word Forge hides Auto-Assist Letters setup filter")
 	assert_eq(scene._cefr_items, ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
 	assert_true(not scene.get_cefr_selection().has("A1"), "Switching to Word Forge strips A1 from selection")
 
@@ -1007,20 +1026,29 @@ func test_word_formation_hub_mode() -> bool:
 	assert_eq(str(wf_settings.get("game_type", "")), "word_formation", "Settings serialize game_type word_formation")
 	assert_true(mp_session.format_settings_summary(wf_settings).begins_with("Word Forge"), "Settings summary identifies Word Forge")
 
-	# 2. Start Solo Word Forge round: prominent blinking-cursor typing box, POS hidden initially
+	# 2. Start Solo Word Forge round: prominent cursor, yellow [STEM] beside ______, prompt text above box
 	scene._on_start_pressed()
 	await process_frame
 	assert_true(scene.word_forge_box.visible and not scene.tile_bank_frame.visible, "Word Forge shows typed box and hides tile bank")
 	assert_true(not scene.answer_slots_flow.visible and not scene.hint_row.visible, "Word Forge hides Anagram slot and hint letter rows")
 	assert_true(not scene.secondary_clue_label.visible and not scene.word_forge_hint_label.visible, "POS stays hidden initially before hint or 25% time")
+	assert_true(scene.sentence_clue_rich.visible and not scene.definition_label.visible, "Word Forge renders sentence clue via RichTextLabel")
+	var cur_stem_up := str(scene._current_entry.get("stem", "")).to_upper()
+	assert_true(scene.sentence_clue_rich.text.contains("______ [b][color=#FFD166][%s][/color][/b]" % cur_stem_up), "Sentence shows uppercase yellow bracketed root word beside blank")
+	assert_eq(scene.word_forge_input.placeholder_text, "", "Typing box clears placeholder so blinking caret is immediately visible")
 	assert_true(scene.word_forge_input.caret_blink and scene.word_forge_input.caret_force_displayed, "Word Forge input enables prominent blinking cursor")
 	assert_true(scene.word_forge_input.custom_minimum_size.y >= 72.0, "Word Forge input uses larger hero minimum height")
 	assert_true(scene.word_forge_input.has_focus(), "Word Forge input grabs focus cleanly at turn start")
 
-	# 3. Progressive hints: Hint button Tier 1 POS, timed 50% Affix, timed 75% Pattern
+	# 3. Solo Hint clickable ONCE for Part of Speech only; timed hints reveal Affix (50%) & Pattern (75%)
+	assert_true(not scene.hint_button.disabled, "Solo Hint starts enabled in Word Forge")
 	scene._on_hint_pressed()
-	assert_eq(scene._wf_hint_tier, 1, "First Solo Hint unlocks Tier 1 Part of Speech")
+	assert_eq(scene._wf_hint_tier, 1, "Single Solo Hint unlocks Tier 1 Part of Speech")
 	assert_true(scene.word_forge_hint_label.visible and scene.word_forge_hint_label.text.contains("Part of speech:"), "Tier 1 displays target Part of Speech")
+	assert_true(scene.hint_button.disabled, "Solo Hint disables immediately after showing Part of Speech (1 click max)")
+	scene._on_hint_pressed()
+	assert_eq(scene._wf_hint_tier, 1, "Extra Solo Hint click ignored once POS is shown")
+	assert_true(scene.word_forge_input.has_focus(), "Focus returns to Word Forge input after clicking Hint")
 
 	scene._time_left = scene._total_time * 0.49
 	scene._process(0.02)
@@ -1031,7 +1059,6 @@ func test_word_formation_hub_mode() -> bool:
 	scene._process(0.02)
 	assert_eq(scene._wf_hint_tier, 3, "Crossing 75% elapsed auto-unlocks Tier 3 Pattern hint")
 	assert_true(scene.word_forge_hint_label.text.contains("Pattern:"), "Tier 3 displays Pattern hint")
-	assert_true(scene.hint_button.disabled, "Hint button disabled once Tier 3 reached")
 
 	# 4. Alias matching & wrong guess 2.0s lockout
 	var alias_entry := {

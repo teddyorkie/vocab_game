@@ -123,7 +123,7 @@ func _process(delta: float) -> void:
 	var game_type := str(host_settings.get("game_type", "anagram"))
 	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
 	if game_type == "word_formation":
-		if auto_assist_mode != "off" and _round_total_time > 0.0:
+		if _round_total_time > 0.0:
 			var elapsed := _round_total_time - _round_time_left
 			if _wf_next_hint_tier == 1 and elapsed >= _round_total_time * 0.25:
 				_trigger_wf_hint_tier(1, "pos")

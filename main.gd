@@ -37,7 +37,7 @@ const GAME_CATALOG: Array[Dictionary] = [
 		"badge": "B1–C2 • Type Word Forms",
 		"description": "Transform a root stem into the exact grammatical word that completes each sentence.",
 		"accent": Color(0.45, 0.96, 0.70),
-		"setup_features": {"cefr": true, "topic": true, "length": true, "timer": true, "auto_assist": true},
+		"setup_features": {"cefr": true, "topic": true, "length": true, "timer": true, "auto_assist": false},
 	},
 ]
 
@@ -107,6 +107,7 @@ const GAME_CATALOG: Array[Dictionary] = [
 @onready var clue_split: GridContainer = %ClueSplit
 @onready var meta_label: Label = %MetaLabel
 @onready var definition_label: Label = %DefinitionLabel
+@onready var sentence_clue_rich: RichTextLabel = %SentenceClueRich
 @onready var secondary_clue_label: Label = %SecondaryClueLabel
 @onready var hint_row: HBoxContainer = %HintRow
 @onready var hint_letters_flow: HFlowContainer = %HintLettersFlow
@@ -252,6 +253,8 @@ func _ready() -> void:
 	hub_join_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
 	word_forge_input.add_theme_stylebox_override("normal", GameUITheme.make_word_forge_input_style(false))
 	word_forge_input.add_theme_stylebox_override("focus", GameUITheme.make_word_forge_input_style(true))
+	word_forge_input.add_theme_color_override("caret_color", Color(1.0, 0.90, 0.25))
+	word_forge_input.add_theme_constant_override("caret_width", 4)
 	word_forge_input.caret_blink = true
 	word_forge_input.caret_blink_interval = 0.55
 	word_forge_input.caret_force_displayed = true
@@ -264,6 +267,7 @@ func _ready() -> void:
 	_connect_platform_and_network()
 
 	_stats = Platform.load_stats()
+	player_name_edit.text = Platform.get_saved_player_name()
 	relay_url_edit.text = Platform.get_saved_relay_url()
 	_refresh_best_stats_label()
 	_apply_safe_area_margins(Platform.get_safe_area_margins())
@@ -353,6 +357,10 @@ func _apply_responsive_sizing(scale_val: float) -> void:
 		var wf_h := 88 if scale_val >= 1.50 else (82 if scale_val >= 1.32 else 74)
 		word_forge_input.custom_minimum_size = Vector2(280, wf_h)
 		word_forge_input.add_theme_font_size_override("font_size", _tile_font_size)
+	if is_instance_valid(sentence_clue_rich):
+		var clue_sz := roundi(22.0 * ratio)
+		sentence_clue_rich.add_theme_font_size_override("normal_font_size", clue_sz)
+		sentence_clue_rich.add_theme_font_size_override("bold_font_size", clue_sz)
 
 	for slot_item: Dictionary in _slots:
 		var sbtn: Button = slot_item.get("btn") as Button
@@ -389,7 +397,7 @@ func _process(delta: float) -> void:
 	if not MatchSession.is_mp_active:
 		var auto_mode := str(_active_settings.get("auto_assist_mode", "random"))
 		if _is_word_formation_active():
-			if auto_mode != "off" and _total_time > 0.0:
+			if _total_time > 0.0:
 				var frac_elapsed := (_total_time - _time_left) / _total_time
 				if _wf_hint_tier < 1 and frac_elapsed >= 0.25:
 					_trigger_solo_wf_auto_assist(1)
@@ -740,6 +748,8 @@ func _connect_ui_signals() -> void:
 	create_room_btn.pressed.connect(_on_create_room_pressed)
 	copy_code_btn.pressed.connect(_on_copy_code_pressed)
 	player_name_edit.focus_entered.connect(_on_setup_edit_focus_entered.bind(player_name_edit))
+	player_name_edit.text_submitted.connect(_on_player_name_submitted)
+	player_name_edit.focus_exited.connect(_on_player_name_focus_exited)
 	relay_url_edit.focus_entered.connect(_on_setup_edit_focus_entered.bind(relay_url_edit))
 	join_code_edit.focus_entered.connect(_on_setup_edit_focus_entered.bind(join_code_edit))
 	word_forge_input.focus_entered.connect(_on_setup_edit_focus_entered.bind(word_forge_input))
@@ -1353,11 +1363,12 @@ func _gather_settings() -> Dictionary:
 	var length := length_option.get_item_id(length_option.selected)
 	var timer_sec := timer_duration_option.get_item_id(timer_duration_option.selected)
 	var auto_id := auto_assist_option.get_item_id(auto_assist_option.selected)
-	var auto_mode := "off"
-	if auto_id == 1:
-		auto_mode = "random"
-	elif auto_id == 2:
-		auto_mode = "semi_order"
+	var auto_mode := "timed" if _game_type == GameType.WORD_FORMATION else "off"
+	if _game_type != GameType.WORD_FORMATION:
+		if auto_id == 1:
+			auto_mode = "random"
+		elif auto_id == 2:
+			auto_mode = "semi_order"
 	return {
 		"game_type": game_type_to_id(_game_type),
 		"cefr": cefr_val,
@@ -1482,7 +1493,23 @@ func _refresh_transport_ui() -> void:
 		join_code_edit.placeholder_text = "Enter 6-char Relay Code (e.g. K9X4M2)" if is_relay else "Enter Room Code or IP (e.g. 127.0.0.1)"
 
 
+func _on_player_name_submitted(_text: String) -> void:
+	_persist_player_name()
+
+
+func _on_player_name_focus_exited() -> void:
+	_persist_player_name()
+
+
+func _persist_player_name() -> void:
+	Platform.set_saved_player_name(player_name_edit.text)
+	var saved := Platform.get_saved_player_name()
+	if not player_name_edit.text.strip_edges().is_empty():
+		player_name_edit.text = saved
+
+
 func _on_create_room_pressed() -> void:
+	_persist_player_name()
 	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
 	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
 		room_code_label.text = "Code: Checking server..."
@@ -1574,6 +1601,7 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 
 
 func _on_join_room_pressed() -> void:
+	_persist_player_name()
 	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
 	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
 		Platform.set_saved_relay_url(relay_url_edit.text)
@@ -1756,8 +1784,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_apply_word_clues(entry)
 	_rebuild_slots_and_tiles(scrambled)
 	if is_wf:
-		var stem_up := str(entry.get("stem", "")).to_upper()
-		stem_badge_label.text = ("⚡ BOSS STEM: %s" if is_boss else "ROOT STEM: %s") % stem_up
+		stem_badge_label.hide()
 		word_forge_hint_label.text = ""
 		word_forge_hint_label.hide()
 		word_forge_input.text = ""
@@ -1780,16 +1807,25 @@ func _focus_word_forge_input() -> void:
 		return
 	word_forge_input.editable = true
 	word_forge_input.grab_focus()
+	word_forge_input.edit()
 	word_forge_input.caret_column = word_forge_input.text.length()
 
 
 func _apply_word_clues(entry: Dictionary) -> void:
 	if _is_word_formation_active():
 		meta_label.text = "WORD FORGE • %s • %s" % [str(entry.get("cefr", "")), str(entry.get("topic", ""))]
-		definition_label.text = str(entry.get("sentence", ""))
-		definition_label.show()
+		definition_label.hide()
+		var raw_sent := str(entry.get("sentence", ""))
+		var stem_up := str(entry.get("stem", "")).to_upper()
+		var stem_tag := "[b][color=#FFD166][%s][/color][/b]" % stem_up
+		if raw_sent.contains("______"):
+			sentence_clue_rich.text = raw_sent.replace("______", "______ %s" % stem_tag)
+		else:
+			sentence_clue_rich.text = "%s  %s" % [raw_sent, stem_tag]
+		sentence_clue_rich.show()
 		secondary_clue_label.hide()
 		return
+	sentence_clue_rich.hide()
 	meta_label.text = "%s • %s" % [str(entry.get("cefr", "")), str(entry.get("topic", ""))]
 	definition_label.text = str(entry.get("definition", ""))
 	definition_label.show()
@@ -1999,7 +2035,7 @@ func _is_hint_limit_reached() -> bool:
 	if _target_word.is_empty():
 		return true
 	if _is_word_formation_active():
-		return _wf_hint_tier >= 3
+		return _wf_hint_tier >= 1
 	return _revealed_count() * 2 >= _target_word.length()
 
 
@@ -2075,7 +2111,8 @@ func _on_hint_pressed() -> void:
 		return
 	if _is_word_formation_active():
 		_manual_hints_used += 1
-		_apply_wf_hint_tier(_wf_hint_tier + 1)
+		_apply_wf_hint_tier(1)
+		_focus_word_forge_input()
 		Platform.trigger_haptic(&"tap")
 		_play_sfx(&"hint", 0.02)
 		return
@@ -2125,6 +2162,7 @@ func _on_check_pressed() -> void:
 	if is_wf and guess.is_empty():
 		status_banner_label.text = "Type your formed word first!"
 		status_banner_label.show()
+		_focus_word_forge_input()
 		return
 	if not is_wf and guess.length() < _target_word.length():
 		status_banner_label.text = "Fill all letter slots first!"
@@ -2165,6 +2203,7 @@ func _on_check_pressed() -> void:
 		check_button.disabled = true
 		status_banner_label.text = "Not quite! Wait %.1fs..." % LOCKOUT_SECONDS
 		status_banner_label.show()
+		_focus_word_forge_input()
 
 
 func _finish_solo_turn(won: bool, headline: String, pts: int) -> void:
