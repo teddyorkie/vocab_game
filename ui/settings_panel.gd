@@ -73,9 +73,11 @@ func _refresh_pgs_ui() -> void:
 	if not avail:
 		return
 	var signed_in: bool = Platform.is_gpgs_signed_in()
+	var bridge: Variant = Platform.get_gpgs_bridge()
+	var signing_in: bool = bridge != null and bool(bridge.call("is_signing_in"))
 	pgs_status_label.text = Platform.get_gpgs_status_text()
-	pgs_sign_in_btn.disabled = signed_in
-	pgs_sign_in_btn.text = "✅ Signed In" if signed_in else "🎮 Sign In"
+	pgs_sign_in_btn.disabled = signed_in or signing_in
+	pgs_sign_in_btn.text = "✅ Signed In" if signed_in else ("⏳ Signing in..." if signing_in else "🎮 Sign In")
 
 
 func _update_responsive_columns() -> void:

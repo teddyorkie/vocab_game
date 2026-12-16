@@ -182,6 +182,7 @@ var _relay_available := false
 var _rematch_cancelled_exit := false
 var _pending_decline_exit := false
 var _last_rematch_notice := ""
+var _pending_setup_pgs_feedback := false
 
 
 func _ready() -> void:
@@ -606,8 +607,8 @@ func _connect_ui_signals() -> void:
 	setup_help_btn.pressed.connect(_on_help_pressed.bind(setup_help_btn))
 	game_help_btn.pressed.connect(_on_help_pressed.bind(game_help_btn))
 	word_book_btn.pressed.connect(_on_word_book_pressed)
-	achievements_btn.pressed.connect(func() -> void: Platform.show_gpgs_achievements())
-	leaderboards_btn.pressed.connect(func() -> void: Platform.show_gpgs_leaderboards())
+	achievements_btn.pressed.connect(_on_setup_achievements_pressed)
+	leaderboards_btn.pressed.connect(_on_setup_leaderboards_pressed)
 	settings_btn.pressed.connect(_on_settings_pressed)
 	how_to_play_panel.closed.connect(_on_help_closed)
 	word_book_panel.closed.connect(_on_modal_closed.bind(word_book_btn))
@@ -682,8 +683,25 @@ func _exit_tree() -> void:
 		Platform.gpgs_status_changed.disconnect(_on_gpgs_status_changed)
 
 
-func _on_gpgs_status_changed(_is_signed_in: bool, _status_text: String) -> void:
+func _on_setup_achievements_pressed() -> void:
+	_pending_setup_pgs_feedback = not Platform.is_gpgs_signed_in()
+	Platform.show_gpgs_achievements()
+
+
+func _on_setup_leaderboards_pressed() -> void:
+	_pending_setup_pgs_feedback = not Platform.is_gpgs_signed_in()
+	Platform.show_gpgs_leaderboards()
+
+
+func _on_gpgs_status_changed(is_signed_in: bool, status_text: String) -> void:
 	_refresh_gpgs_buttons()
+	if is_signed_in:
+		_pending_setup_pgs_feedback = false
+		return
+	if _pending_setup_pgs_feedback and not status_text.contains("Signing in"):
+		_pending_setup_pgs_feedback = false
+		if setup_view != null and setup_view.visible and settings_panel != null and not settings_panel.visible:
+			_on_settings_pressed()
 
 
 func _refresh_gpgs_buttons() -> void:

@@ -334,6 +334,9 @@ func _enable_project_plugin(project_path: String, plugin_cfg: String) -> Error:
 	if not (plugin_cfg in enabled_arr):
 		enabled_arr.append(plugin_cfg)
 	cfg.set_value("editor_plugins", "enabled", enabled_arr)
+	var autoload_script := "res://addons/GodotPlayGameServices/scripts/autoloads/godot_play_game_services.gd"
+	if FileAccess.file_exists(ProjectSettings.globalize_path(autoload_script)):
+		cfg.set_value("autoload", "GodotPlayGameServices", "*%s" % autoload_script)
 	return cfg.save(abs_proj)
 
 

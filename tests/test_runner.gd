@@ -912,6 +912,26 @@ func test_gpgs_integration() -> bool:
 	assert_true(not scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In enabled before authentication")
 
 	bridge.mock_log.clear()
+	bridge._is_signed_in = false
+	scene.achievements_btn.pressed.emit()
+	await process_frame
+	var pending_ops := []
+	for entry: Dictionary in bridge.mock_log:
+		pending_ops.append(str(entry.get("op", "")))
+	assert_true(pending_ops.has("sign_in") and pending_ops.has("show_achievements"), "Clicking Achievements while signed out signs in and opens Achievements")
+
+	bridge._is_signed_in = false
+	bridge._signing_in = true
+	bridge._sign_in_attempt_id = 77
+	bridge._pending_action = &"leaderboards"
+	bridge._set_status("Play Games: Signing in...")
+	bridge._on_sign_in_timeout(77)
+	assert_true(not bridge.is_signing_in(), "Timeout clears signing_in state")
+	assert_eq(bridge._pending_action, &"", "Timeout clears pending action")
+	assert_true(bridge.get_status_text().find("timed out") != -1, "Timeout reports diagnostic message instead of hanging")
+
+	bridge.mock_log.clear()
+	bridge._is_signed_in = false
 	scene.settings_panel.pgs_sign_in_btn.pressed.emit()
 	await process_frame
 	assert_true(bool(platform.call("is_gpgs_signed_in")), "Simulated sign-in marks player signed in")
