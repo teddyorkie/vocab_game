@@ -239,6 +239,7 @@ jobs:
         run: godot --headless --path . --import
 
       - name: Export Android Package
+        id: export_android
         env:
           BUILD_MODE: ${{ env.RESOLVED_BUILD_MODE }}
           VERSION_NAME: ${{ env.RESOLVED_VERSION_NAME }}
@@ -261,6 +262,8 @@ jobs:
               echo "::error::R8 mapping.txt was not generated under android/build."
               exit 1
             fi
+            echo "PLAY_AAB_PATH=$OUT_FILE" >> "$GITHUB_ENV"
+            echo "PLAY_MAPPING_PATH=build/android/mapping-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.txt" >> "$GITHUB_ENV"
           else
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-debug.apk"
             if ! godot --headless --verbose --path . --export-debug "Android" "$OUT_FILE" > build/android/export.log 2>&1; then
@@ -271,16 +274,57 @@ jobs:
             test -s "$OUT_FILE"
           fi
 
+      - name: Upload AAB to Google Play (Internal Track)
+        id: play_upload
+        if: env.RESOLVED_BUILD_MODE == 'play_store_aab'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.SERVICE_ACCOUNT_JSON }}
+          packageName: com.teddyorkie.wordsparkesl
+          releaseFiles: ${{ env.PLAY_AAB_PATH }}
+          mappingFile: ${{ env.PLAY_MAPPING_PATH }}
+          tracks: internal
+          status: completed
+
+      - name: Report Google Play Upload Status
+        if: always() && env.RESOLVED_BUILD_MODE == 'play_store_aab' && steps.export_android.outcome == 'success'
+        env:
+          PLAY_UPLOAD_OUTCOME: ${{ steps.play_upload.outcome }}
+          HAS_SERVICE_ACCOUNT: ${{ secrets.SERVICE_ACCOUNT_JSON != '' }}
+        run: |
+          {
+            echo "Google Play Internal Track Upload Summary"
+            echo "- Outcome: ${PLAY_UPLOAD_OUTCOME}"
+            echo "- Package: com.teddyorkie.wordsparkesl"
+            echo "- Track: internal"
+            echo "- Status: completed"
+            echo "- AAB: ${PLAY_AAB_PATH:-<unset>}"
+            echo "- Mapping: ${PLAY_MAPPING_PATH:-<unset>}"
+            echo "- SERVICE_ACCOUNT_JSON configured: ${HAS_SERVICE_ACCOUNT}"
+          } | tee build/android/play_upload_status.log
+          cat build/android/play_upload_status.log >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PLAY_UPLOAD_OUTCOME" != "success" ]; then
+            if [ "$HAS_SERVICE_ACCOUNT" != "true" ]; then
+              echo "ERROR: SERVICE_ACCOUNT_JSON secret is empty or unavailable for Google Play upload." | tee -a build/android/play_upload_status.log
+            fi
+            echo "ERROR: Google Play internal upload step finished with outcome=${PLAY_UPLOAD_OUTCOME}." | tee -a build/android/play_upload_status.log
+            echo "::error::Google Play internal upload failed (outcome=${PLAY_UPLOAD_OUTCOME}). Check the 'Upload AAB to Google Play (Internal Track)' step log for Google Play API details."
+            exit 1
+          fi
+          echo "::notice::Uploaded ${PLAY_AAB_PATH} to Google Play internal track (status=completed)."
+
       - name: Upload Android Failure Logs
         if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: ci-android-failure-logs
           if-no-files-found: ignore
-          path: build/android/export.log
+          path: |
+            build/android/export.log
+            build/android/play_upload_status.log
 
       - name: Upload Play Store AAB Artifact
-        if: env.RESOLVED_BUILD_MODE == 'play_store_aab'
+        if: always() && steps.export_android.outcome == 'success' && env.RESOLVED_BUILD_MODE == 'play_store_aab'
         uses: actions/upload-artifact@v6
         with:
           name: WordSparkESL-playstore-aab
