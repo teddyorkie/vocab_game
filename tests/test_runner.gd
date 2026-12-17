@@ -948,9 +948,11 @@ func test_gpgs_integration() -> bool:
 	bridge._manual_sign_in_attempted = false
 	bridge._on_user_authenticated(false)
 	assert_eq(bridge.get_status_text(), "Play Games: Not signed in", "Passive auth false reports neutral status")
+	bridge._ids_config = {"app_id": "12345678901"}
 	bridge._manual_sign_in_attempted = true
 	bridge._on_user_authenticated(false)
 	assert_true(bridge.get_status_text().find("Sign-in failed") != -1, "Manual auth false reports actionable rejection hint")
+	assert_true(bridge.get_status_text().find("id=...8901") != -1, "Manual auth rejection includes masked app_id suffix")
 
 	# 6. Standard badges skip incremental IDs; incremental sync dispatches positive delta steps cleanly
 	bridge.mock_log.clear()

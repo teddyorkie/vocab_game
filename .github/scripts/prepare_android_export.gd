@@ -24,10 +24,16 @@ func _initialize() -> void:
 	var android_build_dir := str(opts.get("android-build-dir", "res://android/build"))
 	var enable_gpgs := str(opts.get("enable-gpgs", "false")).to_lower() == "true"
 	var gpgs_zip := str(opts.get("gpgs-zip", ""))
-	var pgs_app_id := str(opts.get("pgs-app-id", "")).strip_edges()
+	var pgs_app_id := str(opts.get("pgs-app-id", "")).strip_edges().replace("\r", "").replace("\n", "")
 	var pgs_ids_file := str(opts.get("pgs-ids-file", ""))
 	var is_aab := (build_mode == "play_store_aab")
 	var use_gradle := is_aab or enable_gpgs
+	if enable_gpgs and is_aab:
+		if not _is_valid_pgs_app_id(pgs_app_id):
+			push_error("Invalid or missing PGS_APP_ID for play_store_aab build (expected numeric Project ID >= 8 digits, got len=%d)." % pgs_app_id.length())
+			quit(1)
+			return
+		print("Validated PGS_APP_ID (digits_only=true, len=%d)" % pgs_app_id.length())
 
 	var patch_err := _patch_export_presets(
 		presets_path,
@@ -528,3 +534,13 @@ func _append_proguard_rules(build_dir: String) -> Error:
 	f.close()
 	print("Wrote R8 ProGuard keep rules -> %s" % proguard_path)
 	return OK
+
+
+func _is_valid_pgs_app_id(raw: String) -> bool:
+	if raw.length() < 8 or raw == "000000000000":
+		return false
+	for i: int in range(raw.length()):
+		var ch := raw.unicode_at(i)
+		if ch < 48 or ch > 57:
+			return false
+	return true

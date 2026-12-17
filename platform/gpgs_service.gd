@@ -138,8 +138,7 @@ func sign_in() -> void:
 	_sign_in_attempt_id += 1
 	var attempt_id := _sign_in_attempt_id
 	_set_status("Play Games: Signing in...")
-	var has_app_id := not str(get_ids_config().get("app_id", "")).strip_edges().is_empty()
-	print("[GPGS] Manual sign_in started (debug=%s, app_id_set=%s)" % [OS.is_debug_build(), has_app_id])
+	print("[GPGS] Manual sign_in started (debug=%s, app_id=%s)" % [OS.is_debug_build(), _masked_app_id_label()])
 	if _sign_in_client != null and _sign_in_client.has_method("sign_in"):
 		_sign_in_client.call("sign_in")
 	elif _android_singleton != null and _android_singleton.has_method("signIn"):
@@ -399,11 +398,19 @@ func _on_user_authenticated(is_authenticated: bool) -> void:
 		_pending_action = &""
 		_player_name = ""
 		if was_manual:
-			print("[GPGS] user_authenticated(false) after manual sign_in (debug=%s)" % OS.is_debug_build())
-			_set_status("Play Games: Sign-in failed (publish PGS App-Signing credential & check Testers)")
+			var id_tag := _masked_app_id_label()
+			print("[GPGS] user_authenticated(false) after manual sign_in (debug=%s, app_id=%s)" % [OS.is_debug_build(), id_tag])
+			_set_status("Play Games: Sign-in failed (%s; publish App-Signing SHA-1 & check Testers)" % id_tag)
 		else:
 			_set_status("Play Games: Not signed in")
 		sign_in_changed.emit(_is_signed_in, _player_name)
+
+
+func _masked_app_id_label() -> String:
+	var clean := str(get_ids_config().get("app_id", "")).strip_edges()
+	if clean.is_empty():
+		return "app_id=unset"
+	return "id=...%s" % clean.right(4)
 
 
 func _set_status(msg: String) -> void:
