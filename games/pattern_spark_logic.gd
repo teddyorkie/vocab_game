@@ -2,13 +2,15 @@ class_name PatternSparkLogic
 extends RefCounted
 ## Accessible procedural musical & shape sequence logic for Pattern Spark (Option 2).
 
+const PAD_INK := Color(0.06, 0.08, 0.14)
+
 const PAD_DEFS: Array[Dictionary] = [
-	{"id": 0, "symbol": "●", "name": "Red", "note": "C4", "sfx": &"pad_0", "color": Color(0.90, 0.28, 0.34), "border": Color(1.0, 0.68, 0.72)},
-	{"id": 1, "symbol": "▲", "name": "Blue", "note": "D4", "sfx": &"pad_1", "color": Color(0.20, 0.54, 0.94), "border": Color(0.62, 0.86, 1.0)},
-	{"id": 2, "symbol": "■", "name": "Gold", "note": "E4", "sfx": &"pad_2", "color": Color(0.88, 0.62, 0.12), "border": Color(1.0, 0.90, 0.50)},
-	{"id": 3, "symbol": "★", "name": "Mint", "note": "G4", "sfx": &"pad_3", "color": Color(0.14, 0.70, 0.50), "border": Color(0.52, 0.96, 0.80)},
-	{"id": 4, "symbol": "◆", "name": "Plum", "note": "A4", "sfx": &"pad_4", "color": Color(0.58, 0.34, 0.88), "border": Color(0.84, 0.68, 1.0)},
-	{"id": 5, "symbol": "⬢", "name": "Coral", "note": "C5", "sfx": &"pad_5", "color": Color(0.90, 0.44, 0.18), "border": Color(1.0, 0.78, 0.50)},
+	{"id": 0, "symbol": "●", "name": "Red", "note": "C4", "sfx": &"pad_0", "hex": "#FF7082", "color": Color(1.0, 0.44, 0.51), "border": Color(1.0, 0.72, 0.76)},
+	{"id": 1, "symbol": "▲", "name": "Blue", "note": "D4", "sfx": &"pad_1", "hex": "#56C2FF", "color": Color(0.34, 0.76, 1.0), "border": Color(0.68, 0.89, 1.0)},
+	{"id": 2, "symbol": "■", "name": "Gold", "note": "E4", "sfx": &"pad_2", "hex": "#FFE354", "color": Color(1.0, 0.89, 0.33), "border": Color(1.0, 0.96, 0.68)},
+	{"id": 3, "symbol": "★", "name": "Mint", "note": "G4", "sfx": &"pad_3", "hex": "#4CF5B2", "color": Color(0.30, 0.96, 0.70), "border": Color(0.64, 1.0, 0.86)},
+	{"id": 4, "symbol": "◆", "name": "Plum", "note": "A4", "sfx": &"pad_4", "hex": "#D694FF", "color": Color(0.84, 0.58, 1.0), "border": Color(0.93, 0.78, 1.0)},
+	{"id": 5, "symbol": "⬢", "name": "Coral", "note": "C5", "sfx": &"pad_5", "hex": "#FFA854", "color": Color(1.0, 0.66, 0.33), "border": Color(1.0, 0.83, 0.64)},
 ]
 
 
@@ -37,7 +39,8 @@ static func generate_round(idx: int, difficulty: String, is_boss: bool, rng: Ran
 	var pad_count := 6 if (is_challenge or idx >= 3 or is_boss) else 4
 	var base_len := 5 if is_challenge else 4
 	var max_len := 8 if is_challenge else 6
-	var seq_len := mini(max_len, base_len + int(idx / 2))
+	# Boss rounds stay in REVERSE order, capped at the minimum step count for the chosen difficulty
+	var seq_len := base_len if is_boss else mini(max_len, base_len + int(idx / 2))
 
 	var seq: Array[int] = []
 	for _k: int in range(seq_len):
@@ -52,6 +55,7 @@ static func generate_round(idx: int, difficulty: String, is_boss: bool, rng: Ran
 	return {
 		"id": "ps_%d_%d" % [idx, r.randi_range(100, 999)],
 		"word": format_sequence_symbols(expected),
+		"sequence_bbcode": format_sequence_bbcode(expected),
 		"expected_csv": exp_str,
 		"sequence": seq,
 		"pad_count": pad_count,
@@ -113,4 +117,13 @@ static func format_sequence_symbols(seq: Array[int]) -> String:
 		if idx >= 0 and idx < PAD_DEFS.size():
 			var d: Dictionary = PAD_DEFS[idx]
 			parts.append("%s%s" % [str(d["symbol"]), str(d["note"])])
+	return " → ".join(parts)
+
+
+static func format_sequence_bbcode(seq: Array[int]) -> String:
+	var parts: PackedStringArray = []
+	for idx: int in seq:
+		if idx >= 0 and idx < PAD_DEFS.size():
+			var d: Dictionary = PAD_DEFS[idx]
+			parts.append("[color=%s][b]%s%s[/b][/color]" % [str(d.get("hex", "#FFFFFF")), str(d["symbol"]), str(d["note"])])
 	return " → ".join(parts)

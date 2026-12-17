@@ -117,6 +117,94 @@ func clear_input() -> void:
 	_refresh_grid_visuals()
 
 
+func handle_key_input(key_ev: InputEventKey) -> bool:
+	if _round_finished or key_ev.ctrl_pressed or key_ev.alt_pressed or key_ev.meta_pressed:
+		return false
+	var kc := key_ev.keycode
+	if kc == KEY_BACKSPACE or kc == KEY_DELETE:
+		_on_undo_pressed()
+		return true
+	if kc == KEY_ENTER or kc == KEY_KP_ENTER:
+		return false
+	if kc >= KEY_A and kc <= KEY_Z:
+		var ch := char(int(kc) - int(KEY_A) + 65)
+		_handle_letter_key(ch)
+		return true
+	return false
+
+
+func _current_path_word() -> String:
+	var w := ""
+	for idx: int in _path:
+		w += _grid_letters[idx]
+	return w
+
+
+func _handle_letter_key(ch: String) -> void:
+	var target_word := _current_path_word() + ch
+	var matched := _find_best_path(target_word)
+	if not matched.is_empty():
+		_path = matched
+		sfx_requested.emit(&"tap", 0.05)
+		_refresh_grid_visuals()
+		return
+	if _path.is_empty():
+		banner_requested.emit("No '%s' tile on this board!" % ch)
+	else:
+		banner_requested.emit("No adjacent '%s' tile from %s!" % [ch, _current_path_word()])
+	sfx_requested.emit(&"wrong", 0.03)
+
+
+func _find_best_path(target_word: String) -> Array[int]:
+	if target_word.is_empty():
+		return []
+	var best_path: Array[int] = []
+	var best_score := -1
+	var first_ch := target_word.substr(0, 1)
+	for start_idx: int in range(16):
+		if _grid_letters[start_idx] != first_ch:
+			continue
+		var cur: Array[int] = [start_idx]
+		var res := _dfs_match_path(target_word, 1, cur, best_path, best_score)
+		if int(res["score"]) > best_score:
+			best_score = int(res["score"])
+			best_path = res["path"] as Array[int]
+	return best_path
+
+
+func _dfs_match_path(target_word: String, depth: int, cur: Array[int], best_path: Array[int], best_score: int) -> Dictionary:
+	if depth >= target_word.length():
+		var sc := 0
+		if GridHuntLogic.path_hits_bonus(cur, _bonus_idx):
+			sc += 100
+		if not _path.is_empty() and cur.size() >= _path.size():
+			var same_prefix := true
+			for k: int in range(_path.size()):
+				if cur[k] != _path[k]:
+					same_prefix = false
+					break
+			if same_prefix:
+				sc += 10
+		if sc > best_score:
+			return {"score": sc, "path": cur.duplicate()}
+		return {"score": best_score, "path": best_path}
+
+	var want_ch := target_word.substr(depth, 1)
+	var last_cell := cur[cur.size() - 1]
+	var out_best := best_path
+	var out_score := best_score
+	for nxt: int in range(16):
+		if _grid_letters[nxt] != want_ch or cur.has(nxt) or not GridHuntLogic.is_adjacent(last_cell, nxt):
+			continue
+		cur.append(nxt)
+		var sub := _dfs_match_path(target_word, depth + 1, cur, out_best, out_score)
+		if int(sub["score"]) > out_score:
+			out_score = int(sub["score"])
+			out_best = sub["path"] as Array[int]
+		cur.pop_back()
+	return {"score": out_score, "path": out_best}
+
+
 func get_submission_payload() -> String:
 	return GridHuntLogic.path_to_csv(_path)
 

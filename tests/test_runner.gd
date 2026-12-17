@@ -37,6 +37,7 @@ func _initialize() -> void:
 		"test_math_forge_solver_and_game",
 		"test_pattern_spark_sequence_and_game",
 		"test_grid_hunt_board_and_multi_claim",
+		"test_polish_kb_and_family_medley",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -1007,8 +1008,8 @@ func test_word_formation_hub_mode() -> bool:
 	platform.call("update_settings", {"player_name": prev_saved_name})
 	scene.player_name_edit.text = prev_saved_name
 
-	# 1. Hub renders all 5 game cards + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s, hiding Auto Assist
-	assert_true(scene.hub_view.visible and scene.game_cards_grid.get_child_count() == 5, "HubView renders all 5 game cards from GameRegistry")
+	# 1. Hub renders all game cards from GameRegistry + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s, hiding Auto Assist
+	assert_true(scene.hub_view.visible and scene.game_cards_grid.get_child_count() == GameRegistry.SPECS.size(), "HubView renders all game cards from GameRegistry")
 	scene.hub_join_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.setup_view.visible and scene._play_mode == scene.PlayMode.JOIN_MP, "Hub Join button opens SetupView in JOIN_MP")
@@ -1124,7 +1125,12 @@ func test_word_formation_hub_mode() -> bool:
 
 func test_dry_registry_and_shared_widgets() -> bool:
 	var ids := GameRegistry.get_all_ids()
-	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt"], "GameRegistry exposes all 5 arcade games")
+	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"], "GameRegistry exposes all 6 hub cards including Family Medley")
+	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_junior"), "Junior Archer (10–99)", "Math Forge junior tier renamed to Junior Archer")
+	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_pro"), "Pro Shooter (100–999)", "Math Forge pro tier renamed to Pro Shooter")
+	assert_eq(GameRegistry.get_next_label("math_forge"), "Next Target", "Math Forge uses Next Target")
+	assert_eq(GameRegistry.get_next_label("pattern_spark"), "Next Pattern", "Pattern Spark uses Next Pattern")
+	assert_eq(GameRegistry.get_next_label("grid_hunt"), "Next Board", "SparkGrid uses Next Board")
 	for gid: String in ids:
 		var spec := GameRegistry.get_spec(gid)
 		assert_true(not str(spec.get("title", "")).is_empty(), "%s spec has non-empty title" % gid)
@@ -1288,6 +1294,161 @@ func test_grid_hunt_board_and_multi_claim() -> bool:
 
 	mp_session.game_event_received.disconnect(ev_fn)
 	mp_session.call("leave_room")
+	await process_frame
+	return true
+
+
+func test_polish_kb_and_family_medley() -> bool:
+	var main_script: GDScript = load("res://main.gd")
+
+	# 1. Word Forge PDF expansion integrity check
+	var wf_items: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
+	assert_eq(wf_items.size(), 554, "Word Forge bank expanded with 410 unique PDF items (144 -> 554)")
+	var seen_wf_words := {}
+	var bad_blanks := 0
+	var bad_cefr := 0
+	for wf_e: Dictionary in wf_items:
+		var wlow := str(wf_e.get("word", "")).strip_edges().to_lower()
+		if seen_wf_words.has(wlow):
+			assert_true(false, "Duplicate target word in word_formation.json: %s" % wlow)
+		seen_wf_words[wlow] = true
+		if not str(wf_e.get("sentence", "")).contains("______"):
+			bad_blanks += 1
+		if not (str(wf_e.get("cefr", "")) in ["B1", "B2", "C1", "C2"]):
+			bad_cefr += 1
+	assert_eq(bad_blanks, 0, "All 554 Word Forge sentences contain standard ______ blank")
+	assert_eq(bad_cefr, 0, "All 554 Word Forge items use valid B1-C2 CEFR tags")
+
+	# 2. Pattern Spark Boss reverse keeps minimum step count in chosen range & bright tile colors
+	for i: int in range(2):
+		var q_boss := PatternSparkLogic.generate_round(4, "quick", true)
+		var q_chal_boss := PatternSparkLogic.generate_round(4, "challenge", true)
+		assert_eq((q_boss.get("sequence", []) as Array).size(), 4, "Quick Boss Pattern round uses minimum 4 steps (%d)" % i)
+		assert_eq((q_chal_boss.get("sequence", []) as Array).size(), 5, "Challenge Boss Pattern round uses minimum 5 steps (%d)" % i)
+		assert_true(bool(q_boss.get("reverse_required", false)), "Pattern Boss round keeps reverse_required=true")
+
+	# 3. Interactive UI checks for Math Forge KB, Pattern Spark Ink/BBCode, SparkGrid KB + Summary
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# Math Forge keyboard entry with ambiguous 2 vs 25 buffer
+	scene._select_game_from_hub("math_forge")
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	var mf_entry := {"target": 100, "numbers": [2, 25, 4, 8], "difficulty": "countdown_pro", "allow_closest": true, "allow_square": false, "min_tiles": 2, "solution": "25 * 4"}
+	scene._begin_turn_ui(0, 5, mf_entry, [], false, {"game_type": "math_forge", "session_length": 5, "timer_seconds": 45})
+	var mboard := scene._active_board as MathForgeBoard
+	for kev_info: Array in [[KEY_2, 50], [KEY_5, 53], [KEY_KP_MULTIPLY, 42], [KEY_4, 52]]:
+		var ke := InputEventKey.new()
+		ke.pressed = true
+		ke.keycode = kev_info[0]
+		ke.unicode = kev_info[1]
+		assert_true(mboard.handle_key_input(ke), "MathForgeBoard handles keycode %d" % kev_info[0])
+	assert_eq(mboard.get_submission_payload(), "25 * 4", "MathForge keyboard prefix buffer resolves 2 + 5 -> 25 * 4")
+	assert_true(not mboard._preview_lbl.text.contains("Ready to Check"), "Math Forge preview no longer shows Ready to Check")
+	scene._on_check_pressed()
+	assert_eq(scene.next_word_button.text, "Next Target →", "Math Forge feedback button says Next Target")
+
+	# Pattern Spark black ink, BBCode selected dots & colored sequence feedback
+	scene._select_game_from_hub("pattern_spark")
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	var ps_entry := PatternSparkLogic.generate_round(4, "quick", true)
+	scene._begin_turn_ui(0, 5, ps_entry, [], true, {"game_type": "pattern_spark", "session_length": 5, "timer_seconds": 15})
+	var pboard := scene._active_board as PatternSparkBoard
+	pboard._finish_watch_phase(pboard._watch_token)
+	var exp_ps := PatternSparkLogic.expected_sequence(ps_entry)
+	assert_eq(pboard._pad_btns[0].get_theme_color("font_color"), PatternSparkLogic.PAD_INK, "Pattern pads use crisp dark ink")
+	pboard._on_pad_pressed(exp_ps[0])
+	assert_true(pboard._progress_lbl.text.contains("[color=#"), "Pattern selected dots match tile hex color")
+	for idx_p: int in range(1, exp_ps.size()):
+		pboard._on_pad_pressed(exp_ps[idx_p])
+	assert_true(scene.example_rich_label.text.contains("[color=#"), "Pattern feedback sequence renders in tile colors")
+	assert_eq(scene.next_word_button.text, "Next Pattern →", "Pattern Spark feedback button says Next Pattern")
+
+	# SparkGrid keyboard A-Z + Backspace + per-board Summary
+	scene._select_game_from_hub("grid_hunt")
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	var gh_grid := ["S", "T", "A", "R", "P", "L", "E", "N", "C", "O", "I", "D", "B", "A", "G", "S"]
+	var gh_entry := {"id": "gh_kb", "grid": gh_grid, "bonus_idx": 2, "word": "STAR", "sample_solutions": ["STAR", "PLAN"], "cefr": "B1", "definition": "Claim words!"}
+	scene._begin_turn_ui(0, 3, gh_entry, [], false, {"game_type": "grid_hunt", "session_length": 3, "timer_seconds": 45})
+	var gboard := scene._active_board as GridHuntBoard
+	for letter_kc: Key in [KEY_S, KEY_T, KEY_A, KEY_R]:
+		var gke := InputEventKey.new()
+		gke.pressed = true
+		gke.keycode = letter_kc
+		assert_true(gboard.handle_key_input(gke), "GridHuntBoard handles keyboard letter %d" % letter_kc)
+	assert_eq(gboard.get_submission_payload(), "0,1,2,3", "GridHunt keyboard selects valid path STAR")
+	var bk := InputEventKey.new()
+	bk.pressed = true
+	bk.keycode = KEY_BACKSPACE
+	assert_true(gboard.handle_key_input(bk), "GridHunt handles Backspace")
+	assert_eq(gboard.get_submission_payload(), "0,1,2", "Backspace trims path back to 0,1,2")
+	var r_key := InputEventKey.new()
+	r_key.pressed = true
+	r_key.keycode = KEY_R
+	gboard.handle_key_input(r_key)
+	scene._on_check_pressed()
+	assert_true(scene._solo_grid_board_words.has("STAR") and scene._solo_grid_board_pts == 140, "Claiming STAR via KB records board word and 2x points")
+	scene._handle_solo_timeout()
+	assert_eq(scene.next_word_button.text, "Next Board →", "SparkGrid feedback button says Next Board")
+	scene._show_solo_summary()
+	assert_true(scene.accuracy_label.text.contains("Words Found: 1"), "SparkGrid Solo Summary shows total words found")
+	var card_header_txt := ((scene.summary_words_vbox.get_child(0).get_child(0).get_child(0)) as Label).text
+	assert_true(card_header_txt.contains("Board 1") and card_header_txt.contains("140 pts"), "SparkGrid Summary card lists Board 1 count & points")
+
+	# 4. Family Medley Queue, Per-Round Timer Routing & How-To Guide
+	scene._select_game_from_hub("family_medley")
+	await process_frame
+	assert_true(scene.difficulty_cell.visible and not scene.timer_duration_cell.visible, "Family Medley shows Mix Filter and hides manual Timer")
+	scene._on_start_pressed()
+	await process_frame
+	assert_eq(scene._session_words.size(), 5, "Family Medley builds 5-round playlist")
+	var seen_medley_gids := {}
+	for m_item: Dictionary in scene._session_words:
+		seen_medley_gids[str(m_item.get("round_game_id", ""))] = true
+		assert_true(int(m_item.get("round_timer", 0)) in [15, 20, 45], "Medley round stamps auto per-game timer")
+	assert_eq(seen_medley_gids.size(), 5, "All 5 Games Medley covers all 5 sub-games in 5 rounds")
+	scene._on_help_pressed(scene.setup_help_btn, "family_medley")
+	await process_frame
+	assert_eq(scene.how_to_play_panel.get_active_game_id(), "family_medley", "HowToPlayPanel renders Family Medley 1-page guide")
+	scene.how_to_play_panel.close_btn.pressed.emit()
+
+	# 5. MP SparkGrid per-board summary with leaver & MP Medley per-round timer routing
+	var mp_sum: Dictionary = main_script.format_grid_board_summary({
+		"board_stats": {
+			1: {"name": "Alice", "words": ["STAR", "PLAN"], "points": 180},
+			2: {"name": "Bob", "words": ["CAT"], "points": 40},
+		}
+	}, 1, {1: {"name": "Alice", "score": 180, "left": false}, 2: {"name": "Bob", "score": 40, "left": true}})
+	assert_true(str(mp_sum["header"]).contains("3 words") and str(mp_sum["header"]).contains("220 pts"), "MP Grid board summary aggregates board words and points")
+	assert_true(str(mp_sum["body"]).contains("Alice: 2 words (+180 pts)") and str(mp_sum["body"]).contains("Bob (Left): 1 word (+40 pts)"), "MP Grid board summary keeps per-player breakdown including midgame leavers")
+
+	var mp_session: Node = root.get_node("MatchSession")
+	mp_session.call("leave_room")
+	mp_session.transport_mode = mp_session.TransportMode.ONLINE_RELAY
+	mp_session._ws_transport.set("_is_host", true)
+	mp_session.set("is_mp_active", true)
+	mp_session.set("players", {1: mp_session.call("_make_player_record", "Host")})
+	var mf_r := MathForgeLogic.generate_round(0, "countdown_junior", false)
+	mf_r["round_game_id"] = "math_forge"
+	mf_r["round_timer"] = 45
+	var ps_r := PatternSparkLogic.generate_round(1, "quick", false)
+	ps_r["round_game_id"] = "pattern_spark"
+	ps_r["round_timer"] = 15
+	var medley_q: Array[Dictionary] = [mf_r, ps_r]
+	mp_session.call("start_match", medley_q, {"game_type": "family_medley", "session_length": 2, "difficulty": "all_games", "timer_enabled": true})
+	assert_eq(int(roundi(float(mp_session.get("_round_total_time")))), 45, "MP Medley round 1 uses Math Forge 45s timer")
+	mp_session.call("advance_to_next_round")
+	assert_eq(int(roundi(float(mp_session.get("_round_total_time")))), 15, "MP Medley round 2 uses Pattern Spark 15s timer")
+	mp_session.call("leave_room")
+
+	scene.queue_free()
 	await process_frame
 	return true
 

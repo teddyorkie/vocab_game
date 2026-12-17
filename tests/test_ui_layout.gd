@@ -34,6 +34,11 @@ func _initialize() -> void:
 		vp.add_child(ui)
 		await process_frame
 		await process_frame
+		if not ui.has_method("_select_game_from_hub"):
+			push_error("main.gd script failed to load on main.tscn")
+			vp.queue_free()
+			quit(1)
+			return
 
 		# Check HubView & SetupView bounds & focus
 		failed += _check_viewport_ui(vp, ui, size, "HubView")
@@ -114,8 +119,8 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
-		# Verify Math Forge, Pattern Spark, and SparkGrid 4x4 across Setup, Board, Feedback, and 1-page Guides
-		for gid: String in ["math_forge", "pattern_spark", "grid_hunt"]:
+		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, and Family Medley across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "family_medley"]:
 			ui._on_back_to_hub_pressed()
 			ui._select_game_from_hub(gid)
 			await process_frame

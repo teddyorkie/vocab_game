@@ -10,6 +10,7 @@ const SPECS: Array[Dictionary] = [
 		"badge": "A1–C2 • Tile Scramble",
 		"description": "Unscramble colorful letter tiles against the clock. Spot 2 extra decoy letters on Boss Rounds!",
 		"accent": Color(0.32, 0.88, 1.0),
+		"next_label": "Next Word",
 		"default_timer": 20,
 		"timer_options": [
 			{"label": "10 Seconds", "id": 10},
@@ -35,6 +36,7 @@ const SPECS: Array[Dictionary] = [
 		"badge": "B1–C2 • Type Word Forms",
 		"description": "Transform a root stem into the exact grammatical word that completes each sentence.",
 		"accent": Color(0.45, 0.96, 0.70),
+		"next_label": "Next Word",
 		"default_timer": 45,
 		"timer_options": [
 			{"label": "30 Seconds", "id": 30},
@@ -60,6 +62,7 @@ const SPECS: Array[Dictionary] = [
 		"badge": "24 & Countdown • Arithmetic",
 		"description": "Combine number tiles with + − × ÷ ( ) to hit the exact target number before your family does!",
 		"accent": Color(1.0, 0.80, 0.30),
+		"next_label": "Next Target",
 		"default_timer": 45,
 		"timer_options": [
 			{"label": "30 Seconds", "id": 30},
@@ -75,8 +78,8 @@ const SPECS: Array[Dictionary] = [
 		"default_difficulty": "countdown_junior",
 		"difficulty_options": [
 			{"id": "classic_24", "label": "Classic 24 (1–9)"},
-			{"id": "countdown_junior", "label": "Countdown Junior (10–99)"},
-			{"id": "countdown_pro", "label": "Countdown Pro (100–999)"},
+			{"id": "countdown_junior", "label": "Junior Archer (10–99)"},
+			{"id": "countdown_pro", "label": "Pro Shooter (100–999)"},
 		],
 		"setup_features": {"cefr": false, "topic": false, "length": true, "timer": true, "auto_assist": false, "difficulty": true},
 		"multi_claim": false,
@@ -88,6 +91,7 @@ const SPECS: Array[Dictionary] = [
 		"badge": "Memory & Music Duel",
 		"description": "Watch glowing musical pads, then race to repeat the pattern—in REVERSE on Boss rounds!",
 		"accent": Color(0.84, 0.56, 1.0),
+		"next_label": "Next Pattern",
 		"default_timer": 15,
 		"timer_options": [
 			{"label": "10 Seconds", "id": 10},
@@ -115,6 +119,7 @@ const SPECS: Array[Dictionary] = [
 		"badge": "Shared Boggle Sprint",
 		"description": "Everyone hunts the same 4×4 letter grid simultaneously! Claim words first to lock rivals out.",
 		"accent": Color(1.0, 0.48, 0.66),
+		"next_label": "Next Board",
 		"default_timer": 45,
 		"timer_options": [
 			{"label": "30 Seconds", "id": 30},
@@ -135,6 +140,33 @@ const SPECS: Array[Dictionary] = [
 		"setup_features": {"cefr": false, "topic": false, "length": true, "timer": true, "auto_assist": false, "difficulty": true},
 		"multi_claim": true,
 	},
+	{
+		"id": "family_medley",
+		"icon": "🎭",
+		"title": "Family Medley",
+		"badge": "All 5 Games • Party Playlist",
+		"description": "Every round rotates through Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid!",
+		"accent": Color(1.0, 0.72, 0.28),
+		"next_label": "Next Round",
+		"default_timer": 45,
+		"timer_options": [
+			{"label": "Auto per Game", "id": 45},
+		],
+		"length_options": [
+			{"label": "5-Round Mix", "id": 5},
+			{"label": "10-Round Medley", "id": 10},
+			{"label": "15-Round Marathon", "id": 15},
+		],
+		"allow_endless": true,
+		"default_difficulty": "all_games",
+		"difficulty_options": [
+			{"id": "all_games", "label": "All 5 Games"},
+			{"id": "word_math", "label": "Word & Math Mix"},
+			{"id": "brain_rush", "label": "Math, Pattern & Grid"},
+		],
+		"setup_features": {"cefr": false, "topic": false, "length": true, "timer": false, "auto_assist": false, "difficulty": true},
+		"multi_claim": false,
+	},
 ]
 
 
@@ -154,6 +186,115 @@ static func get_all_ids() -> Array[String]:
 
 static func is_word_game(game_id: String) -> bool:
 	return game_id == "anagram" or game_id == "word_formation"
+
+
+static func is_medley_mode(game_id: String) -> bool:
+	return game_id == "family_medley"
+
+
+static func resolve_round_game_id(settings: Dictionary, entry: Dictionary = {}) -> String:
+	var round_gid := str(entry.get("round_game_id", "")).strip_edges()
+	if not round_gid.is_empty():
+		return round_gid
+	return str(settings.get("game_type", "anagram"))
+
+
+static func get_next_label(game_id: String) -> String:
+	return str(get_spec(game_id).get("next_label", "Next Word"))
+
+
+static func get_medley_subgames(mix_id: String) -> Array[String]:
+	match mix_id:
+		"word_math":
+			return ["anagram", "word_formation", "math_forge"]
+		"brain_rush":
+			return ["math_forge", "pattern_spark", "grid_hunt"]
+	return ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt"]
+
+
+static func generate_medley_queue(
+	count: int,
+	mix_id: String,
+	anagram_bank: Array[Dictionary],
+	wf_bank: Array[Dictionary],
+	mastery_map: Dictionary,
+	recent_ids: Array[String],
+	select_words_fn: Callable,
+	is_endless: bool = false,
+	round_offset: int = 0
+) -> Array[Dictionary]:
+	var n := maxi(1, count)
+	var pool := get_medley_subgames(mix_id)
+	var slots: Array[String] = []
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	while slots.size() < n:
+		var chunk := pool.duplicate()
+		for i: int in range(chunk.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp: String = chunk[i]
+			chunk[i] = chunk[j]
+			chunk[j] = tmp
+		if not slots.is_empty() and chunk.size() > 1 and chunk[0] == slots[slots.size() - 1]:
+			var swap_val: String = chunk[0]
+			chunk[0] = chunk[1]
+			chunk[1] = swap_val
+		slots.append_array(chunk)
+	slots.resize(n)
+
+	var ana_needed := 0
+	var wf_needed := 0
+	for sg: String in slots:
+		if sg == "anagram":
+			ana_needed += 1
+		elif sg == "word_formation":
+			wf_needed += 1
+	var ana_pool: Array = []
+	if ana_needed > 0 and not anagram_bank.is_empty() and select_words_fn.is_valid():
+		ana_pool = select_words_fn.call(anagram_bank, "All", "All", maxi(ana_needed * 2, ana_needed), mastery_map, recent_ids)
+	var wf_pool: Array = []
+	if wf_needed > 0 and not wf_bank.is_empty() and select_words_fn.is_valid():
+		wf_pool = select_words_fn.call(wf_bank, ["B1", "B2", "C1", "C2"], "All", maxi(wf_needed * 2, wf_needed), mastery_map, recent_ids)
+
+	var ana_idx := 0
+	var wf_idx := 0
+	var queue: Array[Dictionary] = []
+	for i: int in range(n):
+		var global_idx := round_offset + i
+		var is_boss := ((global_idx + 1) % 5 == 0) if is_endless else ((i == n - 1) or (n >= 10 and i == 4))
+		var sg: String = slots[i]
+		var entry: Dictionary = {}
+		match sg:
+			"anagram":
+				entry = _pick_word_entry(ana_pool, ana_idx, is_boss)
+				ana_idx += 1
+			"word_formation":
+				entry = _pick_word_entry(wf_pool, wf_idx, is_boss)
+				wf_idx += 1
+			"math_forge":
+				entry = MathForgeLogic.generate_round(global_idx, "countdown_junior", is_boss, rng)
+			"pattern_spark":
+				entry = PatternSparkLogic.generate_round(global_idx, "quick", is_boss, rng)
+			"grid_hunt":
+				entry = GridHuntLogic.generate_round(global_idx, "bonus_cell" if is_boss else "standard", is_boss, rng)
+		entry["round_game_id"] = sg
+		entry["round_timer"] = int(get_spec(sg).get("default_timer", 30))
+		entry["round_is_boss"] = is_boss
+		queue.append(entry)
+	return queue
+
+
+static func _pick_word_entry(pool: Array, idx_pos: int, prefer_boss: bool) -> Dictionary:
+	if pool.is_empty():
+		return {}
+	var start := idx_pos % pool.size()
+	if prefer_boss:
+		for off: int in range(pool.size()):
+			var cand: Variant = pool[(start + off) % pool.size()]
+			if cand is Dictionary and bool((cand as Dictionary).get("boss_eligible", false)):
+				return (cand as Dictionary).duplicate(true)
+	var item: Variant = pool[start]
+	return (item as Dictionary).duplicate(true) if item is Dictionary else {}
 
 
 static func is_multi_claim(game_id: String) -> bool:
@@ -246,6 +387,11 @@ static func format_settings_summary(settings: Dictionary) -> String:
 	var title := str(spec.get("title", "Word Anagram"))
 	var length := int(settings.get("session_length", 5))
 	var timer_sec := int(settings.get("timer_seconds", int(spec.get("default_timer", 20))))
+
+	if is_medley_mode(game_id):
+		var mix_id := str(settings.get("difficulty", str(spec.get("default_difficulty", "all_games"))))
+		var mix_lbl := get_difficulty_label(game_id, mix_id)
+		return "%s • %s • %d Rounds • Auto Timers" % [title, mix_lbl, length]
 
 	if is_word_game(game_id):
 		var cefr := _fmt_filter(settings.get("cefr", "All"))

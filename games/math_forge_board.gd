@@ -15,6 +15,7 @@ var _target := 24
 var _tokens: Array[Dictionary] = []  # {"text": String, "tile_idx": int}
 var _num_tiles: Array[Dictionary] = []  # {"val": int, "used": bool, "btn": Button}
 var _op_btns: Array[Button] = []
+var _digit_buf := ""
 
 var _target_lbl: Label
 var _expr_panel: PanelContainer
@@ -57,6 +58,7 @@ func _init() -> void:
 
 
 func _on_setup_round() -> void:
+	_digit_buf = ""
 	_tokens.clear()
 	_num_tiles.clear()
 	_op_btns.clear()
@@ -102,6 +104,7 @@ func _on_setup_round() -> void:
 func _on_number_tile_pressed(idx: int) -> void:
 	if _round_finished or idx < 0 or idx >= _num_tiles.size():
 		return
+	_digit_buf = ""
 	var tile: Dictionary = _num_tiles[idx]
 	if bool(tile["used"]):
 		return
@@ -120,13 +123,21 @@ func _on_number_tile_pressed(idx: int) -> void:
 func _on_op_pressed(token: String, display_tok: String) -> void:
 	if _round_finished:
 		return
+	_commit_digit_buf()
 	_tokens.append({"text": token, "display": display_tok, "tile_idx": -1})
 	sfx_requested.emit(&"tap", 0.03)
 	_refresh_expression_ui()
 
 
 func _on_undo_pressed() -> void:
-	if _round_finished or _tokens.is_empty():
+	if _round_finished:
+		return
+	if not _digit_buf.is_empty():
+		_digit_buf = _digit_buf.left(_digit_buf.length() - 1)
+		sfx_requested.emit(&"undo", 0.04)
+		_refresh_expression_ui()
+		return
+	if _tokens.is_empty():
 		return
 	var last: Dictionary = _tokens.pop_back()
 	var tidx := int(last["tile_idx"])
@@ -140,12 +151,121 @@ func _on_undo_pressed() -> void:
 
 
 func clear_input() -> void:
+	_digit_buf = ""
 	_tokens.clear()
 	for tile: Dictionary in _num_tiles:
 		tile["used"] = false
 		var btn := tile["btn"] as Button
 		btn.disabled = false
 		btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	_refresh_expression_ui()
+
+
+func handle_key_input(key_ev: InputEventKey) -> bool:
+	if _round_finished or key_ev.ctrl_pressed or key_ev.alt_pressed or key_ev.meta_pressed:
+		return false
+	var kc := key_ev.keycode
+	if kc == KEY_BACKSPACE or kc == KEY_DELETE:
+		_on_undo_pressed()
+		return true
+	if kc == KEY_SPACE:
+		if _commit_digit_buf():
+			return true
+		return false
+	if kc == KEY_ENTER or kc == KEY_KP_ENTER:
+		_commit_digit_buf()
+		return false  # Let main.gd submit Check with committed tokens
+
+	var digit := _key_to_digit(kc, key_ev.unicode)
+	if not digit.is_empty():
+		_handle_digit_key(digit)
+		return true
+
+	var u := key_ev.unicode
+	if u == 43 or kc == KEY_KP_ADD:
+		_on_op_pressed("+", "+")
+		return true
+	if u == 45 or kc == KEY_KP_SUBTRACT or kc == KEY_MINUS:
+		_on_op_pressed("-", "−")
+		return true
+	if u == 42 or kc == KEY_KP_MULTIPLY or kc == KEY_X:
+		_on_op_pressed("*", "×")
+		return true
+	if u == 47 or kc == KEY_KP_DIVIDE or kc == KEY_SLASH:
+		_on_op_pressed("/", "÷")
+		return true
+	if u == 40 or kc == KEY_PARENLEFT:
+		_on_op_pressed("(", "(")
+		return true
+	if u == 41 or kc == KEY_PARENRIGHT:
+		_on_op_pressed(")", ")")
+		return true
+	if (u == 94 or kc == KEY_ASCIICIRCUM) and bool(_entry.get("allow_square", false)):
+		_on_op_pressed("^2", "^2")
+		return true
+	return false
+
+
+func _key_to_digit(kc: Key, unicode_val: int) -> String:
+	if unicode_val >= 48 and unicode_val <= 57:
+		return char(unicode_val)
+	if kc >= KEY_0 and kc <= KEY_9:
+		return str(int(kc) - int(KEY_0))
+	if kc >= KEY_KP_0 and kc <= KEY_KP_9:
+		return str(int(kc) - int(KEY_KP_0))
+	return ""
+
+
+func _find_unused_tile_idx(num_text: String) -> int:
+	for i: int in range(_num_tiles.size()):
+		if not bool(_num_tiles[i]["used"]) and str(_num_tiles[i]["val"]) == num_text:
+			return i
+	return -1
+
+
+func _has_longer_unused_prefix(prefix_text: String) -> bool:
+	for tile: Dictionary in _num_tiles:
+		if not bool(tile["used"]):
+			var s := str(tile["val"])
+			if s.length() > prefix_text.length() and s.begins_with(prefix_text):
+				return true
+	return false
+
+
+func _commit_digit_buf() -> bool:
+	if _digit_buf.is_empty():
+		return false
+	var idx := _find_unused_tile_idx(_digit_buf)
+	_digit_buf = ""
+	if idx >= 0:
+		_on_number_tile_pressed(idx)
+		return true
+	_refresh_expression_ui()
+	return false
+
+
+func _handle_digit_key(digit_char: String) -> void:
+	if not _tokens.is_empty() and int(_tokens[_tokens.size() - 1]["tile_idx"]) >= 0 and _digit_buf.is_empty():
+		banner_requested.emit("Tap an operator (+ − × ÷) between numbers!")
+		return
+	var cand := _digit_buf + digit_char
+	var exact_idx := _find_unused_tile_idx(cand)
+	var has_longer := _has_longer_unused_prefix(cand)
+	if exact_idx >= 0 and not has_longer:
+		_digit_buf = ""
+		_on_number_tile_pressed(exact_idx)
+		return
+	if has_longer:
+		_digit_buf = cand
+		sfx_requested.emit(&"tap", 0.02)
+		_refresh_expression_ui()
+		return
+	if exact_idx >= 0:
+		_digit_buf = ""
+		_on_number_tile_pressed(exact_idx)
+		return
+	_digit_buf = ""
+	banner_requested.emit("No unused %s tile on board!" % cand)
 	_refresh_expression_ui()
 
 
@@ -164,11 +284,17 @@ func _get_display_expression() -> String:
 
 
 func _refresh_expression_ui() -> void:
-	if _tokens.is_empty():
+	if _tokens.is_empty() and _digit_buf.is_empty():
 		_expr_lbl.text = "Tap numbers & operators below"
 		_preview_lbl.text = "Result: —"
 		return
-	_expr_lbl.text = _get_display_expression()
+	var disp := _get_display_expression()
+	if not _digit_buf.is_empty():
+		disp = ("%s %s_" % [disp, _digit_buf]).strip_edges()
+	_expr_lbl.text = disp
+	if _tokens.is_empty():
+		_preview_lbl.text = "Typing: %s_" % _digit_buf
+		return
 	var expr := get_submission_payload()
 	var raw_nums: Variant = _entry.get("numbers", [])
 	var nums: Array = raw_nums if raw_nums is Array else []
@@ -178,7 +304,7 @@ func _refresh_expression_ui() -> void:
 		var used_n := int(res["used_count"])
 		var min_tiles := int(_entry.get("min_tiles", 1))
 		if v == _target and used_n >= min_tiles:
-			_preview_lbl.text = "= %d  ✔ Ready to Check!" % v
+			_preview_lbl.text = "= %d" % v
 		elif v == _target and used_n < min_tiles:
 			_preview_lbl.text = "= %d  (Need ≥%d tiles!)" % [v, min_tiles]
 		else:

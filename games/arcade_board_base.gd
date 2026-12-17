@@ -57,6 +57,10 @@ func clear_input() -> void:
 	pass
 
 
+func handle_key_input(_key_ev: InputEventKey) -> bool:
+	return false
+
+
 func get_submission_payload() -> String:
 	return ""
 
@@ -99,11 +103,29 @@ static func make_chunky_tile(
 	return btn
 
 
-static func make_pill_strip(default_text: String, min_h: int = 54, border_col: Color = GameUITheme.COL_PANEL_BORDER) -> Dictionary:
+static func make_pill_strip(
+	default_text: String,
+	min_h: int = 54,
+	border_col: Color = GameUITheme.COL_PANEL_BORDER,
+	use_bbcode: bool = false
+) -> Dictionary:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.custom_minimum_size = Vector2(200, min_h)
 	panel.add_theme_stylebox_override("panel", GameUITheme.make_pill_strip_style(border_col))
+
+	if use_bbcode:
+		var rich := RichTextLabel.new()
+		rich.bbcode_enabled = true
+		rich.fit_content = true
+		rich.scroll_active = false
+		rich.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rich.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rich.custom_minimum_size = Vector2(160, 0)
+		rich.text = default_text
+		panel.add_child(rich)
+		return {"panel": panel, "label": rich}
 
 	var lbl := Label.new()
 	lbl.text = default_text

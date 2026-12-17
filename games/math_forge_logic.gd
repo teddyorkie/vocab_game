@@ -10,8 +10,8 @@ const LARGE_TILES: Array[int] = [25, 50, 75, 100]
 static func get_difficulty_options() -> Array[Dictionary]:
 	return [
 		{"id": "classic_24", "label": "Classic 24 (1–9)"},
-		{"id": "countdown_junior", "label": "Countdown Junior (10–99)"},
-		{"id": "countdown_pro", "label": "Countdown Pro (100–999)"},
+		{"id": "countdown_junior", "label": "Junior Archer (10–99)"},
+		{"id": "countdown_pro", "label": "Pro Shooter (100–999)"},
 	]
 
 

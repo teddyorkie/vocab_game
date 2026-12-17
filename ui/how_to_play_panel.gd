@@ -141,7 +141,34 @@ const GUIDE_SPECS := {
 				"num": "3",
 				"color": Color(1.0, 0.86, 0.30),
 				"label": "Connected Path & Shared Lockout",
-				"text": "Tap connected letters (up, down, left, right, or diagonal, 3+ letters, no reusing a tile), then tap Claim! Once a player claims a word, nobody else can claim it.",
+				"text": "Tap connected letters (or type A–Z with Backspace/Enter) to form 3+ letter words, then Claim! Once a player claims a word, nobody else can claim it.",
+			},
+		],
+	},
+	"family_medley": {
+		"title": "❓ How to Play: Family Medley",
+		"hud_time": "Auto",
+		"hud_val": 18.0,
+		"hud_max": 30.0,
+		"board_kind": "family_medley",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(1.0, 0.72, 0.28),
+				"label": "Every Round Switches Games",
+				"text": "Rounds rotate automatically across Word Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid 4×4 inside one continuous party match!",
+			},
+			{
+				"num": "2",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Auto-Tuned Timers & Mix Presets",
+				"text": "Pick All 5 Games, Word & Math Mix, or Math, Pattern & Grid—every round automatically sets its ideal timer (15s Pattern, 20s Anagram, 45s Forge/Grid).",
+			},
+			{
+				"num": "3",
+				"color": Color(0.45, 0.96, 0.70),
+				"label": "Shared Scoreboard & 2× Boss Rounds",
+				"text": "Streaks, speed points, and 2× Boss Rounds carry straight through the playlist, ending in one combined podium!",
 			},
 		],
 	},
@@ -226,6 +253,8 @@ func _build_snapshot_card(spec: Dictionary) -> PanelContainer:
 			_populate_pattern_spark_snapshot(board, callouts)
 		"grid_hunt":
 			_populate_grid_hunt_snapshot(board, callouts)
+		"family_medley":
+			_populate_family_medley_snapshot(board, callouts)
 		_:
 			_populate_anagram_snapshot(board, callouts)
 	return frame
@@ -396,9 +425,24 @@ func _populate_pattern_spark_snapshot(board: VBoxContainer, callouts: Array) -> 
 		var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[i]
 		var norm_sb := GameUITheme._make_chunky_box(pdef["color"] as Color, pdef["border"] as Color, 2, 4, 12, 8)
 		var btn := ArcadeBoardBase.make_chunky_tile("%s\n%s" % [str(pdef["symbol"]), str(pdef["note"])], i, Vector2(62, 54), 16, norm_sb, norm_sb)
+		btn.add_theme_color_override("font_color", PatternSparkLogic.PAD_INK)
+		btn.add_theme_color_override("font_disabled_color", PatternSparkLogic.PAD_INK)
 		btn.disabled = true
 		pad_flow.add_child(btn)
 	board.add_child(_annotate_row("3", _callout_color(callouts, 2), pad_flow))
+
+
+func _populate_family_medley_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var mix_strip := ArcadeBoardBase.make_pill_strip("🔤 Anagram → ⚒️ Forge → 🧮 Math → 🎵 Pattern → 🔎 Grid", 46, Color(1.0, 0.72, 0.28))
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), mix_strip["panel"] as PanelContainer))
+
+	var badges := ArcadeBoardBase.make_centered_flow(8, 6)
+	var icons := ["🔤 20s", "⚒️ 45s", "🧮 45s", "🎵 15s", "🔎 45s"]
+	for i: int in range(icons.size()):
+		var btn := ArcadeBoardBase.make_chunky_tile(icons[i], i % 4, Vector2(82, 44), 15)
+		btn.disabled = true
+		badges.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), badges))
 
 
 func _populate_grid_hunt_snapshot(board: VBoxContainer, callouts: Array) -> void:

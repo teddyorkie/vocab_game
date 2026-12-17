@@ -5,7 +5,7 @@ extends ArcadeBoardBase
 var _pad_grid: GridContainer
 var _status_lbl: Label
 var _progress_panel: PanelContainer
-var _progress_lbl: Label
+var _progress_lbl: RichTextLabel
 
 var _pad_btns: Array[Button] = []
 var _seq: Array[int] = []
@@ -19,10 +19,11 @@ func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 10)
 
-	var strip := make_pill_strip("Watch closely...", 56, Color(0.55, 0.96, 0.68))
+	var strip := make_pill_strip("Watch closely...", 56, Color(0.55, 0.96, 0.68), true)
 	_progress_panel = strip["panel"] as PanelContainer
-	_progress_lbl = strip["label"] as Label
-	_progress_lbl.add_theme_font_size_override("font_size", 22)
+	_progress_lbl = strip["label"] as RichTextLabel
+	_progress_lbl.add_theme_font_size_override("normal_font_size", 22)
+	_progress_lbl.add_theme_font_size_override("bold_font_size", 22)
 	add_child(_progress_panel)
 
 	_status_lbl = Label.new()
@@ -70,6 +71,11 @@ func _on_setup_round() -> void:
 		var hov_sb := GameUITheme._make_chunky_box(base_col.lightened(0.16), GameUITheme.COL_FOCUS, 3, 6, 16, 10)
 		var label_txt := "%s\n%s" % [str(pdef["symbol"]), str(pdef["note"])]
 		var pad_btn := make_chunky_tile(label_txt, i, Vector2(92, 82), 24, norm_sb, hov_sb)
+		pad_btn.add_theme_color_override("font_color", PatternSparkLogic.PAD_INK)
+		pad_btn.add_theme_color_override("font_hover_color", PatternSparkLogic.PAD_INK)
+		pad_btn.add_theme_color_override("font_pressed_color", PatternSparkLogic.PAD_INK)
+		pad_btn.add_theme_color_override("font_focus_color", PatternSparkLogic.PAD_INK)
+		pad_btn.add_theme_color_override("font_disabled_color", PatternSparkLogic.PAD_INK)
 		pad_btn.disabled = true
 		pad_btn.pressed.connect(_on_pad_pressed.bind(i))
 		_pad_grid.add_child(pad_btn)
@@ -105,7 +111,14 @@ func _play_watch_sequence() -> void:
 			var btn := _pad_btns[pad_idx]
 			spawn_pulse_ring(btn, pdef["border"] as Color)
 			sfx_requested.emit(pdef["sfx"] as StringName, 0.0)
-			_progress_lbl.text = "Watch: %s" % ("● ".repeat(step_i + 1) + "○ ".repeat(_seq.size() - step_i - 1)).strip_edges()
+			var watch_tokens: PackedStringArray = []
+			for wi: int in range(_seq.size()):
+				if wi <= step_i:
+					var wd: Dictionary = PatternSparkLogic.PAD_DEFS[_seq[wi]]
+					watch_tokens.append("[color=%s][b]%s[/b][/color]" % [str(wd.get("hex", "#FFFFFF")), str(wd["symbol"])])
+				else:
+					watch_tokens.append("[color=#7A8BA8]○[/color]")
+			_progress_lbl.text = "Watch: %s" % " ".join(watch_tokens)
 		await tree.create_timer(step_sec).timeout
 
 	_finish_watch_phase(my_token)
@@ -157,9 +170,10 @@ func _update_progress_strip() -> void:
 	for i: int in range(_expected.size()):
 		if i < _taps.size():
 			var pid := _taps[i]
-			tokens.append(str(PatternSparkLogic.PAD_DEFS[pid]["symbol"]))
+			var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[pid]
+			tokens.append("[color=%s][b]%s[/b][/color]" % [str(pdef.get("hex", "#FFFFFF")), str(pdef["symbol"])])
 		else:
-			tokens.append("○")
+			tokens.append("[color=#7A8BA8]○[/color]")
 	_progress_lbl.text = "  ".join(tokens)
 
 

@@ -16,7 +16,7 @@ const WF_CEFR_ITEMS: Array[String] = ["All", "B1", "B2", "C1", "C2"]
 const CEFR_ORDER: Array[String] = ["A1", "A2", "B1", "B2", "C1", "C2"]
 
 enum PlayMode { SOLO, HOST_MP, JOIN_MP }
-enum GameType { ANAGRAM, WORD_FORMATION, MATH_FORGE, PATTERN_SPARK, GRID_HUNT }
+enum GameType { ANAGRAM, WORD_FORMATION, MATH_FORGE, PATTERN_SPARK, GRID_HUNT, FAMILY_MEDLEY }
 
 # Hub & Setup / Lobby nodes
 @onready var safe_margin: MarginContainer = %SafeMargin
@@ -214,6 +214,9 @@ var _active_board_game_id := ""
 var _solo_timer_paused := false
 var _solo_best_attempt := ""
 var _solo_claimed_words: Dictionary = {}
+var _solo_grid_board_words: Array[String] = []
+var _solo_grid_board_pts := 0
+var _solo_grid_total_words := 0
 
 
 func _ready() -> void:
@@ -408,7 +411,7 @@ func _handle_solo_timeout() -> void:
 	var cur_gid := _get_current_game_id()
 	if cur_gid == "grid_hunt":
 		var cnt := _solo_claimed_words.size()
-		_finish_solo_turn(cnt > 0, "Sprint Complete! (%d word%s)" % [cnt, "" if cnt == 1 else "s"], 0)
+		_finish_solo_turn(cnt > 0, "Sprint Complete! (%d word%s • +%d pts)" % [cnt, "" if cnt == 1 else "s", _solo_grid_board_pts], _solo_grid_board_pts)
 		return
 	var closest := GameRegistry.resolve_timeout(cur_gid, _current_entry, {1: _solo_best_attempt}, _is_boss_round)
 	if not closest.is_empty():
@@ -432,7 +435,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not key_ev.pressed or key_ev.echo:
 		return
 
-	if _is_word_formation_active() or _is_mini_game_active():
+	if _is_mini_game_active():
+		if is_instance_valid(_active_board) and _active_board.handle_key_input(key_ev):
+			var mg_vp := get_viewport()
+			if mg_vp != null:
+				mg_vp.set_input_as_handled()
+			return
+		if key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER:
+			_on_check_pressed()
+			var mg_enter_vp := get_viewport()
+			if mg_enter_vp != null:
+				mg_enter_vp.set_input_as_handled()
+		return
+
+	if _is_word_formation_active():
 		if key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER:
 			_on_check_pressed()
 			var wf_vp := get_viewport()
@@ -537,6 +553,8 @@ static func game_type_to_id(gt: GameType) -> String:
 			return "pattern_spark"
 		GameType.GRID_HUNT:
 			return "grid_hunt"
+		GameType.FAMILY_MEDLEY:
+			return "family_medley"
 	return "anagram"
 
 
@@ -550,6 +568,8 @@ static func game_type_from_id(id_str: String) -> GameType:
 			return GameType.PATTERN_SPARK
 		"grid_hunt":
 			return GameType.GRID_HUNT
+		"family_medley":
+			return GameType.FAMILY_MEDLEY
 	return GameType.ANAGRAM
 
 
@@ -557,19 +577,20 @@ func _get_active_word_bank(gt: GameType = _game_type) -> Array[Dictionary]:
 	return _word_formation_bank if gt == GameType.WORD_FORMATION else _word_bank
 
 
-func _get_current_game_id(settings_override: Dictionary = {}) -> String:
+func _get_current_game_id(settings_override: Dictionary = {}, entry_override: Dictionary = {}) -> String:
 	var src: Dictionary = settings_override if not settings_override.is_empty() else _active_settings
+	var ent: Dictionary = entry_override if not entry_override.is_empty() else _current_entry
 	if not src.is_empty():
-		return str(src.get("game_type", "anagram"))
+		return GameRegistry.resolve_round_game_id(src, ent)
 	return game_type_to_id(_game_type)
 
 
-func _is_word_formation_active(settings_override: Dictionary = {}) -> bool:
-	return _get_current_game_id(settings_override) == "word_formation"
+func _is_word_formation_active(settings_override: Dictionary = {}, entry_override: Dictionary = {}) -> bool:
+	return _get_current_game_id(settings_override, entry_override) == "word_formation"
 
 
-func _is_mini_game_active(settings_override: Dictionary = {}) -> bool:
-	return not GameRegistry.is_word_game(_get_current_game_id(settings_override))
+func _is_mini_game_active(settings_override: Dictionary = {}, entry_override: Dictionary = {}) -> bool:
+	return not GameRegistry.is_word_game(_get_current_game_id(settings_override, entry_override))
 
 
 static func _normalize_filter_list(raw: Variant) -> Array[String]:
@@ -1206,6 +1227,8 @@ func _on_relay_availability_checked(available: bool, message: String) -> void:
 
 func _set_game_type(gt: GameType) -> void:
 	_game_type = gt
+	_active_settings.clear()
+	_current_entry.clear()
 	var gid := game_type_to_id(gt)
 	var spec := _find_game_spec(gid)
 	_apply_setup_visibility_for_game(spec)
@@ -1280,18 +1303,27 @@ func _rebuild_timer_options_for_game(gt: GameType) -> void:
 
 
 func _rebuild_difficulty_options_for_game(spec: Dictionary) -> void:
+	if is_instance_valid(difficulty_cell):
+		var lbl_node := difficulty_cell.get_node_or_null("DifficultyLabel") as Label
+		if lbl_node != null:
+			lbl_node.text = "Mix Filter" if str(spec.get("id", "")) == "family_medley" else "Difficulty"
 	if difficulty_option == null:
 		return
 	difficulty_option.clear()
 	var d_opts: Variant = spec.get("difficulty_options", [])
+	var def_id := str(spec.get("default_difficulty", ""))
+	var def_sel := 0
 	if d_opts is Array:
 		for i: int in range((d_opts as Array).size()):
 			var item: Variant = (d_opts as Array)[i]
 			if item is Dictionary:
+				var opt_id := str((item as Dictionary).get("id", ""))
 				difficulty_option.add_item(str((item as Dictionary).get("label", "")), i)
-				difficulty_option.set_item_metadata(i, str((item as Dictionary).get("id", "")))
+				difficulty_option.set_item_metadata(i, opt_id)
+				if opt_id == def_id:
+					def_sel = i
 	if difficulty_option.item_count > 0:
-		difficulty_option.select(0)
+		difficulty_option.select(def_sel)
 
 
 func _set_settings_editable(editable: bool) -> void:
@@ -1707,8 +1739,23 @@ func _on_mp_lobby_updated(synced_players: Dictionary, synced_settings: Dictionar
 		room_preview_label.show()
 
 
-func _build_queue_for_settings(settings: Dictionary, req_count: int, is_endless: bool) -> Array[Dictionary]:
+func _build_queue_for_settings(settings: Dictionary, req_count: int, is_endless: bool, round_offset: int = 0) -> Array[Dictionary]:
 	var gid := str(settings.get("game_type", "anagram"))
+	if GameRegistry.is_medley_mode(gid):
+		var mix_id := str(settings.get("difficulty", "all_games"))
+		var medley_q := GameRegistry.generate_medley_queue(
+			req_count,
+			mix_id,
+			_word_bank,
+			_word_formation_bank,
+			Platform.get_word_mastery_map(),
+			_recent_word_ids,
+			Callable(self, "select_session_words"),
+			is_endless,
+			round_offset
+		)
+		_record_recent_words(medley_q)
+		return medley_q
 	if GameRegistry.is_word_game(gid):
 		var bank := _get_active_word_bank(game_type_from_id(gid))
 		var queue := select_session_words(
@@ -1739,7 +1786,7 @@ func _start_solo_session() -> void:
 	var req_len := int(_active_settings.get("session_length", 5))
 	_is_endless_mode = (req_len == ENDLESS_SESSION_LENGTH)
 	var initial_count := ENDLESS_BATCH_SIZE if _is_endless_mode else req_len
-	_session_words = _build_queue_for_settings(_active_settings, initial_count, _is_endless_mode)
+	_session_words = _build_queue_for_settings(_active_settings, initial_count, _is_endless_mode, 0)
 	_current_word_idx = -1
 	_score = 0
 	_streak = 0
@@ -1748,6 +1795,7 @@ func _start_solo_session() -> void:
 	_solved_boss = false
 	_solved_cefrs.clear()
 	_session_history.clear()
+	_solo_grid_total_words = 0
 	rewards_label.hide()
 	mp_score_strip.hide()
 	_show_screen(&"game")
@@ -1767,10 +1815,9 @@ func _record_recent_words(entries: Array[Dictionary]) -> void:
 
 func _advance_solo_word() -> void:
 	_current_word_idx += 1
-	var gid := str(_active_settings.get("game_type", "anagram"))
 	if _current_word_idx >= _session_words.size():
 		if _is_endless_mode:
-			var next_batch := _build_queue_for_settings(_active_settings, ENDLESS_BATCH_SIZE, true)
+			var next_batch := _build_queue_for_settings(_active_settings, ENDLESS_BATCH_SIZE, true, _session_words.size())
 			if next_batch.is_empty():
 				_show_solo_summary()
 				return
@@ -1781,13 +1828,15 @@ func _advance_solo_word() -> void:
 
 	var total := _session_words.size()
 	var entry := _session_words[_current_word_idx]
-	var is_boss := ((_current_word_idx + 1) % 5 == 0) if _is_endless_mode else ((_current_word_idx == total - 1) or (total >= 10 and _current_word_idx == 4))
+	var gid := GameRegistry.resolve_round_game_id(_active_settings, entry)
+	var is_boss := bool(entry.get("round_is_boss", ((_current_word_idx + 1) % 5 == 0) if _is_endless_mode else ((_current_word_idx == total - 1) or (total >= 10 and _current_word_idx == 4))))
 	var target := str(entry.get("word", "")).to_upper()
 	var scrambled: Array = MatchSession.build_scrambled_letters(target, entry.get("distractors", []), is_boss) if gid == "anagram" else []
 	_begin_turn_ui(_current_word_idx, total, entry, scrambled, is_boss, _active_settings)
 
 	var default_timer := int(GameRegistry.get_spec(gid).get("default_timer", 20))
-	_total_time = float(_active_settings.get("timer_seconds", default_timer))
+	var round_timer_override := int(entry.get("round_timer", 0))
+	_total_time = float(round_timer_override) if round_timer_override > 0 else float(_active_settings.get("timer_seconds", default_timer))
 	_time_left = _total_time
 	var auto_mode := str(_active_settings.get("auto_assist_mode", "random"))
 	if gid == "anagram" and auto_mode != "off" and _target_word.length() > 1:
@@ -1854,6 +1903,8 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_solo_timer_paused = false
 	_solo_best_attempt = ""
 	_solo_claimed_words.clear()
+	_solo_grid_board_words.clear()
+	_solo_grid_board_pts = 0
 	_lockout_left = 0.0
 	_semi_cursor = -1
 	_hint_anim_shown = false
@@ -1861,10 +1912,10 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	for _i: int in range(_target_word.length()):
 		_revealed_positions.append(false)
 
-	var gid := _get_current_game_id(settings)
+	var gid := _get_current_game_id(settings, entry)
 	var is_wf := (gid == "word_formation")
-	var is_mini := _is_mini_game_active(settings)
-	var label_unit := "Sprint" if gid == "grid_hunt" else ("Round" if is_mini else "Word")
+	var is_mini := _is_mini_game_active(settings, entry)
+	var label_unit := "Medley" if GameRegistry.is_medley_mode(str(settings.get("game_type", ""))) else ("Sprint" if gid == "grid_hunt" else ("Round" if is_mini else "Word"))
 	if not MatchSession.is_mp_active and _is_endless_mode:
 		progress_label.text = "%s %d (Endless)" % [label_unit, word_idx + 1]
 	else:
@@ -2370,6 +2421,9 @@ func _handle_grid_hunt_claim(path_csv: String) -> void:
 	_solo_claimed_words[word_up] = true
 	var hit_bonus := GridHuntLogic.path_hits_bonus(path, int(_current_entry.get("bonus_idx", -1)))
 	var pts := GridHuntLogic.score_word(word_up.length(), hit_bonus)
+	_solo_grid_board_words.append(word_up)
+	_solo_grid_board_pts += pts
+	_solo_grid_total_words += 1
 	_score += pts
 	_streak += 1
 	_best_streak = maxi(_best_streak, _streak)
@@ -2391,13 +2445,22 @@ func _finish_solo_turn(won: bool, headline: String, pts: int) -> void:
 	if is_instance_valid(_active_board):
 		_active_board.on_round_finished(won, _current_entry)
 	Platform.record_word_result(str(_current_entry.get("id", "")), won)
+	var cur_gid := _get_current_game_id({}, _current_entry)
+	var b_stats := {}
+	if cur_gid == "grid_hunt":
+		b_stats = {1: {"name": "You", "words": _solo_grid_board_words.duplicate(), "points": _solo_grid_board_pts}}
 	_session_history.append({
 		"word": str(_current_entry.get("word", "")).to_upper(),
 		"definition": get_entry_summary_desc(_current_entry),
 		"cefr": str(_current_entry.get("cefr", "")),
 		"solved": won,
-		"points": pts if won else 0,
+		"points": _solo_grid_board_pts if cur_gid == "grid_hunt" else (pts if won else 0),
 		"winner_name": "",
+		"round_game_id": cur_gid,
+		"round_index": _session_history.size() + 1,
+		"board_words": _solo_grid_board_words.duplicate(),
+		"board_points": _solo_grid_board_pts,
+		"board_stats": b_stats,
 	})
 	if won:
 		_play_fireworks()
@@ -2420,7 +2483,7 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 	else:
 		feedback_side.modulate.a = 1.0
 	result_title_label.text = headline
-	var gid := _get_current_game_id()
+	var gid := _get_current_game_id({}, entry)
 	var is_word := GameRegistry.is_word_game(gid)
 	if is_instance_valid(feedback_audio_button):
 		feedback_audio_button.visible = is_word
@@ -2431,7 +2494,10 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 		example_rich_label.text = "Solution: [b][color=#FFD166]%s[/color][/b]" % str(entry.get("solution", ""))
 	elif gid == "pattern_spark":
 		word_info_label.text = "Sequence (%d steps)" % (entry.get("sequence", []) as Array).size()
-		example_rich_label.text = "Pattern: [b][color=#FFD166]%s[/color][/b]" % str(entry.get("word", ""))
+		var seq_bb := str(entry.get("sequence_bbcode", ""))
+		if seq_bb.is_empty():
+			seq_bb = PatternSparkLogic.format_sequence_bbcode(PatternSparkLogic.expected_sequence(entry))
+		example_rich_label.text = "Pattern: %s" % seq_bb
 	elif gid == "grid_hunt":
 		word_info_label.text = "Sprint Top Words"
 		var s_arr: Variant = entry.get("sample_solutions", [])
@@ -2462,13 +2528,15 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 			else:
 				example_rich_label.text = "Example: %s" % example
 
+	var top_gid := str(_active_settings.get("game_type", gid))
+	var next_base := GameRegistry.get_next_label("family_medley") if GameRegistry.is_medley_mode(top_gid) else GameRegistry.get_next_label(gid)
 	if is_mp:
 		var is_host := MatchSession.is_authority_host()
-		next_word_button.text = "Next Round Now →" if is_host else "Next Round Starting Soon..."
+		next_word_button.text = "%s Now →" % next_base if is_host else "%s Starting Soon..." % next_base
 		next_word_button.disabled = not is_host
 	else:
 		var is_last := (not _is_endless_mode) and (_current_word_idx >= _session_words.size() - 1)
-		next_word_button.text = "See Summary →" if is_last else "Next Word →"
+		next_word_button.text = "See Summary →" if is_last else "%s →" % next_base
 		next_word_button.disabled = false
 	if not next_word_button.disabled:
 		next_word_button.grab_focus()
@@ -2484,6 +2552,7 @@ func _on_next_word_pressed() -> void:
 func _show_solo_summary() -> void:
 	_round_active = false
 	var played_count := _session_history.size() if _is_endless_mode else _session_words.size()
+	var top_gid := str(_active_settings.get("game_type", "anagram"))
 	var topic_list := _normalize_filter_list(_active_settings.get("topic", "All"))
 	var topic_used := topic_list[0] if topic_list.size() == 1 else "All"
 	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, maxi(1, played_count), topic_used, _solved_boss, _solved_cefrs)
@@ -2494,7 +2563,12 @@ func _show_solo_summary() -> void:
 	summary_title_label.text = "Endless Run Complete!" if _is_endless_mode else "Session Complete!"
 	final_score_label.text = "Final Score: %d pts" % _score
 	best_streak_label.text = "Best Streak: 🔥 %d" % _best_streak
-	accuracy_label.text = "Words Solved: %d / %d" % [_solved_count, played_count]
+	if top_gid == "grid_hunt":
+		accuracy_label.text = "Words Found: %d across %d Board%s" % [_solo_grid_total_words, played_count, "" if played_count == 1 else "s"]
+	elif GameRegistry.is_word_game(top_gid):
+		accuracy_label.text = "Words Solved: %d / %d" % [_solved_count, played_count]
+	else:
+		accuracy_label.text = "Rounds Won: %d / %d" % [_solved_count, played_count]
 
 	var reward_parts: Array[String] = []
 	if topic_used != "All" and topic_used != "Review Missed":
@@ -2531,22 +2605,66 @@ static func sort_summary_words(items: Array[Dictionary]) -> Array[Dictionary]:
 	return sorted
 
 
-func _populate_summary_words() -> void:
+static func format_grid_board_summary(board_item: Dictionary, board_num: int, final_players: Dictionary = {}) -> Dictionary:
+	var b_stats: Variant = board_item.get("board_stats", {})
+	var lines: Array[String] = []
+	var total_words := 0
+	var total_pts := 0
+	if b_stats is Dictionary and not (b_stats as Dictionary).is_empty():
+		var rows: Array[Dictionary] = []
+		for pid_v: Variant in (b_stats as Dictionary).keys():
+			var rec: Dictionary = ((b_stats as Dictionary)[pid_v] as Dictionary)
+			var w_raw: Variant = rec.get("words", [])
+			var w_list: Array[String] = []
+			if w_raw is Array:
+				for w: Variant in (w_raw as Array):
+					w_list.append(str(w))
+			var pts := int(rec.get("points", 0))
+			var pid_int := int(pid_v)
+			var p_info: Variant = final_players.get(pid_int, final_players.get(str(pid_int), {}))
+			var left_tag := " (Left)" if (p_info is Dictionary and bool((p_info as Dictionary).get("left", false))) else ""
+			var pname := str(rec.get("name", "Player")) + left_tag
+			total_words += w_list.size()
+			total_pts += pts
+			rows.append({"name": pname, "words": w_list, "points": pts})
+		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a["points"]) > int(b["points"])
+		)
+		for row: Dictionary in rows:
+			var wl: Array = row["words"]
+			var wtxt := ", ".join(wl) if not wl.is_empty() else "None"
+			lines.append("%s: %d word%s (+%d pts) — %s" % [str(row["name"]), wl.size(), "" if wl.size() == 1 else "s", int(row["points"]), wtxt])
+	else:
+		var bw_raw: Variant = board_item.get("board_words", [])
+		var bw_list: Array[String] = []
+		if bw_raw is Array:
+			for w: Variant in (bw_raw as Array):
+				bw_list.append(str(w))
+		total_words = bw_list.size()
+		total_pts = int(board_item.get("board_points", board_item.get("points", 0)))
+		var wtxt := ", ".join(bw_list) if not bw_list.is_empty() else "None"
+		lines.append("Found %d word%s (+%d pts) — %s" % [total_words, "" if total_words == 1 else "s", total_pts, wtxt])
+	return {
+		"header": "🔎 Board %d • %d word%s • +%d pts" % [board_num, total_words, "" if total_words == 1 else "s", total_pts],
+		"body": "\n".join(lines),
+		"any_solved": total_words > 0,
+	}
+
+
+func _populate_summary_words(final_players: Dictionary = {}) -> void:
 	for child: Node in summary_words_vbox.get_children():
 		child.queue_free()
 
-	var ordered := sort_summary_words(_session_history)
+	var top_gid := str(_active_settings.get("game_type", "anagram"))
+	var preserve_order := (top_gid == "grid_hunt" or GameRegistry.is_medley_mode(top_gid))
+	var ordered: Array[Dictionary] = _session_history.duplicate(true) if preserve_order else sort_summary_words(_session_history)
 	summary_words_title.visible = not ordered.is_empty()
 	summary_words_vbox.visible = not ordered.is_empty()
 
-	for item: Dictionary in ordered:
-		var word_up := str(item.get("word", "")).to_upper()
-		var cefr := str(item.get("cefr", ""))
-		var pts := int(item.get("points", 0))
-		var solved := bool(item.get("solved", false))
-		var solver := str(item.get("winner_name", ""))
-		var def_text := str(item.get("definition", ""))
-
+	var board_counter := 0
+	for i: int in range(ordered.size()):
+		var item: Dictionary = ordered[i]
+		var rgid := str(item.get("round_game_id", top_gid))
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var vb := VBoxContainer.new()
@@ -2557,23 +2675,43 @@ func _populate_summary_words() -> void:
 		header.custom_minimum_size = Vector2(180, 0)
 		header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if not solved:
-			header.add_theme_color_override("font_color", Color(1.0, 0.44, 0.44))
-			header.text = "✘ %s (%s • 0 pts)" % [word_up, cefr]
-		else:
-			header.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
-			var by_str := " • %s" % solver if not solver.is_empty() else ""
-			header.text = "✔ %s (%s • +%d pts%s)" % [word_up, cefr, pts, by_str]
-		vb.add_child(header)
 
 		var def_lbl := Label.new()
 		def_lbl.custom_minimum_size = Vector2(180, 0)
 		def_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		def_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		def_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.72) if not solved else GameUITheme.COL_TEXT_MUTED)
-		def_lbl.text = def_text
-		vb.add_child(def_lbl)
 
+		if rgid == "grid_hunt":
+			board_counter += 1
+			var bnum := int(item.get("round_index", board_counter)) if top_gid != "grid_hunt" else board_counter
+			var gsum := format_grid_board_summary(item, bnum, final_players)
+			var any_ok := bool(gsum["any_solved"])
+			header.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68) if any_ok else Color(1.0, 0.44, 0.44))
+			header.text = str(gsum["header"])
+			def_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED if any_ok else Color(1.0, 0.72, 0.72))
+			def_lbl.text = str(gsum["body"])
+		else:
+			var word_up := str(item.get("word", "")).to_upper()
+			var cefr := str(item.get("cefr", ""))
+			var pts := int(item.get("points", 0))
+			var solved := bool(item.get("solved", false))
+			var solver := str(item.get("winner_name", ""))
+			var def_text := str(item.get("definition", ""))
+			var spec := GameRegistry.get_spec(rgid)
+			var prefix_icon := "%s " % str(spec.get("icon", "")) if GameRegistry.is_medley_mode(top_gid) else ""
+			var tag_info := cefr if not cefr.is_empty() else str(spec.get("title", ""))
+			if not solved:
+				header.add_theme_color_override("font_color", Color(1.0, 0.44, 0.44))
+				header.text = "✘ %s%s (%s • 0 pts)" % [prefix_icon, word_up, tag_info]
+			else:
+				header.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
+				var by_str := " • %s" % solver if not solver.is_empty() else ""
+				header.text = "✔ %s%s (%s • +%d pts%s)" % [prefix_icon, word_up, tag_info, pts, by_str]
+			def_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.72) if not solved else GameUITheme.COL_TEXT_MUTED)
+			def_lbl.text = def_text
+
+		vb.add_child(header)
+		vb.add_child(def_lbl)
 		summary_words_vbox.add_child(card)
 
 
@@ -2796,15 +2934,7 @@ func _on_mp_rematch_ready(settings: Dictionary) -> void:
 	rematch_notice_overlay.hide()
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
-	var queue := select_session_words(
-		_word_bank,
-		settings.get("cefr", "All"),
-		settings.get("topic", "All"),
-		int(settings.get("session_length", 5)),
-		Platform.get_word_mastery_map(),
-		_recent_word_ids
-	)
-	_record_recent_words(queue)
+	var queue := _build_queue_for_settings(settings, int(settings.get("session_length", 5)), false, 0)
 	MatchSession.start_match(queue, settings)
 
 
@@ -2845,6 +2975,7 @@ func _on_change_filters_pressed() -> void:
 func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
 	_is_endless_mode = false
 	if round_idx == 0:
+		_solo_grid_total_words = 0
 		_session_history.clear()
 		_score = 0
 		_streak = 0
@@ -2933,6 +3064,9 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 	_best_streak = maxi(_best_streak, _streak)
 	var i_won := (winner_id == my_id)
 	Platform.record_word_result(str(word_entry.get("id", "")), i_won)
+	var rgid := _get_current_game_id({}, word_entry)
+	if rgid == "grid_hunt":
+		_solo_grid_total_words += _solo_grid_board_words.size()
 	_session_history.append({
 		"word": str(word_entry.get("word", "")).to_upper(),
 		"definition": get_entry_summary_desc(word_entry),
@@ -2940,6 +3074,9 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 		"solved": winner_id > 0,
 		"points": points_awarded if winner_id > 0 else 0,
 		"winner_name": winner_name if winner_id > 0 else "",
+		"round_game_id": rgid,
+		"round_index": _session_history.size() + 1,
+		"board_stats": word_entry.get("board_stats", {}),
 	})
 	if i_won:
 		_solved_count += 1
@@ -2976,6 +3113,7 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 				already = true
 				break
 		if not already:
+			var end_gid := _get_current_game_id({}, _current_entry)
 			_session_history.append({
 				"word": cur_word,
 				"definition": get_entry_summary_desc(_current_entry),
@@ -2983,6 +3121,9 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 				"solved": false,
 				"points": 0,
 				"winner_name": "",
+				"round_game_id": end_gid,
+				"round_index": _session_history.size() + 1,
+				"board_stats": _current_entry.get("board_stats", {}),
 			})
 	_round_active = false
 	var my_id := MatchSession.get_local_peer_id()
@@ -3004,6 +3145,8 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 		return int(a.get("score", 0)) > int(b.get("score", 0))
 	)
 
+	var top_gid := str(_active_settings.get("game_type", "anagram"))
+	var stat_verb := "Found" if top_gid == "grid_hunt" else "Solved"
 	var lines: Array[String] = []
 	for rec: Dictionary in sorted_recs:
 		var pts := int(rec.get("score", 0))
@@ -3014,11 +3157,12 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 			for w: Variant in (sw_raw as Array):
 				sw_arr.append(str(w))
 		var solved_txt := ", ".join(sw_arr) if not sw_arr.is_empty() else "None"
-		lines.append("%s%s: %d pts (Best 🔥%d) — Solved (%d): %s" % [
+		lines.append("%s%s: %d pts (Best 🔥%d) — %s (%d): %s" % [
 			str(rec.get("name", "Player")),
 			left_tag,
 			pts,
 			int(rec.get("best_streak", 0)),
+			stat_verb,
 			sw_arr.size(),
 			solved_txt,
 		])
@@ -3027,11 +3171,16 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 	summary_title_label.text = "%s Wins! (%s)" % [winner_label, reason]
 	final_score_label.text = "Your Final Score: %d pts" % _score
 	best_streak_label.text = "Your Best Streak: 🔥 %d" % _best_streak
-	accuracy_label.text = "Rounds You Won: %d" % _solved_count
+	var my_sw_raw: Variant = final_players.get(my_id, final_players.get(str(my_id), {})).get("solved_words", [])
+	var my_sw_count := (my_sw_raw as Array).size() if my_sw_raw is Array else _solo_grid_total_words
+	if top_gid == "grid_hunt":
+		accuracy_label.text = "Boards Played: %d  •  Words You Found: %d" % [maxi(1, _session_history.size()), my_sw_count]
+	else:
+		accuracy_label.text = "Rounds You Won: %d" % _solved_count
 	mp_standings_label.text = "Standings:\n" + "\n".join(lines)
 	mp_standings_label.show()
 	rewards_label.hide()
-	_populate_summary_words()
+	_populate_summary_words(final_players)
 	play_again_button.visible = MatchSession.is_authority_host()
 	_show_screen(&"summary")
 
