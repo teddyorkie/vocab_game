@@ -68,6 +68,7 @@ env:
 jobs:
   test:
     name: Headless Import & Automated Tests
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || github.ref_name != 'dev' || !contains(github.event.head_commit.message, '[skip dev]')
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:${{ inputs.godot_ci_tag || '4.7.2' }}

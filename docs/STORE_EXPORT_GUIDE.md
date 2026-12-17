@@ -136,7 +136,7 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
 ## 7. Automated Branch / Tag Builds & Feeding CI Errors Back to `agy`
 
 `.github/workflows/godot-ci.yml` triggers automatically on `push` for:
-- **`dev` branch:** runs headless tests + builds **Android Debug APK** (`WordSparkESL-android-debug`, with GPGS) + **Windows Standalone EXE** (`WordSparkESL-windows`).
+- **`dev` branch:** runs headless tests + builds **Android Debug APK** (`WordSparkESL-android-debug`, with GPGS) + **Windows Standalone EXE** (`WordSparkESL-windows`). Include `[skip dev]` in your commit message (or `git commit --allow-empty -m "chore: sync dev [skip dev]"`) to push to `dev` without running a debug build while still allowing release tags on that commit.
 - **`release` branch:** runs headless tests + builds & uploads signed/minified **Play Store AAB + `mapping-*.txt`** (`internal` / `completed`) + **Windows Standalone EXE** (`WordSparkESL-windows`), using `github.run_number` as `versionCode`.
 - **Release Tags (`internal-*-v*`, `alpha-*-v*`, `beta-*-v*`, `production-*-v*`):** runs headless tests + builds `.aab` with `versionName` parsed from the tag + auto-uploads to the requested Play track and rollout status (plus `WordSparkESL-windows`). Pushing **only a release tag** skips `dev`'s debug APK build.
 
