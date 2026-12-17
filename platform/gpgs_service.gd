@@ -9,12 +9,17 @@ signal status_updated(message: String)
 
 const CONFIG_PATH := "res://config/gpgs_ids.json"
 const SIGN_IN_TIMEOUT_SEC := 12.0
+const INCREMENTAL_ACHIEVEMENT_STEPS := {
+	"word_collector_15": 15,
+	"word_collector_50": 50,
+}
 
 var _override_available: int = -1  # -1 = auto (OS android), 0 = off, 1 = simulated
 var _initialized := false
 var _native_initialized := false
 var _is_signed_in := false
 var _signing_in := false
+var _manual_sign_in_attempted := false
 var _sign_in_attempt_id := 0
 var _pending_action: StringName = &""
 var _player_name := ""
@@ -109,6 +114,7 @@ func sign_in() -> void:
 	if _override_available == 1 and not OS.has_feature("android"):
 		_is_signed_in = true
 		_signing_in = false
+		_manual_sign_in_attempted = false
 		_player_name = "TestLearner"
 		_set_status("Play Games: Signed in as %s" % _player_name)
 		sign_in_changed.emit(true, _player_name)
@@ -117,18 +123,23 @@ func sign_in() -> void:
 		return
 	if not _initialized and not _bind_runtime_clients():
 		_pending_action = &""
+		_manual_sign_in_attempted = false
 		_set_status("Play Games: Plugin not ready")
 		sign_in_changed.emit(false, "")
 		return
 	if _sign_in_client == null and _android_singleton == null:
 		_pending_action = &""
+		_manual_sign_in_attempted = false
 		_set_status("Play Games: Plugin missing")
 		sign_in_changed.emit(false, "")
 		return
 	_signing_in = true
+	_manual_sign_in_attempted = true
 	_sign_in_attempt_id += 1
 	var attempt_id := _sign_in_attempt_id
 	_set_status("Play Games: Signing in...")
+	var has_app_id := not str(get_ids_config().get("app_id", "")).strip_edges().is_empty()
+	print("[GPGS] Manual sign_in started (debug=%s, app_id_set=%s)" % [OS.is_debug_build(), has_app_id])
 	if _sign_in_client != null and _sign_in_client.has_method("sign_in"):
 		_sign_in_client.call("sign_in")
 	elif _android_singleton != null and _android_singleton.has_method("signIn"):
@@ -147,6 +158,7 @@ func _on_sign_in_timeout(attempt_id: int) -> void:
 	if not _signing_in or _is_signed_in or attempt_id != _sign_in_attempt_id:
 		return
 	_signing_in = false
+	_manual_sign_in_attempted = false
 	_pending_action = &""
 	_set_status("Play Games: Sign-in timed out (use Internal Testing)")
 	sign_in_changed.emit(false, "")
@@ -209,6 +221,9 @@ func sync_unlocked_achievements(badge_ids: Array) -> void:
 	var ach_map: Dictionary = get_ids_config().get("achievements", {}) as Dictionary
 	for bid_var: Variant in badge_ids:
 		var bid := str(bid_var)
+		# Incremental achievements use step progression instead of unlock_achievement.
+		if INCREMENTAL_ACHIEVEMENT_STEPS.has(bid):
+			continue
 		var ach_id := str(ach_map.get(bid, ""))
 		if not is_valid_play_id(ach_id):
 			continue
@@ -219,6 +234,52 @@ func sync_unlocked_achievements(badge_ids: Array) -> void:
 			_achievements_client.call("unlock_achievement", ach_id)
 		elif _android_singleton != null and _android_singleton.has_method("unlockAchievement"):
 			_android_singleton.call("unlockAchievement", ach_id)
+
+
+func sync_incremental_achievements(mastered_count: int, synced_steps: Dictionary) -> Dictionary:
+	var updated := synced_steps.duplicate(true)
+	if not is_available() or not _is_signed_in:
+		return updated
+	var ach_map: Dictionary = get_ids_config().get("achievements", {}) as Dictionary
+	for bid_var: Variant in INCREMENTAL_ACHIEVEMENT_STEPS.keys():
+		var bid := str(bid_var)
+		var max_steps := int(INCREMENTAL_ACHIEVEMENT_STEPS[bid])
+		var ach_id := str(ach_map.get(bid, ""))
+		if not is_valid_play_id(ach_id):
+			continue
+		var prev := clampi(int(updated.get(bid, 0)), 0, max_steps)
+		var target := clampi(mastered_count, 0, max_steps)
+		if target <= prev:
+			continue
+		var delta := target - prev
+		_dispatch_incremental_steps(bid, ach_id, target, delta)
+		updated[bid] = target
+	return updated
+
+
+func _dispatch_incremental_steps(badge: String, ach_id: String, target: int, delta: int) -> void:
+	if _override_available == 1 and not OS.has_feature("android"):
+		mock_log.append({"op": "increment_achievement", "badge": badge, "id": ach_id, "steps": delta, "target": target})
+		return
+	if _achievements_client != null:
+		if _achievements_client.has_method("set_steps"):
+			_achievements_client.call("set_steps", ach_id, target)
+			return
+		if _achievements_client.has_method("set_achievement_steps"):
+			_achievements_client.call("set_achievement_steps", ach_id, target)
+			return
+		if _achievements_client.has_method("increment_achievement"):
+			_achievements_client.call("increment_achievement", ach_id, delta)
+			return
+	if _android_singleton != null:
+		if _android_singleton.has_method("setAchievementSteps"):
+			_android_singleton.call("setAchievementSteps", ach_id, target)
+			return
+		if _android_singleton.has_method("setSteps"):
+			_android_singleton.call("setSteps", ach_id, target)
+			return
+		if _android_singleton.has_method("incrementAchievement"):
+			_android_singleton.call("incrementAchievement", ach_id, delta)
 
 
 func submit_scores(best_score: int, best_streak: int) -> void:
@@ -289,6 +350,13 @@ func _bind_runtime_clients() -> bool:
 		if not _android_singleton.is_connected(&"userAuthenticated", cb2):
 			_android_singleton.connect(&"userAuthenticated", cb2)
 
+	print("[GPGS] Bound runtime clients (autoload=%s, singleton=%s, sign_in=%s, ach=%s, lb=%s)" % [
+		_autoload_pgs != null,
+		_android_singleton != null,
+		_sign_in_client != null,
+		_achievements_client != null,
+		_leaderboards_client != null,
+	])
 	return _sign_in_client != null or _android_singleton != null or _autoload_pgs != null
 
 
@@ -317,7 +385,9 @@ func _spawn_client_node(candidate_paths: Array[String], fallback_class: String) 
 
 
 func _on_user_authenticated(is_authenticated: bool) -> void:
+	var was_manual := _manual_sign_in_attempted
 	_signing_in = false
+	_manual_sign_in_attempted = false
 	_sign_in_attempt_id += 1
 	_is_signed_in = is_authenticated
 	if is_authenticated:
@@ -328,7 +398,11 @@ func _on_user_authenticated(is_authenticated: bool) -> void:
 	else:
 		_pending_action = &""
 		_player_name = ""
-		_set_status("Play Games: Not signed in")
+		if was_manual:
+			print("[GPGS] user_authenticated(false) after manual sign_in (debug=%s)" % OS.is_debug_build())
+			_set_status("Play Games: Sign-in failed (publish PGS App-Signing credential & check Testers)")
+		else:
+			_set_status("Play Games: Not signed in")
 		sign_in_changed.emit(_is_signed_in, _player_name)
 
 

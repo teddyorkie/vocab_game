@@ -25,7 +25,7 @@ If you choose to play **Host Match** or **Join Room** over **Online (Relay)** (`
 - No public lobby browsing, open matchmaking with strangers, voice chat, or unmoderated free-text chat exists in the game.
 
 ## 5. Optional Google Play Games Services (Android Only)
-On Android, WordSpark ESL integrates **Google Play Games Services (PGS)** to provide optional cloud **Achievements** and **Leaderboards**:
+On Android builds (not included in iOS or Desktop versions), WordSpark ESL integrates **Google Play Games Services (PGS)** to provide optional cloud **Achievements** and **Leaderboards**:
 - Signing in with Google Play Games is optional; all single-player lessons and local progress continue to work without signing in.
 - If you sign in, WordSpark ESL receives your Google Play Games gamer identity/display name (subject to the visibility settings in your Google Play Games profile) and sends unlocked achievement IDs and numeric scores (`High Score`, `Best Streak`) to Google Play Games Services over encrypted HTTPS connections.
 - Google's processing of Play Games Services data is governed by the [Google Privacy Policy](https://policies.google.com/privacy).

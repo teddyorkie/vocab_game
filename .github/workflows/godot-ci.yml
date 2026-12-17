@@ -301,6 +301,8 @@ jobs:
             test -s "$OUT_FILE"
             echo "Verifying upload key signature (self-signed/JarInputStream warnings are expected for Play Store .aab bundles):"
             jarsigner -verify "$OUT_FILE"
+            echo "Release bundle certificate fingerprint (verify against Play Console Upload/App Signing SHA-1):"
+            keytool -printcert -jarfile "$OUT_FILE" | grep -E "Owner:|Issuer:|SHA1:|SHA256:" || true
             MAPPING_FILE="$(find android/build -path '*/mapping/*/mapping.txt' -type f 2>/dev/null | head -n 1 || true)"
             if [ -n "$MAPPING_FILE" ] && [ -s "$MAPPING_FILE" ]; then
               cp "$MAPPING_FILE" "build/android/mapping-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.txt"

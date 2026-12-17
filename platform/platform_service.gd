@@ -44,6 +44,8 @@ func _ready() -> void:
 	gpgs.name = "GpgsBridge"
 	add_child(gpgs)
 	gpgs.sign_in_changed.connect(func(signed_in: bool, _p_name: String) -> void:
+		if signed_in:
+			_sync_progress_to_gpgs()
 		gpgs_status_changed.emit(signed_in, gpgs.get_status_text())
 	)
 	gpgs.status_updated.connect(func(txt: String) -> void:
@@ -287,10 +289,23 @@ func record_session_summary(session_score: int, session_streak: int, solved_coun
 
 	_cached_stats["badges"] = badges
 	save_stats(_cached_stats)
-	if gpgs != null:
-		gpgs.sync_unlocked_achievements(badges)
-		gpgs.submit_scores(int(_cached_stats.get("best_score", 0)), int(_cached_stats.get("best_streak", 0)))
+	_sync_progress_to_gpgs()
 	return newly_unlocked
+
+
+func _sync_progress_to_gpgs() -> void:
+	if gpgs == null or not gpgs.is_available() or not gpgs.is_signed_in():
+		return
+	if _cached_stats.is_empty():
+		_cached_stats = load_stats()
+	var badges: Array = _cached_stats.get("badges", []) as Array
+	gpgs.sync_unlocked_achievements(badges)
+	var prev_steps: Dictionary = (_cached_stats.get("gpgs_synced_steps", {}) as Dictionary).duplicate(true)
+	var next_steps: Dictionary = gpgs.sync_incremental_achievements(get_mastered_count(), prev_steps)
+	if next_steps != prev_steps:
+		_cached_stats["gpgs_synced_steps"] = next_steps
+		save_stats(_cached_stats)
+	gpgs.submit_scores(int(_cached_stats.get("best_score", 0)), int(_cached_stats.get("best_streak", 0)))
 
 
 func parse_join_code_from_url(raw: String) -> String:
@@ -342,6 +357,7 @@ func _default_save_v2() -> Dictionary:
 		"word_mastery": {},
 		"topic_stars": {},
 		"badges": [],
+		"gpgs_synced_steps": {},
 		"settings": default_settings(),
 	}
 
@@ -368,6 +384,8 @@ func migrate_save_data(raw: Dictionary) -> Dictionary:
 		data["topic_stars"] = {}
 	if not (data.get("badges") is Array):
 		data["badges"] = []
+	if not (data.get("gpgs_synced_steps") is Dictionary):
+		data["gpgs_synced_steps"] = {}
 	var merged_settings := default_settings()
 	var raw_settings: Variant = data.get("settings", {})
 	if raw_settings is Dictionary:

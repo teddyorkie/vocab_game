@@ -26,13 +26,50 @@
 
 ---
 
-## 3. iOS (Apple App Store — Xcode `.ipa`)
-1. On macOS with Xcode installed, open **Project > Export > Add... > iOS**:
-   - **App Store Team ID** & **Bundle Identifier** (e.g. `com.yourstudio.wordsparkesl`).
-   - **Orientation**: `Sensor` (auto-rotates cleanly; verified at `1280x720`, `720x1280`, and `540x960` with Safe Area insets).
-   - **App Icon / Launch Image**: `res://assets/app_icon.png` & `res://assets/splash.png`.
-   - **URL Schemes** (for `vocabgame://join?code=XXXXXX`): register `vocabgame` under `CFBundleURLTypes` in the exported Xcode `Info.plist`.
-2. Export the Xcode project (`build/ios/wordspark.xcodeproj`), test on a physical iPhone with notch/Dynamic Island to verify `DisplayServer.get_display_safe_area()` margins, then Archive & upload via Xcode Organizer.
+## 3. iOS (Apple App Store & TestFlight — Xcode `.ipa`)
+
+### Prerequisites & Build Environment
+1. **Apple Developer Program** ($99/year membership) with access to [developer.apple.com](https://developer.apple.com) and [appstoreconnect.apple.com](https://appstoreconnect.apple.com). Copy your 10-character **Team ID** (from **Membership details**, e.g. `ABCDE12XYZ` — use the 10-char code, not your display name).
+2. **macOS + Xcode host** (Apple requires Xcode on macOS to compile and sign iOS `.ipa` binaries):
+   - **Local / Cloud Mac**: Export the `.xcodeproj` in Godot and open it in Xcode, or
+   - **GitHub Actions (`macos-latest`)**: Automated archive/upload via `xcodebuild` + App Store Connect API `.p8` key *(note: macOS runners consume ~10x Linux CI minutes per run compared to `ubuntu-latest`)*.
+3. Install matching **Godot iOS export templates** on the build host (`Editor > Manage Export Templates`).
+
+### App Store Connect & Bundle Setup
+1. In **Apple Developer > Certificates, Identifiers & Profiles > Identifiers**, register an **App ID** with Bundle ID **`com.teddyorkie.wordsparkesl`**.
+2. In **App Store Connect > My Apps > (+) New App**:
+   - **Platforms**: iOS
+   - **Name**: `WordSpark ESL`
+   - **Primary Language**: `English (U.S.)`
+   - **Bundle ID**: `com.teddyorkie.wordsparkesl`
+   - **Category**: `Education` (or `Games > Word`)
+3. For TestFlight / automated CI uploads, generate an **App Store Connect API Key** (`App Store Connect > Users and Access > Integrations > App Store Connect API`, `.p8` file + Key ID + Issuer ID) or use Xcode's **Automatically manage signing**.
+
+### Godot iOS Export Preset Configuration
+In Godot on macOS (or adding `[preset.2]` to `export_presets.cfg`), configure **Project > Export > Add... > iOS**:
+- **Application / Bundle Identifier**: `com.teddyorkie.wordsparkesl`
+- **Application / App Store Team ID**: Your 10-character Apple Team ID
+- **Version (`CFBundleShortVersionString` & `CFBundleVersion`)**: Match your Play Store semantic version (`1.0.1`) and increment build number (`1`, `2`, ...) per TestFlight upload
+- **Exclude Filter**: `server/*,tests/*,docs/*,build/*,scripts/*,store_assets/*,.github/*` (matching Android/Windows)
+- **Orientation**: `Sensor` (safe areas via `DisplayServer.get_display_safe_area()` are already handled by `MobileAdapter` across notched iPhones and iPads)
+- **App Icon / Launch Image**: `res://assets/app_icon.png` & `res://assets/splash.png`
+- **`Info.plist` / Export Compliance**:
+  - Add **`ITSAppUsesNonExemptEncryption`** = **`false`** (WordSpark ESL uses only standard OS HTTPS/WSS transport for optional online relay—avoiding annual US encryption export filings on every TestFlight build).
+  - *(Optional Deep Links)* Register `vocabgame` under `CFBundleURLTypes` to handle `vocabgame://join?code=XXXXXX`.
+- **Game Center vs. Android GPGS**: `GpgsBridge.is_available()` returns `false` on iOS (`OS.has_feature("android")`), so Android Play Games UI stays cleanly hidden on iPhone/iPad while Solo mode, Word Book, Accessibility, and Online Relay multiplayer work out of the box. *(If desired later, native Apple GameKit / Game Center can follow the same bridge pattern.)*
+
+### Apple Privacy Nutrition Labels & Age Rating
+1. **Privacy Policy URL**: `https://teddyorkie.github.io/vocab_game/privacy.html` (generated from [PRIVACY_POLICY.md](PRIVACY_POLICY.md)).
+2. **App Privacy**: Declare **Data Not Collected** for iOS (iOS builds bundle zero third-party ad, analytics, or Play Games SDKs; stats save strictly to `user://player_stats.json` and online relay room codes remain in volatile RAM only during active matches).
+3. **Age Rating (`4+`) vs. Kids Category Caution**:
+   - Choose **`4+`** with standard Educational/Word descriptors unless you specifically intend to enter Apple's **Kids Category**.
+   - If you opt into **Made for Kids**, Apple App Review Guideline 1.3 requires a **Parental Gate** (e.g., an adult math/hold prompt) before *any* clickable external URL (including support/GitHub links) or OS share sheet.
+
+### Archive, TestFlight & App Store Submission
+1. Export from Godot to `build/ios/WordSparkESL.xcodeproj`.
+2. Open `.xcodeproj` in Xcode → **Signing & Capabilities** → enable **Automatically manage signing** and select your Team → set destination to **`Any iOS Device (arm64)`**.
+3. Run **Product > Archive** → in Organizer click **Distribute App > TestFlight & App Store**.
+4. In **App Store Connect**: verify the build under **TestFlight** on a real iPhone/iPad, upload required screenshots (**`6.9"` / `6.7"` iPhone** and **`13"` iPad**), add **App Review Notes** stating that Solo mode runs 100% offline and Multiplayer relies exclusively on private 6-character codes with no open matchmaking or unmoderated chat, then click **Add for Review**.
 
 ---
 
@@ -125,11 +162,12 @@ On GitHub → **Settings > Secrets and variables > Actions > New repository secr
 ### Step E: Google Play Games Services Setup (Achievements & Leaderboards)
 1. In Google Play Console, go to **Grow > Play Games Services > Setup and management > Configuration** and create/link a Cloud Project.
 2. Copy the numeric **Project ID** into GitHub Secret **`PGS_APP_ID`** (`prepare_android_export.gd` injects it into `android/build/res/values/strings.xml`, Android manifest metadata, `export_presets.cfg`, and `config/gpgs_ids.json`).
-3. Under **Credentials > Add credential (Android)** for package `com.teddyorkie.wordsparkesl`, register **BOTH**:
-   - The **Play App Signing key SHA-1** (from **Test and release > Setup > App integrity**, required for Play Store installs).
-   - Your **Upload keystore SHA-1** (`keytool -list -v -keystore "$env:USERPROFILE\wordspark-upload.keystore"`, helpful for local signed testing).
-4. Ensure your **8 Achievements** (`first_win`, `perfect_run`, `streak_5`, `boss_slayer`, `a1_a2_starter`, `advanced_scholar`, `word_collector_15`, `word_collector_50`) and **2 Leaderboards** (`high_score`, `best_streak`) in Play Console match [config/gpgs_ids.json](../config/gpgs_ids.json) (or override via GitHub Secret **`PGS_IDS_JSON`**), publish your Play Games Services configuration (or add tester Gmail accounts under **Testers** for unpublished PGS testing).
-5. In-app behavior (`GodotPlayGameServices` v3.4.0 autoload + `GpgsBridge` in [platform/gpgs_service.gd](../platform/gpgs_service.gd)): auto-signs in silently on Android startup, enforces a `12s` sign-in timeout guard, and triggers manual sign-in automatically when tapping **Achievements** or **Leaderboard** while signed out (opening the requested Play Games overlay once authenticated).
+3. Under **Credentials > Add credential (Android)** for package `com.teddyorkie.wordsparkesl`, register **BOTH** and **publish PGS changes**:
+   - The **Play App Signing key SHA-1** (from **Test and release > Setup > App integrity**, required for Google Play Internal/Closed/Production installs — **must not stay in Draft status**!).
+   - Your **Upload keystore SHA-1** (`keytool -list -v -keystore "$env:USERPROFILE\wordspark-upload.keystore"`, also logged automatically during release CI `Export Android Package`).
+   - In **Grow > Play Games Services > Setup and management > Publishing**, click **Publish changes** so both credentials leave Draft, confirm your test Gmail is listed under **PGS > Testers**, and check **Google Cloud Console > OAuth consent screen > Audience > Test users** if Consent status is `Testing`.
+4. Ensure your **8 Achievements** (`first_win`, `a1_a2_starter`, `streak_5`, `boss_slayer`, `perfect_run`, `advanced_scholar`, plus incremental **`word_collector_15`** [15 steps] & **`word_collector_50`** [50 steps] — icons and points table in [store_assets/achievements/README.md](../store_assets/achievements/README.md)) and **2 Leaderboards** (`high_score`, `best_streak`) in Play Console match [config/gpgs_ids.json](../config/gpgs_ids.json) (or override via GitHub Secret **`PGS_IDS_JSON`**).
+5. In-app behavior (`GodotPlayGameServices` v3.4.0 autoload + `GpgsBridge` in [platform/gpgs_service.gd](../platform/gpgs_service.gd)): auto-signs in silently on Android startup, enforces a `12s` sign-in timeout guard, triggers manual sign-in automatically when tapping **Achievements** or **Leaderboard** while signed out, skips `unlock_achievement` for incremental IDs and syncs mastered word count steps monotonically (`set_steps` / delta `increment_achievement` persisted in `gpgs_synced_steps`), and reports diagnostic sign-in rejection messages on manual failures.
 
 ---
 

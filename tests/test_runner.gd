@@ -938,19 +938,66 @@ func test_gpgs_integration() -> bool:
 	assert_true(scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In disabled after authentication")
 	scene.settings_panel.pgs_achievements_btn.pressed.emit()
 	scene.settings_panel.pgs_leaderboards_btn.pressed.emit()
+	var ui_ops := []
+	for entry: Dictionary in bridge.mock_log:
+		ui_ops.append(str(entry.get("op", "")))
+	assert_true(ui_ops.has("sign_in") and ui_ops.has("show_achievements") and ui_ops.has("show_leaderboards"), "All Play Games UI actions dispatch cleanly")
 
-	# Temporarily inject live-looking IDs in bridge config to test achievement/score sync
+	# 5. Diagnostic distinction between passive auth failure vs manual rejection
+	bridge._is_signed_in = false
+	bridge._manual_sign_in_attempted = false
+	bridge._on_user_authenticated(false)
+	assert_eq(bridge.get_status_text(), "Play Games: Not signed in", "Passive auth false reports neutral status")
+	bridge._manual_sign_in_attempted = true
+	bridge._on_user_authenticated(false)
+	assert_true(bridge.get_status_text().find("Sign-in failed") != -1, "Manual auth false reports actionable rejection hint")
+
+	# 6. Standard badges skip incremental IDs; incremental sync dispatches positive delta steps cleanly
+	bridge.mock_log.clear()
+	bridge._is_signed_in = true
 	bridge._ids_config = {
-		"achievements": {"first_win": "CgkI12345Real"},
+		"achievements": {
+			"first_win": "CgkI12345Real",
+			"word_collector_15": "CgkI15IncrReal",
+			"word_collector_50": "CgkI50IncrReal",
+		},
 		"leaderboards": {"high_score": "CgkI99999High", "best_streak": "CgkI88888Streak"},
 	}
-	bridge.sync_unlocked_achievements(["first_win"])
+	bridge.sync_unlocked_achievements(["first_win", "word_collector_15", "word_collector_50"])
+	var std_badges := []
+	for entry: Dictionary in bridge.mock_log:
+		if str(entry.get("op", "")) == "unlock_achievement":
+			std_badges.append(str(entry.get("badge", "")))
+	assert_true(std_badges.has("first_win"), "Standard badge unlocks via unlock_achievement")
+	assert_true(not std_badges.has("word_collector_15") and not std_badges.has("word_collector_50"), "Incremental achievements never call unlock_achievement")
+
+	bridge.mock_log.clear()
+	var synced := bridge.sync_incremental_achievements(6, {})
+	assert_eq(int(synced.get("word_collector_15", 0)), 6, "First incremental sync stores high-water 6 for 15-word badge")
+	assert_eq(int(synced.get("word_collector_50", 0)), 6, "First incremental sync stores high-water 6 for 50-word badge")
+	assert_eq(bridge.mock_log.size(), 2, "Dispatches 2 incremental updates on initial sync")
+	assert_eq(int(bridge.mock_log[0].get("steps", 0)), 6, "Initial incremental delta equals 6")
+
+	bridge.mock_log.clear()
+	synced = bridge.sync_incremental_achievements(20, synced)
+	assert_eq(int(synced.get("word_collector_15", 0)), 15, "15-word badge caps at max_steps=15")
+	assert_eq(int(synced.get("word_collector_50", 0)), 20, "50-word badge advances to 20")
+	var deltas := {}
+	for entry: Dictionary in bridge.mock_log:
+		deltas[str(entry.get("badge", ""))] = int(entry.get("steps", 0))
+	assert_eq(int(deltas.get("word_collector_15", -1)), 9, "15-word delta applies 15 - 6 = 9 steps")
+	assert_eq(int(deltas.get("word_collector_50", -1)), 14, "50-word delta applies 20 - 6 = 14 steps")
+
+	bridge.mock_log.clear()
+	var monotonic := bridge.sync_incremental_achievements(18, synced)
+	assert_eq(bridge.mock_log.size(), 0, "Repeating or slightly lower mastered count triggers zero duplicate increments")
+	assert_eq(int(monotonic.get("word_collector_50", 0)), 20, "High-water step count remains monotonic")
+
 	bridge.submit_scores(350, 6)
 	var ops := []
 	for entry: Dictionary in bridge.mock_log:
 		ops.append(str(entry.get("op", "")))
-	assert_true(ops.has("sign_in") and ops.has("show_achievements") and ops.has("show_leaderboards"), "All Play Games UI actions dispatch cleanly")
-	assert_true(ops.has("unlock_achievement") and ops.has("submit_score"), "Unlocked badges and scores dispatch cleanly")
+	assert_true(ops.has("submit_score"), "Scores dispatch cleanly")
 
 	scene.settings_panel.close_btn.pressed.emit()
 	await process_frame
