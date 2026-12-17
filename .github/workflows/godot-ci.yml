@@ -5,6 +5,11 @@ on:
     branches:
       - dev
       - release
+    tags:
+      - "internal-*-v*"
+      - "alpha-*-v*"
+      - "beta-*-v*"
+      - "production-*-v*"
     paths-ignore:
       - "docs/**"
       - "store_assets/**"
@@ -54,7 +59,7 @@ concurrency:
 
 env:
   EXPORT_NAME: WordSparkESL
-  RESOLVED_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || (github.ref_name == 'release' && 'play_store_aab' || 'debug_apk') }}
+  RESOLVED_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || ((github.ref_type == 'tag' || github.ref_name == 'release') && 'play_store_aab' || 'debug_apk') }}
   RESOLVED_ENABLE_GPGS: ${{ !(github.event_name == 'workflow_dispatch' && inputs.enable_gpgs == false) }}
   RESOLVED_VERSION_CODE_INPUT: ${{ inputs.version_code || '' }}
   RESOLVED_VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
@@ -117,7 +122,7 @@ jobs:
             ui.err
 
   export-android:
-    name: Export Android (${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || (github.ref_name == 'release' && 'play_store_aab' || 'debug_apk') }})
+    name: Export Android (${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || ((github.ref_type == 'tag' || github.ref_name == 'release') && 'play_store_aab' || 'debug_apk') }})
     needs: test
     runs-on: ubuntu-latest
     container:
@@ -146,6 +151,8 @@ jobs:
           VERSION_CODE_INPUT: ${{ env.RESOLVED_VERSION_CODE_INPUT }}
           VERSION_NAME: ${{ env.RESOLVED_VERSION_NAME }}
           TARGET_SDK: ${{ env.RESOLVED_TARGET_SDK }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -163,6 +170,45 @@ jobs:
 
           VCODE="${VERSION_CODE_INPUT:-${{ github.run_number }}}"
           echo "RESOLVED_VERSION_CODE=${VCODE}" >> "$GITHUB_ENV"
+
+          PLAY_TRACK="internal"
+          PLAY_STATUS="completed"
+          EFFECTIVE_VERSION_NAME="$VERSION_NAME"
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG_TRACK="${REF_NAME%%-*}"
+            TAG_REST="${REF_NAME#*-}"
+            TAG_STATUS="${TAG_REST%%-*}"
+            TAG_VER_REST="${TAG_REST#*-}"
+            case "$TAG_TRACK" in
+              internal|alpha|beta|production) ;;
+              *)
+                echo "::error::Invalid release tag '$REF_NAME'. Expected <track>-<status>-v<version> (track: internal|alpha|beta|production)."
+                exit 1
+                ;;
+            esac
+            case "$TAG_STATUS" in
+              completed|draft|inProgress|halted) ;;
+              *)
+                echo "::error::Invalid release tag '$REF_NAME'. Expected <track>-<status>-v<version> (status: completed|draft|inProgress|halted)."
+                exit 1
+                ;;
+            esac
+            case "$TAG_VER_REST" in
+              v[0-9]*)
+                EFFECTIVE_VERSION_NAME="${TAG_VER_REST#v}"
+                ;;
+              *)
+                echo "::error::Invalid release tag '$REF_NAME'. Expected version segment starting with 'v' (e.g. v1.0.1)."
+                exit 1
+                ;;
+            esac
+            PLAY_TRACK="$TAG_TRACK"
+            PLAY_STATUS="$TAG_STATUS"
+            echo "Parsed release tag '$REF_NAME' -> track=${PLAY_TRACK}, status=${PLAY_STATUS}, versionName=${EFFECTIVE_VERSION_NAME}"
+          fi
+          echo "ANDROID_VERSION_NAME=${EFFECTIVE_VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "PLAY_TRACK=${PLAY_TRACK}" >> "$GITHUB_ENV"
+          echo "PLAY_STATUS=${PLAY_STATUS}" >> "$GITHUB_ENV"
 
           KS_PATH=""
           KS_ALIAS=""
@@ -224,7 +270,7 @@ jobs:
           godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
             --build-mode="$BUILD_MODE" \
             --version-code="$VCODE" \
-            --version-name="$VERSION_NAME" \
+            --version-name="$EFFECTIVE_VERSION_NAME" \
             --target-sdk="$TARGET_SDK" \
             --keystore-path="$KS_PATH" \
             --keystore-user="$KS_ALIAS" \
@@ -242,7 +288,7 @@ jobs:
         id: export_android
         env:
           BUILD_MODE: ${{ env.RESOLVED_BUILD_MODE }}
-          VERSION_NAME: ${{ env.RESOLVED_VERSION_NAME }}
+          VERSION_NAME: ${{ env.ANDROID_VERSION_NAME }}
         run: |
           if [ "$BUILD_MODE" = "play_store_aab" ]; then
             OUT_FILE="build/android/${{ env.EXPORT_NAME }}-v${VERSION_NAME}-c${RESOLVED_VERSION_CODE}.aab"
@@ -274,7 +320,7 @@ jobs:
             test -s "$OUT_FILE"
           fi
 
-      - name: Upload AAB to Google Play (Internal Track)
+      - name: Upload AAB to Google Play
         id: play_upload
         if: env.RESOLVED_BUILD_MODE == 'play_store_aab'
         uses: r0adkll/upload-google-play@v1
@@ -283,8 +329,8 @@ jobs:
           packageName: com.teddyorkie.wordsparkesl
           releaseFiles: ${{ env.PLAY_AAB_PATH }}
           mappingFile: ${{ env.PLAY_MAPPING_PATH }}
-          tracks: internal
-          status: completed
+          tracks: ${{ env.PLAY_TRACK }}
+          status: ${{ env.PLAY_STATUS }}
 
       - name: Report Google Play Upload Status
         if: always() && env.RESOLVED_BUILD_MODE == 'play_store_aab' && steps.export_android.outcome == 'success'
@@ -293,11 +339,13 @@ jobs:
           HAS_SERVICE_ACCOUNT: ${{ secrets.SERVICE_ACCOUNT_JSON != '' }}
         run: |
           {
-            echo "Google Play Internal Track Upload Summary"
+            echo "Google Play Upload Summary"
             echo "- Outcome: ${PLAY_UPLOAD_OUTCOME}"
             echo "- Package: com.teddyorkie.wordsparkesl"
-            echo "- Track: internal"
-            echo "- Status: completed"
+            echo "- Track: ${PLAY_TRACK:-<unset>}"
+            echo "- Status: ${PLAY_STATUS:-<unset>}"
+            echo "- VersionName: ${ANDROID_VERSION_NAME:-<unset>}"
+            echo "- VersionCode: ${RESOLVED_VERSION_CODE:-<unset>}"
             echo "- AAB: ${PLAY_AAB_PATH:-<unset>}"
             echo "- Mapping: ${PLAY_MAPPING_PATH:-<unset>}"
             echo "- SERVICE_ACCOUNT_JSON configured: ${HAS_SERVICE_ACCOUNT}"
@@ -307,11 +355,11 @@ jobs:
             if [ "$HAS_SERVICE_ACCOUNT" != "true" ]; then
               echo "ERROR: SERVICE_ACCOUNT_JSON secret is empty or unavailable for Google Play upload." | tee -a build/android/play_upload_status.log
             fi
-            echo "ERROR: Google Play internal upload step finished with outcome=${PLAY_UPLOAD_OUTCOME}." | tee -a build/android/play_upload_status.log
-            echo "::error::Google Play internal upload failed (outcome=${PLAY_UPLOAD_OUTCOME}). Check the 'Upload AAB to Google Play (Internal Track)' step log for Google Play API details."
+            echo "ERROR: Google Play upload step finished with outcome=${PLAY_UPLOAD_OUTCOME} (track=${PLAY_TRACK:-unknown}, status=${PLAY_STATUS:-unknown})." | tee -a build/android/play_upload_status.log
+            echo "::error::Google Play upload failed (outcome=${PLAY_UPLOAD_OUTCOME}). Check the 'Upload AAB to Google Play' step log for Google Play API details."
             exit 1
           fi
-          echo "::notice::Uploaded ${PLAY_AAB_PATH} to Google Play internal track (status=completed)."
+          echo "::notice::Uploaded ${PLAY_AAB_PATH} to Google Play track=${PLAY_TRACK} (status=${PLAY_STATUS})."
 
       - name: Upload Android Failure Logs
         if: failure()

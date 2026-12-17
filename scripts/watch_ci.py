@@ -111,8 +111,9 @@ def find_matching_run(
     token: str,
     workflow_name: str | None = None,
     branch: str | None = None,
+    preferred_ref: str | None = None,
 ) -> dict[str, Any] | None:
-    """Return the newest workflow run for a commit SHA (optionally scoped to branch)."""
+    """Return the newest workflow run for a commit SHA (optionally scoped to branch or tag)."""
     query: dict[str, Any] = {"head_sha": sha, "per_page": 20}
     if branch and branch != "HEAD":
         query["branch"] = branch
@@ -124,6 +125,10 @@ def find_matching_run(
         runs = [r for r in runs if r.get("name") == workflow_name]
     if branch and branch != "HEAD":
         runs = [r for r in runs if r.get("head_branch") == branch]
+    if preferred_ref:
+        ref_runs = [r for r in runs if r.get("head_branch") == preferred_ref]
+        if ref_runs:
+            runs = ref_runs
     if not runs:
         return None
     runs.sort(key=lambda r: int(r.get("run_number", 0)), reverse=True)
@@ -252,6 +257,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--repo", help="GitHub repository in owner/name form (defaults to git origin).")
     parser.add_argument("--sha", help="Commit SHA to watch (defaults to git rev-parse HEAD).")
     parser.add_argument("--branch", help="Branch name for reporting (defaults to current branch).")
+    parser.add_argument("--tag", help="Git tag name pushed for a release run (resolves tag commit SHA).")
     parser.add_argument("--run-id", type=int, help="Watch a specific GitHub Actions run ID directly.")
     parser.add_argument("--token", help="Read-only GitHub token (defaults to GITHUB_TOKEN env var).")
     parser.add_argument("--workflow", default="Cloud Build & Export (Godot CI)", help="Workflow display name filter.")
@@ -283,11 +289,19 @@ def main(argv: list[str] | None = None) -> int:
     else:
         owner, repo = parse_github_repo(_run_git(["remote", "get-url", "origin"], repo_root))
 
-    sha = args.sha or _run_git(["rev-parse", "HEAD"], repo_root)
-    branch = args.branch or _run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root)
+    if args.tag:
+        sha = args.sha or _run_git(["rev-parse", f"{args.tag}^{{commit}}"], repo_root)
+        ref_label = args.tag
+        query_branch: str | None = None
+        preferred_ref: str | None = args.tag
+    else:
+        sha = args.sha or _run_git(["rev-parse", "HEAD"], repo_root)
+        ref_label = args.branch or _run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root)
+        query_branch = ref_label
+        preferred_ref = None
     deadline = time.monotonic() + args.timeout
 
-    print(f"Watching {owner}/{repo} [{branch} @ {sha[:8]}]...")
+    print(f"Watching {owner}/{repo} [{ref_label} @ {sha[:8]}]...")
     run: dict[str, Any] | None = None
     last_state = ""
 
@@ -295,7 +309,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.run_id:
             run = github_get_json(f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{args.run_id}", token)
         else:
-            run = find_matching_run(owner, repo, sha, token, args.workflow, branch)
+            run = find_matching_run(
+                owner,
+                repo,
+                sha,
+                token,
+                args.workflow,
+                query_branch,
+                preferred_ref=preferred_ref,
+            )
 
         if run is None:
             if last_state != "waiting":
@@ -344,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nCI FAILED ({run.get('conclusion')}). Saved failure excerpt -> {log_out}")
     print(excerpt)
 
-    prompt = build_agy_prompt(branch, sha, run, failed_jobs, excerpt)
+    prompt = build_agy_prompt(ref_label, sha, run, failed_jobs, excerpt)
     if args.feed_agy:
         mode_note = "headless (--dangerously-skip-permissions)" if args.auto_approve else "interactive (-i)"
         print(f"\nFeeding failure details to agy [{mode_note}]...")
