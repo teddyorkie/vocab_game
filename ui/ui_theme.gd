@@ -170,6 +170,22 @@ static func make_game_card_style(accent_border: Color) -> StyleBoxFlat:
 	return _make_chunky_box(Color(0.13, 0.25, 0.48), accent_border, 3, 6, 18, 16)
 
 
+static func make_pill_strip_style(border_col: Color = COL_PANEL_BORDER) -> StyleBoxFlat:
+	var sb := _make_box(Color(0.08, 0.16, 0.34), border_col, 2, 14, 10)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	return sb
+
+
+static func make_pulse_ring_style(ring_color: Color = Color(1.0, 0.88, 0.25)) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(ring_color.r, ring_color.g, ring_color.b, 0.18)
+	sb.border_color = Color(ring_color.r, ring_color.g, ring_color.b, 1.0)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(20)
+	return sb
+
+
 static func _make_box(bg: Color, border: Color, border_w: int, radius: int, pad: int) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg

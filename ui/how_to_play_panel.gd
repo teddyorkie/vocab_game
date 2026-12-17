@@ -64,6 +64,87 @@ const GUIDE_SPECS := {
 			},
 		],
 	},
+	"math_forge": {
+		"title": "❓ How to Play: Math Forge",
+		"hud_time": "32.0s",
+		"hud_val": 32.0,
+		"hud_max": 45.0,
+		"board_kind": "math_forge",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Score, Streak & Timer",
+				"text": "Solve faster for speed points! In Countdown mode, if time expires with no exact hit, the closest balanced answer within ±10 wins partial points.",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Target & Boss Rules",
+				"text": "Make 24 (Classic) or the 2–3 digit Countdown target. Boss Rounds require using ≥3 number tiles and unlock the x² square chip for 2× points!",
+			},
+			{
+				"num": "3",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Number Tiles & Exact Division",
+				"text": "Each number tile can only be tapped once per expression, and division ÷ must yield an exact whole number. Solo Hint previews an opening step!",
+			},
+		],
+	},
+	"pattern_spark": {
+		"title": "❓ How to Play: Pattern Spark",
+		"hud_time": "11.5s",
+		"hud_val": 11.5,
+		"hud_max": 15.0,
+		"board_kind": "pattern_spark",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Synced Watch → Sprint Clock",
+				"text": "The round timer pauses while musical pads light up. Once Go! appears, race to repeat the sequence before anyone else!",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Boss Reverse Rounds",
+				"text": "On ★ BONUS ROUND ★, repeat the pattern BACKWARDS (last note first) to score 2× points!",
+			},
+			{
+				"num": "3",
+				"color": Color(0.45, 0.96, 0.70),
+				"label": "Shape, Color & Note Pads",
+				"text": "Every pad pairs a bold shape, bright color, and crisp musical pitch (C4–C5). Wrong sequences clear and trigger a 2.0s lockout; Solo Hint highlights your next step.",
+			},
+		],
+	},
+	"grid_hunt": {
+		"title": "❓ How to Play: SparkGrid 4×4",
+		"hud_time": "34.0s",
+		"hud_val": 34.0,
+		"hud_max": 45.0,
+		"board_kind": "grid_hunt",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Simultaneous 45s Sprint",
+				"text": "Everyone hunts the same 4×4 board at the exact same time until the clock hits 0.0s!",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "2× Gold Bonus Tile",
+				"text": "Include the glowing gold ★ cell in any valid word to double its points on that sprint!",
+			},
+			{
+				"num": "3",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Connected Path & Shared Lockout",
+				"text": "Tap connected letters (up, down, left, right, or diagonal, 3+ letters, no reusing a tile), then tap Claim! Once a player claims a word, nobody else can claim it.",
+			},
+		],
+	},
 }
 
 @onready var title_label: Label = %HelpTitleLabel
@@ -136,26 +217,36 @@ func _build_snapshot_card(spec: Dictionary) -> PanelContainer:
 
 	var callouts: Array = spec.get("callouts", []) as Array
 	board.add_child(_annotate_row("1", _callout_color(callouts, 0), _make_hud_preview(spec)))
-	if str(spec.get("board_kind", "anagram")) == "word_forge":
-		_populate_word_forge_snapshot(board, callouts)
-	else:
-		_populate_anagram_snapshot(board, callouts)
+	match str(spec.get("board_kind", "anagram")):
+		"word_forge":
+			_populate_word_forge_snapshot(board, callouts)
+		"math_forge":
+			_populate_math_forge_snapshot(board, callouts)
+		"pattern_spark":
+			_populate_pattern_spark_snapshot(board, callouts)
+		"grid_hunt":
+			_populate_grid_hunt_snapshot(board, callouts)
+		_:
+			_populate_anagram_snapshot(board, callouts)
 	return frame
+
+
+func _make_boss_banner(txt: String) -> Label:
+	var badge := Label.new()
+	badge.text = txt
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.custom_minimum_size = Vector2(160, 0)
+	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
+	return badge
 
 
 func _populate_anagram_snapshot(board: VBoxContainer, callouts: Array) -> void:
 	var boss_box := VBoxContainer.new()
 	boss_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	boss_box.add_theme_constant_override("separation", 6)
-
-	var badge := Label.new()
-	badge.text = "★ BONUS ROUND — 2× SCORE ★"
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.custom_minimum_size = Vector2(160, 0)
-	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	badge.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
-	boss_box.add_child(badge)
+	boss_box.add_child(_make_boss_banner("★ BONUS ROUND — 2× SCORE ★"))
 
 	var clue_lbl := Label.new()
 	clue_lbl.text = "B1 • A bright heavenly body shining at night."
@@ -225,15 +316,7 @@ func _populate_word_forge_snapshot(board: VBoxContainer, callouts: Array) -> voi
 	var clue_card := VBoxContainer.new()
 	clue_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clue_card.add_theme_constant_override("separation", 6)
-
-	var badge := Label.new()
-	badge.text = "⚡ BOSS STEM — 2× SCORE"
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.custom_minimum_size = Vector2(160, 0)
-	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	badge.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
-	clue_card.add_child(badge)
+	clue_card.add_child(_make_boss_banner("⚡ BOSS STEM — 2× SCORE"))
 
 	var sent := RichTextLabel.new()
 	sent.bbcode_enabled = true
@@ -279,6 +362,63 @@ func _populate_word_forge_snapshot(board: VBoxContainer, callouts: Array) -> voi
 	tier_lbl.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
 	hint_box.add_child(tier_lbl)
 	board.add_child(_annotate_row("4", _callout_color(callouts, 3), hint_box))
+
+
+func _populate_math_forge_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var top_box := VBoxContainer.new()
+	top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_box.add_theme_constant_override("separation", 6)
+	top_box.add_child(_make_boss_banner("★ TARGET: 312 (Use ≥3 tiles • x²) ★"))
+	var strip := ArcadeBoardBase.make_pill_strip("( 25 + 4 + 2 ) × 10 = 310 (Close!)", 44, Color(1.0, 0.84, 0.28))
+	top_box.add_child(strip["panel"] as PanelContainer)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), top_box))
+
+	var tiles_flow := ArcadeBoardBase.make_centered_flow(6, 6)
+	for i: int in range(4):
+		var num_vals := ["25", "4", "8", "×"]
+		var btn := ArcadeBoardBase.make_chunky_tile(num_vals[i], i, Vector2(48, 44), 18)
+		btn.disabled = true
+		tiles_flow.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), tiles_flow))
+
+
+func _populate_pattern_spark_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var top_box := VBoxContainer.new()
+	top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_box.add_theme_constant_override("separation", 6)
+	top_box.add_child(_make_boss_banner("★ BOSS: Repeat Sequence IN REVERSE ★"))
+	var strip := ArcadeBoardBase.make_pill_strip("●  ▲  ○  ○", 42, Color(0.55, 0.96, 0.68))
+	top_box.add_child(strip["panel"] as PanelContainer)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), top_box))
+
+	var pad_flow := ArcadeBoardBase.make_centered_flow(8, 6)
+	for i: int in range(4):
+		var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[i]
+		var norm_sb := GameUITheme._make_chunky_box(pdef["color"] as Color, pdef["border"] as Color, 2, 4, 12, 8)
+		var btn := ArcadeBoardBase.make_chunky_tile("%s\n%s" % [str(pdef["symbol"]), str(pdef["note"])], i, Vector2(62, 54), 16, norm_sb, norm_sb)
+		btn.disabled = true
+		pad_flow.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), pad_flow))
+
+
+func _populate_grid_hunt_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var top_box := VBoxContainer.new()
+	top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_box.add_theme_constant_override("separation", 6)
+	top_box.add_child(_make_boss_banner("★ Gold Tile (A★) = 2× Word Score! ★"))
+	var strip := ArcadeBoardBase.make_pill_strip("STAR (+140 • 2×!)  •  Alice: CAT (+40)", 44, Color(0.42, 0.82, 1.0))
+	top_box.add_child(strip["panel"] as PanelContainer)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), top_box))
+
+	var grid_flow := ArcadeBoardBase.make_centered_flow(6, 6)
+	var sample_cells := ["S", "T", "A★", "R"]
+	for i: int in range(sample_cells.size()):
+		var is_gold := (i == 2)
+		var sb := GameUITheme.make_answer_slot_style() if is_gold else null
+		var btn := ArcadeBoardBase.make_chunky_tile(sample_cells[i], i, Vector2(48, 44), 18, sb, sb)
+		btn.disabled = true
+		grid_flow.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), grid_flow))
 
 
 func _make_hud_preview(spec: Dictionary) -> VBoxContainer:

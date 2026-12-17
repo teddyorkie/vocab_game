@@ -324,6 +324,25 @@ size_flags_horizontal = 3
 clip_text = true
 fit_to_longest_item = false
 
+[node name="DifficultyCell" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid" unique_id=2067370520]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="DifficultyLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid/DifficultyCell" unique_id=2067370521]
+layout_mode = 2
+text = "Difficulty"
+
+[node name="DifficultyOption" type="OptionButton" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox/FiltersGrid/DifficultyCell" unique_id=2067370522]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
 [node name="MpLobbyPanel" type="PanelContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/SetupView/SetupVBox" unique_id=812142840]
 unique_name_in_owner = true
 visible = false
@@ -751,6 +770,13 @@ caret_blink = true
 caret_blink_interval = 0.55
 caret_force_displayed = true
 clear_button_enabled = true
+
+[node name="MiniGameMount" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=2099183790]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
 
 [node name="StatusBannerLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=691171592]
 unique_name_in_owner = true

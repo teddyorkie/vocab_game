@@ -114,6 +114,28 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
+		# Verify Math Forge, Pattern Spark, and SparkGrid 4x4 across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt"]:
+			ui._on_back_to_hub_pressed()
+			ui._select_game_from_hub(gid)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sSetup" % gid)
+			ui._on_help_pressed(ui.setup_help_btn, gid)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sGuide" % gid)
+			ui.how_to_play_panel.close_btn.pressed.emit()
+			await process_frame
+			ui._on_start_pressed()
+			await process_frame
+			if ui._active_board is PatternSparkBoard:
+				var pboard := ui._active_board as PatternSparkBoard
+				pboard._finish_watch_phase(pboard._watch_token)
+				await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
+			ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
+
 		# Verify SummaryView with mixed solved/unsolved session words
 		var sample_hist: Array[Dictionary] = [
 			{"word": "RESILIENT", "definition": "Able to recover quickly from difficulties.", "cefr": "B2", "solved": false, "points": 0, "winner_name": ""},
