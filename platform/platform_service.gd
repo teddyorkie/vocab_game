@@ -30,6 +30,8 @@ var _adapter: PlatformAdapter
 var _simulated_safe_area: Dictionary = {}
 var _force_touch_override: int = -1  # -1 = auto, 0 = desktop, 1 = touch
 var _cached_stats: Dictionary = {}
+var _stats_dirty := false
+var _save_flush_count := 0
 var gpgs: GpgsBridgeScript
 
 
@@ -244,7 +246,7 @@ func record_word_result(word_id: String, solved: bool) -> void:
 		rec["missed"] = int(rec.get("missed", 0)) + 1
 	mastery[word_id] = rec
 	_cached_stats["word_mastery"] = mastery
-	save_stats(_cached_stats)
+	_stats_dirty = true
 
 
 func get_mastered_count() -> int:
@@ -352,14 +354,34 @@ func save_stats(stats: Dictionary) -> Error:
 	var payload := stats.duplicate(true)
 	payload["version"] = SAVE_VERSION
 	_cached_stats = payload.duplicate(true)
+	_stats_dirty = false
+	_save_flush_count += 1
 	return _save_json_atomic(SAVE_PATH, payload)
 
 
+func flush_stats() -> Error:
+	if not _stats_dirty or _cached_stats.is_empty():
+		return OK
+	return save_stats(_cached_stats)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		flush_stats()
+
+
+func _exit_tree() -> void:
+	flush_stats()
+
+
 func load_stats() -> Dictionary:
+	if _stats_dirty and not _cached_stats.is_empty():
+		flush_stats()
 	var loaded := _load_json_safe(SAVE_PATH)
 	if loaded.is_empty():
 		return _default_save_v2()
 	_cached_stats = loaded.duplicate(true)
+	_stats_dirty = false
 	return loaded
 
 

@@ -19,13 +19,14 @@ signal rematch_ready(settings: Dictionary)
 signal rematch_cancelled(reason: String)
 signal session_aborted(reason: String)
 signal game_event_received(event: Dictionary)
+signal connection_health_changed(is_weak: bool, reconnecting: bool, message: String)
 
 enum TransportMode { LAN_ENET, ONLINE_RELAY }
 
 const DEFAULT_PORT := 7000
 const DEFAULT_RELAY_URL := "wss://vocab-game-relay-server.onrender.com"
 const MAX_PLAYERS := 4
-const TIMER_SYNC_INTERVAL := 0.25
+const TIMER_SYNC_INTERVAL := 1.0
 const BASE_POINTS_BY_CEFR := {"A1": 60, "A2": 80, "B1": 100, "B2": 130, "C1": 160, "C2": 200}
 const TIME_BONUS_PER_SEC := 5
 const STREAK_STEP := 25
@@ -87,6 +88,10 @@ func _ready() -> void:
 	_ws_transport.joined_room.connect(_on_ws_joined_room)
 	_ws_transport.peer_joined.connect(_on_ws_peer_joined)
 	_ws_transport.peer_left.connect(_on_ws_peer_left)
+	_ws_transport.peer_reconnecting.connect(_on_ws_peer_reconnecting)
+	_ws_transport.peer_rejoined.connect(_on_ws_peer_rejoined)
+	_ws_transport.weak_connection_changed.connect(_on_ws_weak_connection_changed)
+	_ws_transport.reconnecting_changed.connect(_on_ws_reconnecting_changed)
 	_ws_transport.packet_received.connect(_on_ws_packet_received)
 	_ws_transport.room_info_received.connect(func(info: Dictionary) -> void: room_info_received.emit(info))
 	_ws_transport.relay_availability_checked.connect(func(ok: bool, msg: String) -> void: relay_availability_checked.emit(ok, msg))
@@ -117,6 +122,9 @@ func _process(delta: float) -> void:
 
 	if _watch_pause_left > 0.0:
 		_watch_pause_left = maxf(0.0, _watch_pause_left - delta)
+		if _watch_pause_left <= 0.0:
+			_sync_accum = 0.0
+			_broadcast_timer_sync()
 		return
 
 	var timer_enabled: bool = bool(host_settings.get("timer_enabled", true))
@@ -266,7 +274,7 @@ func leave_room() -> void:
 	_word_queue.clear()
 	current_room_code = ""
 	if _ws_transport != null:
-		_ws_transport.close_transport()
+		_ws_transport.leave_gracefully()
 	if not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
@@ -340,6 +348,7 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 		rec["best_streak"] = 0
 		rec["hearts"] = MAX_HEARTS
 		rec["left"] = false
+		rec["reconnecting"] = false
 		var solved_list: Array[String] = []
 		rec["solved_words"] = solved_list
 		_match_roster[pid] = rec.duplicate(true)
@@ -676,6 +685,7 @@ func _make_player_record(p_name: String) -> Dictionary:
 		"best_streak": 0,
 		"hearts": MAX_HEARTS,
 		"left": false,
+		"reconnecting": false,
 		"solved_words": solved_list,
 	}
 
@@ -774,6 +784,8 @@ func _resolve_round_timeout() -> void:
 
 
 func _broadcast_round_finished(winner_id: int, winner_name: String, points: int, reason: String) -> void:
+	if _ws_transport != null:
+		_ws_transport.set_round_monitor_active(false)
 	if GameRegistry.resolve_round_game_id(host_settings, _active_word_entry) == "grid_hunt":
 		var full_stats := _sprint_board_stats.duplicate(true)
 		for pid: int in players.keys():
@@ -810,6 +822,13 @@ func _finish_match(reason: String) -> void:
 	_round_resolved = true
 	_waiting_next_round = false
 	_match_in_progress = false
+	if _ws_transport != null:
+		_ws_transport.set_round_monitor_active(false)
+	for pid_active: int in players.keys():
+		if bool(players[pid_active].get("reconnecting", false)):
+			players[pid_active]["reconnecting"] = false
+			players[pid_active]["left"] = true
+			_archive_leaver_if_needed(pid_active)
 	var final_players := _build_final_players_snapshot()
 	var scores := {}
 	var streaks := {}
@@ -974,7 +993,11 @@ func _server_handle_skip(sender: int) -> void:
 	_peer_skipped[sender] = true
 	if players.has(sender):
 		players[sender]["streak"] = 0
-	if _peer_skipped.size() >= players.size():
+	var active_peers := 0
+	for pid: int in players.keys():
+		if not bool(players[pid].get("reconnecting", false)):
+			active_peers += 1
+	if _peer_skipped.size() >= maxi(1, active_peers):
 		_round_resolved = true
 		_round_active = false
 		_broadcast_round_finished(0, "Skipped", 0, "skipped")
@@ -1001,6 +1024,44 @@ func _on_ws_peer_joined(peer_id: int, peer_name: String) -> void:
 		return
 	players[peer_id] = _make_player_record(peer_name)
 	_broadcast_lobby_sync()
+
+
+func _on_ws_peer_reconnecting(peer_id: int, peer_name: String) -> void:
+	if not is_authority_host():
+		return
+	if players.has(peer_id):
+		players[peer_id]["reconnecting"] = true
+		_sync_player_to_roster(peer_id)
+		_broadcast_lobby_sync()
+		connection_health_changed.emit(false, false, "%s has a weak connection (reconnecting for next round)." % peer_name)
+
+
+func _on_ws_peer_rejoined(peer_id: int, peer_name: String) -> void:
+	if not is_authority_host():
+		return
+	if players.has(peer_id):
+		players[peer_id]["reconnecting"] = false
+		players[peer_id]["left"] = false
+		players[peer_id]["name"] = peer_name
+		_sync_player_to_roster(peer_id)
+	else:
+		players[peer_id] = _make_player_record(peer_name)
+	_broadcast_lobby_sync()
+	_ws_transport.send_to_peer(peer_id, {
+		"op": "round_catchup",
+		"round_idx": _round_index,
+		"round_active": _round_active,
+		"waiting_next": _waiting_next_round,
+	})
+	connection_health_changed.emit(false, false, "%s reconnected!" % peer_name)
+
+
+func _on_ws_weak_connection_changed(is_weak: bool, message: String) -> void:
+	connection_health_changed.emit(is_weak, false, message)
+
+
+func _on_ws_reconnecting_changed(active: bool, message: String) -> void:
+	connection_health_changed.emit(active, active, message)
 
 
 func _on_ws_peer_left(peer_id: int) -> void:
@@ -1078,6 +1139,8 @@ func _on_ws_packet_received(sender_id: int, payload: Dictionary) -> void:
 			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
 			var entry: Dictionary = (payload.get("word_entry", {}) as Dictionary).duplicate(true)
 			var scram: Array = payload.get("scrambled", [])
+			if _ws_transport != null:
+				_ws_transport.set_round_monitor_active(not is_authority_host())
 			round_started.emit(
 				int(payload.get("round_idx", 0)),
 				int(payload.get("total_rounds", 0)),
@@ -1087,6 +1150,8 @@ func _on_ws_packet_received(sender_id: int, payload: Dictionary) -> void:
 				host_settings
 			)
 			timer_synced.emit(float(payload.get("time_left", 0.0)), float(payload.get("total_time", 20.0)))
+		"round_catchup":
+			connection_health_changed.emit(false, false, "Reconnected! Participating automatically on the next round...")
 		"sync_timer":
 			timer_synced.emit(float(payload.get("time_left", 0.0)), float(payload.get("total_time", 20.0)))
 		"auto_assist":
@@ -1098,6 +1163,8 @@ func _on_ws_packet_received(sender_id: int, payload: Dictionary) -> void:
 				players[pid]["hearts"] = hl
 			player_penalized.emit(pid, hl, float(payload.get("lockout", 0.0)))
 		"round_finished":
+			if _ws_transport != null:
+				_ws_transport.set_round_monitor_active(false)
 			var sc := _normalize_int_map(payload.get("scores", {}))
 			var st := _normalize_int_map(payload.get("streaks", {}))
 			var ht := _normalize_int_map(payload.get("hearts", {}))
@@ -1117,6 +1184,8 @@ func _on_ws_packet_received(sender_id: int, payload: Dictionary) -> void:
 				(payload.get("word_entry", {}) as Dictionary).duplicate(true)
 			)
 		"match_ended":
+			if _ws_transport != null:
+				_ws_transport.set_round_monitor_active(false)
 			players = _normalize_players_dict(payload.get("players", {}))
 			var sc := _normalize_int_map(payload.get("scores", {}))
 			var st := _normalize_int_map(payload.get("streaks", {}))
@@ -1146,6 +1215,7 @@ func _normalize_players_dict(raw: Variant) -> Dictionary:
 			rec["best_streak"] = int(rec.get("best_streak", 0))
 			rec["hearts"] = int(rec.get("hearts", MAX_HEARTS))
 			rec["left"] = bool(rec.get("left", false))
+			rec["reconnecting"] = bool(rec.get("reconnecting", false))
 			var sw_raw: Variant = rec.get("solved_words", [])
 			var sw_out: Array[String] = []
 			if sw_raw is Array:

@@ -18,6 +18,7 @@ signal closed
 @onready var pgs_sign_in_btn: Button = %PgsSignInBtn
 @onready var pgs_achievements_btn: Button = %PgsAchievementsBtn
 @onready var pgs_leaderboards_btn: Button = %PgsLeaderboardsBtn
+@onready var version_label: Label = %VersionLabel
 @onready var close_btn: Button = %SettingsCloseBtn
 
 var _syncing := false
@@ -38,6 +39,7 @@ func _ready() -> void:
 	if vp != null and not vp.size_changed.is_connected(_update_responsive_columns):
 		vp.size_changed.connect(_update_responsive_columns)
 	_refresh_pgs_ui()
+	_refresh_version_label()
 	_update_responsive_columns()
 
 
@@ -55,6 +57,7 @@ func open_with_settings(s: Dictionary) -> void:
 	large_text_check.button_pressed = bool(s.get("large_text", false))
 	_refresh_value_labels()
 	_refresh_pgs_ui()
+	_refresh_version_label()
 	_syncing = false
 	show()
 	close_btn.grab_focus()
@@ -100,6 +103,16 @@ func _on_changed(_val: Variant) -> void:
 		"reduce_motion": reduce_motion_check.button_pressed,
 		"large_text": large_text_check.button_pressed,
 	})
+
+
+func _refresh_version_label() -> void:
+	if not is_instance_valid(version_label):
+		return
+	var ver_name := str(ProjectSettings.get_setting("application/config/version", "1.0.0")).strip_edges()
+	if ver_name.is_empty():
+		ver_name = "1.0.0"
+	var build_num := int(ProjectSettings.get_setting("application/config/build_number", 1))
+	version_label.text = "Version: v%s (Build %d)" % [ver_name, build_num]
 
 
 func _refresh_value_labels() -> void:

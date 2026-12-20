@@ -8,15 +8,26 @@ const MIN_ANDROID_SDK := 24
 func _initialize() -> void:
 	var opts := _parse_args(OS.get_cmdline_user_args())
 	var build_mode := str(opts.get("build-mode", "")).strip_edges()
-	if build_mode != "play_store_aab" and build_mode != "debug_apk":
-		push_error("Missing or invalid --build-mode (expected play_store_aab or debug_apk)")
+	if build_mode != "play_store_aab" and build_mode != "debug_apk" and build_mode != "stamp_version":
+		push_error("Missing or invalid --build-mode (expected play_store_aab, debug_apk, or stamp_version)")
 		quit(1)
 		return
 
 	var presets_path := str(opts.get("presets", "res://export_presets.cfg"))
 	var project_path := str(opts.get("project", "res://project.godot"))
-	var version_code := int(str(opts.get("version-code", "1")).to_int())
-	var version_name := str(opts.get("version-name", "1.0.0"))
+	var version_code := maxi(1, int(str(opts.get("version-code", "1")).to_int()))
+	var version_name := str(opts.get("version-name", "1.0.0")).strip_edges()
+	if version_name.is_empty():
+		version_name = "1.0.0"
+
+	var ver_err := _stamp_project_version(project_path, version_name, version_code)
+	if ver_err != OK:
+		quit(1)
+		return
+	if build_mode == "stamp_version":
+		print("Stamped project version v=%s (build=%d)" % [version_name, version_code])
+		quit(0)
+		return
 	var target_sdk := str(opts.get("target-sdk", "36"))
 	var keystore_path := str(opts.get("keystore-path", ""))
 	var keystore_user := str(opts.get("keystore-user", ""))
@@ -318,6 +329,21 @@ func _extract_gpgs_zip(zip_path: String, dest_addon_dir: String) -> Error:
 	reader.close()
 	print("Extracted GPGS plugin -> %s" % abs_dest)
 	return OK
+
+
+func _stamp_project_version(project_path: String, version_name: String, build_num: int) -> Error:
+	var abs_proj := ProjectSettings.globalize_path(project_path)
+	if not FileAccess.file_exists(abs_proj):
+		push_error("Missing project.godot at %s" % abs_proj)
+		return ERR_FILE_NOT_FOUND
+	var cfg := ConfigFile.new()
+	var err := cfg.load(abs_proj)
+	if err != OK:
+		push_error("Cannot parse %s: %s" % [abs_proj, error_string(err)])
+		return err
+	cfg.set_value("application", "config/version", version_name)
+	cfg.set_value("application", "config/build_number", build_num)
+	return cfg.save(abs_proj)
 
 
 func _enable_project_plugin(project_path: String, plugin_cfg: String) -> Error:

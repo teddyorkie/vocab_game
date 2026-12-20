@@ -4,6 +4,7 @@
 /addons/GodotPlayGameServices/
 /ios/
 export_credentials.cfg
+store_assets/**/*.import
 
 # Exported builds and logs
 /build/

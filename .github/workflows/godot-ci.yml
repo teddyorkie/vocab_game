@@ -90,6 +90,22 @@ jobs:
           [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
           [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
 
+      - name: Stamp App Version & Build Number
+        run: |
+          VCODE="${RESOLVED_VERSION_CODE_INPUT:-${{ github.run_number }}}"
+          EFFECTIVE_VERSION_NAME="${RESOLVED_VERSION_NAME}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            REF_NAME="${{ github.ref_name }}"
+            REST="${REF_NAME#*-*-}"
+            if [[ "$REST" == v* ]]; then
+              EFFECTIVE_VERSION_NAME="${REST#v}"
+            fi
+          fi
+          godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
+            --build-mode=stamp_version \
+            --version-code="$VCODE" \
+            --version-name="$EFFECTIVE_VERSION_NAME"
+
       - name: Import Project Resources
         run: godot --headless --path . --import
 
@@ -406,6 +422,22 @@ jobs:
           mkdir -p ~/.local/share/godot/export_templates ~/.config/godot build/windows
           [ -d /root/.local/share/godot/export_templates ] && cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ || true
           [ -d /root/.config/godot ] && cp -r /root/.config/godot/* ~/.config/godot/ || true
+
+      - name: Stamp App Version & Build Number
+        run: |
+          VCODE="${RESOLVED_VERSION_CODE_INPUT:-${{ github.run_number }}}"
+          EFFECTIVE_VERSION_NAME="${RESOLVED_VERSION_NAME}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            REF_NAME="${{ github.ref_name }}"
+            REST="${REF_NAME#*-*-}"
+            if [[ "$REST" == v* ]]; then
+              EFFECTIVE_VERSION_NAME="${REST#v}"
+            fi
+          fi
+          godot --headless --path . --script res://.github/scripts/prepare_android_export.gd -- \
+            --build-mode=stamp_version \
+            --version-code="$VCODE" \
+            --version-name="$EFFECTIVE_VERSION_NAME"
 
       - name: Import Project Resources
         run: godot --headless --path . --import

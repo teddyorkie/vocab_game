@@ -38,11 +38,15 @@ func _initialize() -> void:
 		"test_pattern_spark_sequence_and_game",
 		"test_grid_hunt_board_and_multi_claim",
 		"test_polish_kb_and_family_medley",
+		"test_reconnect_and_deferred_save",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
 			failed += 1
 			push_error("FAIL %s: did not finish cleanly" % t)
+	await process_frame
+	await process_frame
+	assert_eq(int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), 0, "Zero orphan nodes remain before test exit")
 	print("Results: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -298,6 +302,7 @@ func test_hint_quit_and_join_clear() -> bool:
 	return true
 
 
+
 func test_five_word_solo_loop() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
@@ -345,6 +350,7 @@ func test_five_word_solo_loop() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
 
 
 func test_expanded_word_bank_and_review() -> bool:
@@ -447,6 +453,8 @@ func test_word_book_and_settings_panels() -> bool:
 	scene._on_settings_pressed()
 	await process_frame
 	assert_true(scene.settings_panel.visible, "SettingsPanel opens")
+	var exp_ver := "v%s (Build %d)" % [str(ProjectSettings.get_setting("application/config/version", "1.0.0")), int(ProjectSettings.get_setting("application/config/build_number", 1))]
+	assert_true(scene.settings_panel.version_label.visible and scene.settings_panel.version_label.text.contains(exp_ver), "SettingsPanel displays app version and build number")
 	scene.settings_panel.music_slider.value = 0.0
 	scene.settings_panel.reduce_motion_check.button_pressed = true
 	scene.settings_panel.large_text_check.button_pressed = true
@@ -461,6 +469,7 @@ func test_word_book_and_settings_panels() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
 
 
 func test_deep_link_parser() -> bool:
@@ -553,6 +562,7 @@ func test_mp_ui_constraints() -> bool:
 	return true
 
 
+
 func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	var platform: Node = root.get_node("Platform")
 	var mp_session: Node = root.get_node("MatchSession")
@@ -628,6 +638,7 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
 
 
 func test_how_to_play_modal() -> bool:
@@ -710,6 +721,7 @@ func test_how_to_play_modal() -> bool:
 	return true
 
 
+
 func test_multi_filters_lengths_and_rng() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
@@ -769,6 +781,7 @@ func test_multi_filters_lengths_and_rng() -> bool:
 	return true
 
 
+
 func test_solo_hint_fifty_percent_cap() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
@@ -800,6 +813,7 @@ func test_solo_hint_fifty_percent_cap() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
 
 
 func test_mobile_keyboard_and_rematch_flow() -> bool:
@@ -872,6 +886,7 @@ func test_mobile_keyboard_and_rematch_flow() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
 
 
 func test_store_release_readiness() -> bool:
@@ -1040,6 +1055,7 @@ func test_gpgs_integration() -> bool:
 	return true
 
 
+
 func test_word_formation_hub_mode() -> bool:
 	var main_script: Script = load("res://main.gd")
 	var wf_bank: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
@@ -1192,6 +1208,7 @@ func test_word_formation_hub_mode() -> bool:
 	return true
 
 
+
 func test_dry_registry_and_shared_widgets() -> bool:
 	var ids := GameRegistry.get_all_ids()
 	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"], "GameRegistry exposes all 6 hub cards including Family Medley")
@@ -1283,6 +1300,7 @@ func test_math_forge_solver_and_game() -> bool:
 	return true
 
 
+
 func test_pattern_spark_sequence_and_game() -> bool:
 	var q_quick := PatternSparkLogic.generate_queue(5, "quick")
 	var q_chal := PatternSparkLogic.generate_queue(5, "challenge")
@@ -1315,6 +1333,7 @@ func test_pattern_spark_sequence_and_game() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
 
 
 func test_grid_hunt_board_and_multi_claim() -> bool:
@@ -1518,6 +1537,63 @@ func test_polish_kb_and_family_medley() -> bool:
 	mp_session.call("leave_room")
 
 	scene.queue_free()
+	await process_frame
+	return true
+
+
+
+func test_reconnect_and_deferred_save() -> bool:
+	var platform: Node = root.get_node("Platform")
+	var flush_before := int(platform.get("_save_flush_count"))
+	platform.call("record_word_result", "stress_w_1", true)
+	platform.call("record_word_result", "stress_w_2", false)
+	assert_eq(int(platform.get("_save_flush_count")), flush_before, "record_word_result defers synchronous disk writes mid-match")
+	platform.call("flush_stats")
+	assert_eq(int(platform.get("_save_flush_count")), flush_before + 1, "flush_stats writes buffered mastery once")
+
+	var mp_session: Node = root.get_node("MatchSession")
+	assert_eq(float(mp_session.TIMER_SYNC_INTERVAL), 1.0, "MatchSession reduces timer sync rate to 1.0s")
+	mp_session.call("leave_room")
+	mp_session.transport_mode = mp_session.TransportMode.ONLINE_RELAY
+	mp_session._ws_transport.set("_is_host", true)
+	mp_session.set("is_mp_active", true)
+	var p1: Dictionary = mp_session.call("_make_player_record", "Host")
+	var p2: Dictionary = mp_session.call("_make_player_record", "FastKid")
+	var p3: Dictionary = mp_session.call("_make_player_record", "WeakWifiKid")
+	mp_session.set("players", {1: p1, 2: p2, 3: p3})
+	var q_item := {"id": "rec_w1", "word": "STAR", "cefr": "A1", "topic": "Daily Life", "definition": "Shines."}
+	var rec_q: Array[Dictionary] = [q_item]
+	mp_session.call("start_match", rec_q, {"game_type": "anagram", "session_length": 1, "timer_enabled": true, "timer_seconds": 20})
+	(mp_session.get("players") as Dictionary)[3]["score"] = 250
+
+	mp_session.call("_on_ws_peer_reconnecting", 3, "WeakWifiKid")
+	assert_true(bool((mp_session.get("players") as Dictionary)[3].get("reconnecting", false)), "peer_reconnecting preserves peer slot and flags reconnecting")
+	assert_true(bool(mp_session.get("_round_active")), "3-player round continues uninterrupted while 1 peer reconnects")
+
+	# Remaining 2 active players skipping resolves the round even while peer 3 is reconnecting
+	mp_session.call("_server_handle_skip", 1)
+	assert_true(bool(mp_session.get("_round_active")), "Round still active until second active player skips")
+	mp_session.call("_server_handle_skip", 2)
+	assert_true(not bool(mp_session.get("_round_active")), "Active peers complete round without hanging on reconnecting peer")
+
+	mp_session.call("_on_ws_peer_rejoined", 3, "WeakWifiKid")
+	assert_true(not bool((mp_session.get("players") as Dictionary)[3].get("reconnecting", true)), "peer_rejoined clears reconnecting flag")
+	assert_eq(int((mp_session.get("players") as Dictionary)[3]["score"]), 250, "peer_rejoined restores preserved score")
+
+	# Guest-side auto-reconnect stays active until leave_gracefully()
+	var ws_t: Node = mp_session._ws_transport
+	ws_t.set("_is_host", false)
+	ws_t.set("_allow_reconnect", true)
+	ws_t.set("_local_peer_id", 3)
+	ws_t.set("_room_code", "ABC123")
+	ws_t.set("_active_url", "ws://127.0.0.1:8765")
+	ws_t.set("_active", true)
+	ws_t.call("_schedule_guest_reconnect")
+	assert_true(bool(ws_t.get("_reconnecting")), "Guest drop enters non-kicking reconnect loop")
+	ws_t.call("leave_gracefully")
+	assert_true(not bool(ws_t.get("_reconnecting")) and not bool(ws_t.get("_allow_reconnect")), "Confirmed leave stops reconnect loop cleanly")
+
+	mp_session.call("leave_room")
 	await process_frame
 	return true
 

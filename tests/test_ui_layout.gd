@@ -156,6 +156,11 @@ func _initialize() -> void:
 
 	platform.call("set_touch_override", -1)
 	platform.call("set_simulated_safe_area", {})
+	await process_frame
+	await process_frame
+	if int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)) > 0:
+		failed += 1
+		push_error("UI Layout leaked orphan nodes: %d" % int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)))
 	print("UI Layout Results: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
 

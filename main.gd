@@ -218,6 +218,10 @@ var _solo_claimed_words: Dictionary = {}
 var _solo_grid_board_words: Array[String] = []
 var _solo_grid_board_pts := 0
 var _solo_grid_total_words := 0
+var _firework_gen := 0
+var _feedback_tween: Tween
+var _is_mp_reconnecting := false
+var _showing_conn_banner := false
 
 
 func _ready() -> void:
@@ -863,10 +867,21 @@ func _connect_platform_and_network() -> void:
 	MatchSession.rematch_ready.connect(_on_mp_rematch_ready)
 	MatchSession.rematch_cancelled.connect(_on_mp_rematch_cancelled)
 	MatchSession.session_aborted.connect(_on_mp_session_aborted)
+	MatchSession.connection_health_changed.connect(_on_mp_connection_health_changed)
 
 
 func _exit_tree() -> void:
 	_hub_play_buttons.clear()
+	_clear_fireworks()
+	_clear_summary_cards()
+	if _feedback_tween != null and is_instance_valid(_feedback_tween):
+		_feedback_tween.kill()
+		_feedback_tween = null
+	if is_instance_valid(_active_board):
+		_active_board.queue_free()
+		_active_board = null
+	_tile_styles.clear()
+	_tile_hover_styles.clear()
 	if Platform.gpgs_status_changed.is_connected(_on_gpgs_status_changed):
 		Platform.gpgs_status_changed.disconnect(_on_gpgs_status_changed)
 
@@ -1748,9 +1763,11 @@ func _on_mp_lobby_updated(synced_players: Dictionary, synced_settings: Dictionar
 	var names: Array[String] = []
 	for pid: Variant in synced_players.keys():
 		var rec: Dictionary = synced_players[pid]
-		var tag := " (Host)" if int(pid) == 1 else ""
+		var tag := " (Host)" if int(pid) == 1 else (" (Reconnecting...)" if bool(rec.get("reconnecting", false)) else "")
 		names.append("• %s%s" % [str(rec.get("name", "Player")), tag])
 	lobby_players_label.text = "Players (%d): %s" % [names.size(), "  ".join(names)]
+	if is_instance_valid(mp_score_strip):
+		_refresh_mp_strip()
 	if _play_mode == PlayMode.JOIN_MP:
 		_apply_settings_to_ui(synced_settings)
 		room_preview_label.text = "Match Rules: %s" % MatchSession.format_settings_summary(synced_settings)
@@ -1813,6 +1830,7 @@ func _start_solo_session() -> void:
 	_solved_boss = false
 	_solved_cefrs.clear()
 	_session_history.clear()
+	_clear_summary_cards()
 	_solo_grid_total_words = 0
 	rewards_label.hide()
 	mp_score_strip.hide()
@@ -1923,6 +1941,8 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_solo_claimed_words.clear()
 	_solo_grid_board_words.clear()
 	_solo_grid_board_pts = 0
+	_showing_conn_banner = false
+	_clear_fireworks()
 	_lockout_left = 0.0
 	_semi_cursor = -1
 	_hint_anim_shown = false
@@ -2494,10 +2514,13 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 	feedback_side.show()
 	next_word_button.show()
 	_update_clue_split_columns()
+	if _feedback_tween != null and is_instance_valid(_feedback_tween):
+		_feedback_tween.kill()
+		_feedback_tween = null
 	if celebrate and is_inside_tree() and not _reduce_motion:
 		feedback_side.modulate.a = 0.0
-		var tw := create_tween()
-		tw.tween_property(feedback_side, "modulate:a", 1.0, 0.24)
+		_feedback_tween = create_tween()
+		_feedback_tween.tween_property(feedback_side, "modulate:a", 1.0, 0.24)
 	else:
 		feedback_side.modulate.a = 1.0
 	result_title_label.text = headline
@@ -2762,7 +2785,7 @@ func _update_quit_button_state() -> void:
 		quit_match_button.disabled = false
 		return
 	quit_match_button.text = "✖ Quit"
-	var timer_running := _round_active and _time_left > 0.0
+	var timer_running := _round_active and _time_left > 0.0 and not _is_mp_reconnecting
 	quit_match_button.disabled = timer_running
 
 
@@ -2994,7 +3017,9 @@ func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Diction
 	_is_endless_mode = false
 	if round_idx == 0:
 		_solo_grid_total_words = 0
+		_is_mp_reconnecting = false
 		_session_history.clear()
+		_clear_summary_cards()
 		_score = 0
 		_streak = 0
 		_best_streak = 0
@@ -3206,6 +3231,9 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 func _on_mp_session_aborted(reason: String) -> void:
 	_pending_decline_exit = false
 	_rematch_cancelled_exit = false
+	_is_mp_reconnecting = false
+	_showing_conn_banner = false
+	_clear_fireworks()
 	rematch_confirm_overlay.hide()
 	rematch_notice_overlay.hide()
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
@@ -3216,12 +3244,40 @@ func _on_mp_session_aborted(reason: String) -> void:
 	_show_screen(&"setup")
 
 
+func _on_mp_connection_health_changed(is_weak: bool, is_reconnecting: bool, message: String) -> void:
+	_is_mp_reconnecting = is_reconnecting
+	_update_quit_button_state()
+	if message.is_empty() and not is_weak and not is_reconnecting:
+		if _showing_conn_banner and is_instance_valid(status_banner_label):
+			status_banner_label.hide()
+			_showing_conn_banner = false
+		return
+	if is_instance_valid(status_banner_label) and not message.is_empty():
+		status_banner_label.text = ("⚠️ " + message) if (is_weak or is_reconnecting) else message
+		status_banner_label.show()
+		_showing_conn_banner = true
+
+
 func _refresh_mp_strip() -> void:
 	var parts: Array[String] = []
 	for pid: Variant in MatchSession.players.keys():
 		var rec: Dictionary = MatchSession.players[pid]
-		parts.append("%s: %d (🔥%d)" % [str(rec.get("name", "P")), int(rec.get("score", 0)), int(rec.get("streak", 0))])
+		var reconn_tag := " (Reconnecting...)" if bool(rec.get("reconnecting", false)) else ""
+		parts.append("%s%s: %d (🔥%d)" % [str(rec.get("name", "P")), reconn_tag, int(rec.get("score", 0)), int(rec.get("streak", 0))])
 	mp_score_strip.text = "Standings: " + "  |  ".join(parts)
+
+
+func _clear_summary_cards() -> void:
+	if is_instance_valid(summary_words_vbox):
+		for child: Node in summary_words_vbox.get_children():
+			child.queue_free()
+
+
+func _clear_fireworks() -> void:
+	_firework_gen += 1
+	if is_instance_valid(fireworks_layer):
+		for child: Node in fireworks_layer.get_children():
+			child.queue_free()
 
 
 func _play_fireworks() -> void:
@@ -3242,6 +3298,7 @@ func _play_fireworks() -> void:
 		Vector2(vp_size.x * 0.50, vp_size.y * 0.20),
 		Vector2(vp_size.x * 0.75, vp_size.y * 0.30),
 	]
+	var my_gen := _firework_gen
 	for i: int in range(origins.size()):
 		var delay := float(i) * 0.14
 		var pos := origins[i]
@@ -3249,11 +3306,18 @@ func _play_fireworks() -> void:
 		if delay <= 0.0:
 			_spawn_firework_burst(pos, col)
 		else:
-			var self_ref: WeakRef = weakref(self)
-			get_tree().create_timer(delay).timeout.connect(func() -> void:
-				var inst: Variant = self_ref.get_ref()
-				if inst is Node and is_instance_valid(inst) and (inst as Node).is_inside_tree():
-					inst._spawn_firework_burst(pos, col)
+			var delay_timer := Timer.new()
+			delay_timer.one_shot = true
+			delay_timer.wait_time = delay
+			delay_timer.autostart = true
+			fireworks_layer.add_child(delay_timer)
+			var t_ref: WeakRef = weakref(delay_timer)
+			delay_timer.timeout.connect(func() -> void:
+				var dt: Variant = t_ref.get_ref()
+				if dt is Node and is_instance_valid(dt):
+					(dt as Node).queue_free()
+				if is_inside_tree() and _firework_gen == my_gen:
+					_spawn_firework_burst(pos, col)
 			)
 
 
@@ -3284,8 +3348,13 @@ func _spawn_firework_burst(pos: Vector2, base_color: Color) -> void:
 	fireworks_layer.add_child(p)
 	p.emitting = true
 	_play_sfx(&"firework_pop", 0.12)
+	var cleanup_timer := Timer.new()
+	cleanup_timer.one_shot = true
+	cleanup_timer.wait_time = 1.4
+	cleanup_timer.autostart = true
+	p.add_child(cleanup_timer)
 	var p_ref: WeakRef = weakref(p)
-	get_tree().create_timer(1.4).timeout.connect(func() -> void:
+	cleanup_timer.timeout.connect(func() -> void:
 		var node_ref: Variant = p_ref.get_ref()
 		if node_ref is Node and is_instance_valid(node_ref):
 			(node_ref as Node).queue_free()
