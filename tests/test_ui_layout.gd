@@ -34,8 +34,16 @@ func _initialize() -> void:
 		vp.add_child(ui)
 		await process_frame
 		await process_frame
+		if not ui.has_method("_select_game_from_hub"):
+			push_error("main.gd script failed to load on main.tscn")
+			vp.queue_free()
+			quit(1)
+			return
 
-		# Check SetupView bounds & focus
+		# Check HubView & SetupView bounds & focus
+		failed += _check_viewport_ui(vp, ui, size, "HubView")
+		ui._select_game_from_hub("anagram")
+		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
 
 		# Check JoinRoom layout with room preview label visible
@@ -77,16 +85,15 @@ func _initialize() -> void:
 		ui.word_book_panel.close_btn.pressed.emit()
 		await process_frame
 
-		# Open & verify HowToPlayPanel across all 3 pages (opened from SetupHelpBtn)
-		ui._on_help_pressed(ui.setup_help_btn)
+		# Open & verify DRY 1-page HowToPlayPanel for Word Anagram and Word Forge
+		ui._on_help_pressed(ui.setup_help_btn, "anagram")
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP1")
-		ui.how_to_play_panel.next_btn.pressed.emit()
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayAnagram")
+		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP2")
-		ui.how_to_play_panel.next_btn.pressed.emit()
+		ui._on_help_pressed(ui.setup_help_btn, "word_formation")
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP3")
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayWordForge")
 		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
 
@@ -98,6 +105,41 @@ func _initialize() -> void:
 		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
+
+		# Switch to Word Forge hub mode & check active round + feedback bounds
+		ui._select_game_from_hub("word_formation")
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
+		ui._on_start_pressed()
+		await process_frame
+		ui._apply_wf_hint_tier(2)
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
+		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
+
+		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, and Family Medley across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "family_medley"]:
+			ui._on_back_to_hub_pressed()
+			ui._select_game_from_hub(gid)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sSetup" % gid)
+			ui._on_help_pressed(ui.setup_help_btn, gid)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sGuide" % gid)
+			ui.how_to_play_panel.close_btn.pressed.emit()
+			await process_frame
+			ui._on_start_pressed()
+			await process_frame
+			if ui._active_board is PatternSparkBoard:
+				var pboard := ui._active_board as PatternSparkBoard
+				pboard._finish_watch_phase(pboard._watch_token)
+				await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
+			ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
 		# Verify SummaryView with mixed solved/unsolved session words
 		var sample_hist: Array[Dictionary] = [
@@ -136,7 +178,7 @@ func _check_viewport_ui(vp: SubViewport, ui: Control, size: Vector2i, stage: Str
 				errors += 1
 				push_error("[%s] %s off-screen at %s: %s" % [stage, ui.get_path_to(c), size, rect])
 
-	if stage in ["SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayP1"] and vp.gui_get_focus_owner() == null:
+	if stage in ["HubView", "SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayAnagram", "HowToPlayWordForge"] and vp.gui_get_focus_owner() == null:
 		errors += 1
 		push_error("[%s] nothing has focus at %s" % [stage, size])
 	return errors

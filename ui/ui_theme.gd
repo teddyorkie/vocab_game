@@ -92,6 +92,7 @@ static func build_theme(font_scale: float = 1.18) -> Theme:
 	theme.set_stylebox("focus", "LineEdit", edit_focus)
 	theme.set_color("font_color", "LineEdit", COL_TEXT)
 	theme.set_color("font_placeholder_color", "LineEdit", COL_TEXT_MUTED)
+	theme.set_color("caret_color", "LineEdit", COL_FOCUS)
 	theme.set_font_size("font_size", "LineEdit", roundi(18.0 * s))
 
 	var bar_bg := _make_box(Color(0.10, 0.18, 0.36), COL_PANEL_BORDER, 2, 12, 2)
@@ -154,6 +155,35 @@ static func make_skip_button_style() -> StyleBoxFlat:
 
 static func make_boss_badge_style() -> StyleBoxFlat:
 	return _make_box(COL_BOSS, Color(1.0, 0.84, 0.25), 2, 10, 8)
+
+
+static func make_word_forge_input_style(focused: bool = false) -> StyleBoxFlat:
+	var bg := Color(0.08, 0.17, 0.38) if focused else Color(0.07, 0.14, 0.30)
+	var border := COL_FOCUS if focused else Color(0.38, 0.86, 0.96)
+	var sb := _make_box(bg, border, 4 if focused else 3, 16, 14)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	return sb
+
+
+static func make_game_card_style(accent_border: Color) -> StyleBoxFlat:
+	return _make_chunky_box(Color(0.13, 0.25, 0.48), accent_border, 3, 6, 18, 16)
+
+
+static func make_pill_strip_style(border_col: Color = COL_PANEL_BORDER) -> StyleBoxFlat:
+	var sb := _make_box(Color(0.08, 0.16, 0.34), border_col, 2, 14, 10)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	return sb
+
+
+static func make_pulse_ring_style(ring_color: Color = Color(1.0, 0.88, 0.25)) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(ring_color.r, ring_color.g, ring_color.b, 0.18)
+	sb.border_color = Color(ring_color.r, ring_color.g, ring_color.b, 1.0)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(20)
+	return sb
 
 
 static func _make_box(bg: Color, border: Color, border_w: int, radius: int, pad: int) -> StyleBoxFlat:

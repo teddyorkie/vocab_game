@@ -32,6 +32,12 @@ func _initialize() -> void:
 		"test_mobile_keyboard_and_rematch_flow",
 		"test_store_release_readiness",
 		"test_gpgs_integration",
+		"test_word_formation_hub_mode",
+		"test_dry_registry_and_shared_widgets",
+		"test_math_forge_solver_and_game",
+		"test_pattern_spark_sequence_and_game",
+		"test_grid_hunt_board_and_multi_claim",
+		"test_polish_kb_and_family_medley",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -629,54 +635,75 @@ func test_how_to_play_modal() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# ? button sits left of ESL Anagram inside SetupView HeaderHBox, and inside GameView TopHudHBox
+	# 1. Opens on HubView; selecting Word Anagram navigates to SetupView with ? left of TitleLabel
+	assert_true(scene.hub_view.visible and not scene.setup_view.visible, "App starts on initial Game Select HubView")
+	scene._select_game_from_hub("anagram")
+	await process_frame
 	assert_true(scene.get_node_or_null("%GlobalTopBar") == null, "Standalone GlobalTopBar removed")
 	assert_true(scene.setup_help_btn.is_visible_in_tree() and scene.setup_help_btn.text == "?", "SetupHelpBtn visible on SetupView")
 	var title_lbl := scene.setup_help_btn.get_parent().get_node_or_null("TitleLabel") as Label
 	assert_true(title_lbl != null and scene.setup_help_btn.get_index() < title_lbl.get_index(), "SetupHelpBtn placed to the left of TitleLabel")
 
+	# 2. Word Anagram 1-page annotated guide: Boss decoys kept, Audio & Completed Review removed
 	scene.setup_help_btn.pressed.emit()
 	await process_frame
 	var panel: Control = scene.how_to_play_panel
 	assert_true(panel.visible, "HowToPlayPanel opens from SetupHelpBtn")
-	assert_eq(int(panel.call("get_page_count")), 3, "HowToPlayPanel has 3 pages")
-	assert_eq(str(panel.page_label.text), "Page 1 / 3", "Starts on Page 1 / 3")
-	assert_true(panel.prev_btn.disabled, "Back disabled on Page 1")
-	assert_true(panel.page1.visible and not panel.page2.visible and not panel.page3.visible, "Only Page 1 visible initially")
-
-	panel.next_btn.pressed.emit()
-	await process_frame
-	assert_eq(str(panel.page_label.text), "Page 2 / 3", "Advances to Page 2 / 3")
-	assert_true(panel.page2.visible and not panel.page1.visible, "Page 2 visible after Next")
-
-	panel.next_btn.pressed.emit()
-	await process_frame
-	assert_eq(str(panel.page_label.text), "Page 3 / 3", "Advances to Page 3 / 3")
-	assert_true(panel.page3.visible and panel.next_btn.disabled, "Page 3 visible and Next disabled")
+	assert_eq(int(panel.call("get_page_count")), 1, "HowToPlayPanel shrunk to 1 single annotated page")
+	assert_eq(str(panel.call("get_active_game_id")), "anagram", "Opens Word Anagram guide by default")
 
 	var extra_tags := 0
-	for n: Node in panel.page3.find_children("*", "Label", true, false):
-		if (n as Label).text == "Extra":
+	var guide_texts: Array[String] = []
+	for n: Node in panel.guide_content.find_children("*", "Label", true, false):
+		var txt := (n as Label).text
+		guide_texts.append(txt)
+		if txt == "Extra":
 			extra_tags += 1
-	assert_eq(extra_tags, 2, "Page 3 bonus round shows 2 Extra decoy letters")
-
-	panel.prev_btn.pressed.emit()
-	await process_frame
-	assert_eq(str(panel.page_label.text), "Page 2 / 3", "Back returns from Page 3 to Page 2")
+	var joined_anagram := "\n".join(guide_texts)
+	assert_eq(extra_tags, 2, "Anagram guide explains 2 Extra decoy tiles on Boss Round")
+	assert_true(joined_anagram.contains("BONUS ROUND"), "Anagram guide retains Boss Round explanation")
+	assert_true(not joined_anagram.contains("Completed Word Review") and not joined_anagram.contains("Audio"), "Removed Completed Word Review and Audio section from Anagram guide")
 
 	panel.close_btn.pressed.emit()
 	await process_frame
 	assert_true(not panel.visible, "HowToPlayPanel closes cleanly")
 
-	# Verify GameHelpBtn works inside GameView and reuses same HowToPlayPanel
+	# 3. Switching to Word Forge shows matching 1-page annotated Word Forge guide
+	scene._on_back_to_hub_pressed()
+	await process_frame
+	assert_true(scene.hub_view.visible, "Back to Games returns cleanly to HubView")
+	scene._select_game_from_hub("word_formation")
+	await process_frame
+	scene.setup_help_btn.pressed.emit()
+	await process_frame
+	assert_eq(str(panel.call("get_active_game_id")), "word_formation", "Setup ? opens Word Forge guide when Word Forge is active")
+	var wf_texts: Array[String] = []
+	for n: Node in panel.guide_content.find_children("*", "Label", true, false):
+		wf_texts.append((n as Label).text)
+	for n: Node in panel.guide_content.find_children("*", "RichTextLabel", true, false):
+		wf_texts.append((n as RichTextLabel).text)
+	var joined_wf := "\n".join(wf_texts)
+	assert_true(joined_wf.contains("[COMFORT]") and joined_wf.contains("Type exact word form...") and joined_wf.contains("Progressive Hints"), "Word Forge 1-page guide explains bracket stem, typing prompt, and progressive hints")
+	panel.close_btn.pressed.emit()
+	await process_frame
+
+	# 4. GameHelpBtn inside GameView reuses the same 1-page guide; verify all 5 registered games
 	scene._on_start_pressed()
 	await process_frame
 	assert_true(scene.game_help_btn.is_visible_in_tree() and scene.game_help_btn.text == "?", "GameHelpBtn visible in GameView")
 	scene.game_help_btn.pressed.emit()
 	await process_frame
-	assert_true(panel.visible, "HowToPlayPanel opens from GameHelpBtn")
+	assert_true(panel.visible and str(panel.call("get_active_game_id")) == "word_formation", "GameHelpBtn opens matching active game guide")
 	panel.close_btn.pressed.emit()
 	await process_frame
+
+	for gid: String in GameRegistry.get_all_ids():
+		panel.call("open_guide", gid)
+		await process_frame
+		assert_eq(str(panel.call("get_active_game_id")), gid, "1-page guide renders %s via DRY schema" % gid)
+		assert_true(panel.guide_content.get_child_count() >= 2, "%s guide shows snapshot card and legend" % gid)
+		panel.close_btn.pressed.emit()
+		await process_frame
 
 	scene.queue_free()
 	await process_frame
@@ -854,6 +881,8 @@ func test_store_release_readiness() -> bool:
 	assert_eq(str(cfg.get_value("preset.1.options", "package/unique_name", "")), "com.teddyorkie.wordsparkesl", "Android package ID locked to com.teddyorkie.wordsparkesl")
 	assert_true(bool(cfg.get_value("preset.1.options", "permissions/internet", false)), "Android preset enables INTERNET permission")
 	assert_true(bool(cfg.get_value("preset.1.options", "permissions/vibrate", false)), "Android preset enables VIBRATE permission")
+	assert_true(str(cfg.get_value("preset.0", "include_filter", "")).contains("data/*.txt"), "Windows preset bundles data/*.txt for SparkGrid")
+	assert_true(str(cfg.get_value("preset.1", "include_filter", "")).contains("data/*.txt"), "Android preset bundles data/*.txt for SparkGrid")
 	assert_true(str(cfg.get_value("preset.1", "exclude_filter", "")).contains("store_assets/*"), "Android preset excludes store_assets/* from bundle")
 
 	assert_true(FileAccess.file_exists("res://docs/PRIVACY_POLICY.md"), "Privacy Policy markdown exists")
@@ -1006,6 +1035,488 @@ func test_gpgs_integration() -> bool:
 	bridge.load_ids_config()
 	bridge._is_signed_in = false
 	platform.call("set_gpgs_override", -1)
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_word_formation_hub_mode() -> bool:
+	var main_script: Script = load("res://main.gd")
+	var wf_bank: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
+	assert_true(wf_bank.size() >= 120, "Word Forge bank has at least 120 items")
+	var wf_counts := {"B1": 0, "B2": 0, "C1": 0, "C2": 0}
+	var bad_schema := 0
+	for item: Dictionary in wf_bank:
+		var lvl := str(item.get("cefr", ""))
+		if not wf_counts.has(lvl):
+			bad_schema += 1
+		else:
+			wf_counts[lvl] = int(wf_counts[lvl]) + 1
+		var acc: Variant = item.get("accepted", [])
+		if str(item.get("stem", "")).is_empty() or str(item.get("word", "")).is_empty() or str(item.get("target_pos", "")).is_empty() or not str(item.get("sentence", "")).contains("______") or not (acc is Array) or (acc as Array).is_empty():
+			bad_schema += 1
+	assert_eq(bad_schema, 0, "All Word Forge entries satisfy schema and B1-C2 restriction")
+
+	var scene: Control = load("res://main.tscn").instantiate()
+	var mp_session: Node = root.get_node("MatchSession")
+	root.add_child(scene)
+	await process_frame
+
+	# 0. Player name persists across Host/Join and scene reloads
+	var platform: Node = root.get_node("Platform")
+	var prev_saved_name := str(platform.call("get_saved_player_name"))
+	scene.player_name_edit.text = "DadChamp"
+	scene._on_player_name_focus_exited()
+	assert_eq(str(platform.call("get_saved_player_name")), "DadChamp", "Player name saved cleanly on focus exit")
+	var reloaded_scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(reloaded_scene)
+	await process_frame
+	assert_eq(reloaded_scene.player_name_edit.text, "DadChamp", "Saved player name pre-populates Host/Join input on launch")
+	reloaded_scene.queue_free()
+	await process_frame
+	platform.call("update_settings", {"player_name": prev_saved_name})
+	scene.player_name_edit.text = prev_saved_name
+
+	# 1. Hub renders all game cards from GameRegistry + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s, hiding Auto Assist
+	assert_true(scene.hub_view.visible and scene.game_cards_grid.get_child_count() == GameRegistry.SPECS.size(), "HubView renders all game cards from GameRegistry")
+	scene.hub_join_btn.pressed.emit()
+	await process_frame
+	assert_true(scene.setup_view.visible and scene._play_mode == scene.PlayMode.JOIN_MP, "Hub Join button opens SetupView in JOIN_MP")
+	scene.back_to_hub_btn.pressed.emit()
+	await process_frame
+	assert_true(scene.hub_view.visible and scene._play_mode == scene.PlayMode.SOLO, "Back button returns to HubView and resets to Solo")
+
+	(scene._hub_play_buttons["anagram"] as Button).pressed.emit()
+	await process_frame
+	assert_true(scene.auto_assist_cell.visible, "Anagram keeps Auto-Assist Letters filter visible")
+	scene.toggle_filter_option(scene.cefr_option, 1)  # select A1 in Anagram first
+	assert_true(scene.get_cefr_selection().has("A1"), "Anagram starts allowing A1")
+	scene.back_to_hub_btn.pressed.emit()
+	await process_frame
+	(scene._hub_play_buttons["word_formation"] as Button).pressed.emit()
+	await process_frame
+	assert_eq(scene._game_type, scene.GameType.WORD_FORMATION, "Word Forge hub card selects WORD_FORMATION")
+	assert_true(not scene.auto_assist_cell.visible, "Word Forge hides Auto-Assist Letters setup filter")
+	assert_eq(scene._cefr_items, ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
+	assert_true(not scene.get_cefr_selection().has("A1"), "Switching to Word Forge strips A1 from selection")
+
+	var wf_timer_ids: Array[int] = []
+	for i: int in range(scene.timer_duration_option.item_count):
+		wf_timer_ids.append(scene.timer_duration_option.get_item_id(i))
+	assert_eq(wf_timer_ids, [30, 45, 60], "Word Forge offers 30s, 45s, 60s timers")
+	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 45, "Word Forge defaults to 45s timer")
+	var match_script: Script = load("res://network/match_session.gd")
+	var wf_settings: Dictionary = scene._gather_settings()
+	assert_eq(str(wf_settings.get("game_type", "")), "word_formation", "Settings serialize game_type word_formation")
+	assert_true(mp_session.format_settings_summary(wf_settings).begins_with("Word Forge"), "Settings summary identifies Word Forge")
+
+	# 2. Start Solo Word Forge round: prominent cursor, yellow [STEM] beside ______, prompt text above box
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(scene.word_forge_box.visible and not scene.tile_bank_frame.visible, "Word Forge shows typed box and hides tile bank")
+	assert_true(not scene.answer_slots_flow.visible and not scene.hint_row.visible, "Word Forge hides Anagram slot and hint letter rows")
+	assert_true(not scene.secondary_clue_label.visible and not scene.word_forge_hint_label.visible, "POS stays hidden initially before hint or 25% time")
+	assert_true(scene.sentence_clue_rich.visible and not scene.definition_label.visible, "Word Forge renders sentence clue via RichTextLabel")
+	var cur_stem_up := str(scene._current_entry.get("stem", "")).to_upper()
+	assert_true(scene.sentence_clue_rich.text.contains("______ [b][color=#FFD166][%s][/color][/b]" % cur_stem_up), "Sentence shows uppercase yellow bracketed root word beside blank")
+	assert_eq(scene.word_forge_input.placeholder_text, "", "Typing box clears placeholder so blinking caret is immediately visible")
+	assert_true(scene.word_forge_input.caret_blink and scene.word_forge_input.caret_force_displayed, "Word Forge input enables prominent blinking cursor")
+	assert_true(scene.word_forge_input.custom_minimum_size.y >= 72.0, "Word Forge input uses larger hero minimum height")
+	assert_true(scene.word_forge_input.has_focus(), "Word Forge input grabs focus cleanly at turn start")
+
+	# 3. Solo Hint clickable ONCE for Part of Speech only; timed hints reveal Affix (50%) & Pattern (75%)
+	assert_true(not scene.hint_button.disabled, "Solo Hint starts enabled in Word Forge")
+	scene._on_hint_pressed()
+	assert_eq(scene._wf_hint_tier, 1, "Single Solo Hint unlocks Tier 1 Part of Speech")
+	assert_true(scene.word_forge_hint_label.visible and scene.word_forge_hint_label.text.contains("Part of speech:"), "Tier 1 displays target Part of Speech")
+	assert_true(scene.hint_button.disabled, "Solo Hint disables immediately after showing Part of Speech (1 click max)")
+	scene._on_hint_pressed()
+	assert_eq(scene._wf_hint_tier, 1, "Extra Solo Hint click ignored once POS is shown")
+	assert_true(scene.word_forge_input.has_focus(), "Focus returns to Word Forge input after clicking Hint")
+
+	scene._time_left = scene._total_time * 0.49
+	scene._process(0.02)
+	assert_eq(scene._wf_hint_tier, 2, "Crossing 50% elapsed auto-unlocks Tier 2 Affix hint")
+	assert_true(scene.word_forge_hint_label.text.contains("Affix:"), "Tier 2 displays Affix hint")
+
+	scene._time_left = scene._total_time * 0.24
+	scene._process(0.02)
+	assert_eq(scene._wf_hint_tier, 3, "Crossing 75% elapsed auto-unlocks Tier 3 Pattern hint")
+	assert_true(scene.word_forge_hint_label.text.contains("Pattern:"), "Tier 3 displays Pattern hint")
+
+	# 4. Alias matching & wrong guess 2.0s lockout
+	var alias_entry := {
+		"id": "wf_alias_test",
+		"stem": "HUMOR",
+		"word": "humorous",
+		"accepted": ["humorous", "humourous"],
+		"cefr": "B2",
+		"topic": "Mindset",
+		"target_pos": "adjective",
+		"prefix_hint": "",
+		"suffix_hint": "-ous",
+		"sentence": "Her ______ speech cheered everyone up.",
+		"grammar_note": "Drop final inflection and add -ous.",
+		"ipa": "/ˈhjuːmərəs/",
+		"boss_eligible": false,
+	}
+	assert_true(match_script.is_word_formation_guess_correct(alias_entry, "  HUMOUROUS "), "Accepts case-insensitive accepted variant")
+	assert_true(not match_script.is_word_formation_guess_correct(alias_entry, "humor"), "Rejects unformed root stem")
+
+	scene._begin_turn_ui(0, 5, alias_entry, [], false, wf_settings)
+	scene.word_forge_input.text = "humorless"
+	scene._on_check_pressed()
+	assert_true(scene._lockout_left > 0.0 and scene.check_button.disabled, "Wrong Word Forge answer triggers 2s lockout")
+	scene._lockout_left = 0.0
+	scene.check_button.disabled = false
+	scene.word_forge_input.text = "Humourous"
+	scene._on_check_pressed()
+	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Correct Word Forge answer scores points and shows feedback")
+	assert_true(scene.example_rich_label.text.contains("Drop final inflection"), "Feedback shows grammar note")
+
+	# 5. MatchSession server validation supports Word Forge variant guesses
+	mp_session.call("leave_room")
+	mp_session.set("is_mp_active", true)
+	mp_session.set("_round_active", true)
+	mp_session.set("_round_resolved", false)
+	mp_session.set("_active_word_entry", alias_entry)
+	mp_session.set("host_settings", wf_settings)
+	mp_session.set("_round_time_left", 30.0)
+	mp_session.set("players", {1: mp_session.call("_make_player_record", "Host")})
+	mp_session.call("_server_handle_submit_answer", 1, "humourous")
+	assert_true(mp_session.get("_round_active") == false and int((mp_session.get("players") as Dictionary)[1]["score"]) > 0, "MatchSession accepts Word Forge accepted variant in MP")
+	mp_session.call("leave_room")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_dry_registry_and_shared_widgets() -> bool:
+	var ids := GameRegistry.get_all_ids()
+	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"], "GameRegistry exposes all 6 hub cards including Family Medley")
+	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_junior"), "Junior Archer (10–99)", "Math Forge junior tier renamed to Junior Archer")
+	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_pro"), "Pro Shooter (100–999)", "Math Forge pro tier renamed to Pro Shooter")
+	assert_eq(GameRegistry.get_next_label("math_forge"), "Next Target", "Math Forge uses Next Target")
+	assert_eq(GameRegistry.get_next_label("pattern_spark"), "Next Pattern", "Pattern Spark uses Next Pattern")
+	assert_eq(GameRegistry.get_next_label("grid_hunt"), "Next Board", "SparkGrid uses Next Board")
+	for gid: String in ids:
+		var spec := GameRegistry.get_spec(gid)
+		assert_true(not str(spec.get("title", "")).is_empty(), "%s spec has non-empty title" % gid)
+		var fmt := GameRegistry.format_settings_summary({"game_type": gid, "session_length": 5, "timer_seconds": int(spec.get("default_timer", 20)), "difficulty": str(spec.get("default_difficulty", ""))})
+		assert_true(fmt.begins_with(str(spec.get("title", ""))), "Shared summary formatter formats %s" % gid)
+
+	var tile := ArcadeBoardBase.make_chunky_tile("42", 0)
+	var strip := ArcadeBoardBase.make_pill_strip("Test Strip")
+	assert_true(tile is Button and tile.text == "42", "ArcadeBoardBase builds reusable chunky tile button")
+	assert_true(strip["panel"] is PanelContainer and (strip["label"] as Label).text == "Test Strip", "ArcadeBoardBase builds reusable pill strip")
+	tile.queue_free()
+	(strip["panel"] as PanelContainer).queue_free()
+
+	var notes := SoundBank.build_pad_note_streams()
+	assert_eq(notes.size(), 6, "SoundBank builds 6 musical pad WAV streams for Pattern Spark")
+	await process_frame
+	return true
+
+
+func test_math_forge_solver_and_game() -> bool:
+	# 1. Evaluator rules: exact math, no int division truncation, strict multiset tile ownership, Boss ^2 & min_tiles
+	var r_ok := MathForgeLogic.evaluate_expression("(8 - 3) * 5 - 1", [8, 3, 5, 1], false)
+	assert_true(bool(r_ok["ok"]) and int(r_ok["value"]) == 24 and int(r_ok["used_count"]) == 4, "Evaluates exact expression and tracks 4 tiles")
+
+	var r_trunc := MathForgeLogic.evaluate_expression("5 / 2", [5, 2, 1, 1], false)
+	assert_true(not bool(r_trunc["ok"]), "Rejects non-integer division 5 / 2")
+
+	var r_cheat := MathForgeLogic.evaluate_expression("6 + 6 + 6 + 6", [2, 3, 4, 6], false)
+	assert_true(not bool(r_cheat["ok"]), "Rejects duplicate use of a single 6 tile")
+
+	var r_sq := MathForgeLogic.evaluate_expression("(2 + 3)^2 - 1", [2, 3, 1, 8], true)
+	assert_true(bool(r_sq["ok"]) and int(r_sq["value"]) == 24 and int(r_sq["used_count"]) == 3, "Boss square ^2 evaluates cleanly without consuming a 2 tile")
+
+	var boss_entry := {"target": 24, "numbers": [24, 1, 2, 3], "allow_square": true, "min_tiles": 3, "allow_closest": false}
+	var v_short := MathForgeLogic.validate_submission(boss_entry, "24")
+	assert_true(not bool(v_short["ok"]), "Boss Math Forge enforces >= 3 tiles")
+
+	# 2. Generator guarantees solvable puzzles across Classic 24, Countdown Junior, Countdown Pro
+	for tier: String in ["classic_24", "countdown_junior", "countdown_pro"]:
+		var q := MathForgeLogic.generate_queue(6, tier)
+		assert_eq(q.size(), 6, "Generates 6 %s puzzles" % tier)
+		for item: Dictionary in q:
+			var v := MathForgeLogic.validate_submission(item, str(item.get("solution", "")))
+			assert_true(bool(v["ok"]), "%s puzzle includes verified exact solution (%s)" % [tier, str(item.get("id", ""))])
+
+	# 3. Countdown +/- 10 closest fallback awards partial score
+	var cd_entry := {"target": 300, "numbers": [25, 4, 8, 3, 2], "difficulty": "countdown_pro", "allow_closest": true, "allow_square": false, "min_tiles": 2, "solution": "25 * 4 * 3"}
+	var close_win := GameRegistry.resolve_timeout("math_forge", cd_entry, {1: "25 * (8 + 4) - 2"}, false)
+	assert_eq(int(close_win.get("peer_id", 0)), 1, "Countdown +/- 10 timeout awards closest valid candidate (diff 2 -> 298)")
+	assert_true(int(close_win.get("points", 0)) >= 25, "Countdown closest fallback awards positive partial points")
+	var far_miss := GameRegistry.resolve_timeout("math_forge", cd_entry, {1: "25 * 4"}, false)
+	assert_true(far_miss.is_empty(), "Countdown diff > 10 yields 0 points")
+
+	# 4. Interactive Board UI + Solo gameplay
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	(scene._hub_play_buttons["math_forge"] as Button).pressed.emit()
+	await process_frame
+	assert_true(scene.difficulty_cell.visible and not scene.cefr_cell.visible and not scene.auto_assist_cell.visible, "Math Forge setup shows Difficulty and hides CEFR/Topic/AutoAssist")
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(scene.mini_game_mount.visible and scene._active_board is MathForgeBoard, "Math Forge mounts MathForgeBoard inside MiniGameMount")
+
+	scene._begin_turn_ui(0, 5, cd_entry, [], false, scene._gather_settings())
+	var board := scene._active_board as MathForgeBoard
+	assert_eq(board._num_tiles.size(), 5, "MathForgeBoard renders all 5 number chips")
+	board._on_number_tile_pressed(0) # 25
+	board._on_op_pressed("*", "×")
+	board._on_number_tile_pressed(1) # 4
+	board._on_op_pressed("*", "×")
+	board._on_number_tile_pressed(3) # 3
+	assert_eq(board.get_submission_payload(), "25 * 4 * 3", "MathForgeBoard builds exact spaced expression")
+	scene._on_hint_pressed()
+	assert_true(scene.hint_button.disabled and scene.status_banner_label.visible, "Math Forge 1-click Solo Hint shows opening step and disables Hint")
+	scene._on_check_pressed()
+	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Correct Math Forge submission scores points and displays solution")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_pattern_spark_sequence_and_game() -> bool:
+	var q_quick := PatternSparkLogic.generate_queue(5, "quick")
+	var q_chal := PatternSparkLogic.generate_queue(5, "challenge")
+	assert_eq(q_quick.size(), 5, "Quick queue generates 5 rounds")
+	assert_true(bool(q_chal[4].get("reverse_required", false)), "Boss final round sets reverse_required=true")
+
+	var boss_ps := {"id": "ps_t", "sequence": [0, 2, 1, 3], "pad_count": 4, "reverse_required": true, "watch_step_sec": 0.25, "word": "★G4 → ▲D4 → ■E4 → ●C4", "cefr": "C1"}
+	assert_true(bool(PatternSparkLogic.validate_submission(boss_ps, "3,1,2,0")["ok"]), "Boss Reverse sequence validates reversed taps")
+	assert_true(not bool(PatternSparkLogic.validate_submission(boss_ps, "0,2,1,3")["ok"]), "Boss Reverse rejects forward taps")
+
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	(scene._hub_play_buttons["pattern_spark"] as Button).pressed.emit()
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(scene.mini_game_mount.visible and scene._active_board is PatternSparkBoard, "Pattern Spark mounts PatternSparkBoard")
+
+	scene._begin_turn_ui(0, 5, boss_ps, [], true, scene._gather_settings())
+	var pboard := scene._active_board as PatternSparkBoard
+	pboard._finish_watch_phase(pboard._watch_token)
+	assert_true(not scene._solo_timer_paused, "Finishing watch phase unpauses sprint countdown")
+	scene._on_hint_pressed()
+	assert_true(scene.hint_button.disabled and scene.status_banner_label.text.contains("★"), "Pattern Spark Solo Hint highlights first expected Boss reverse pad (★)")
+	for pad_i: int in [3, 1, 2, 0]:
+		pboard._on_pad_pressed(pad_i)
+	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Completing Pattern Spark taps auto-submits and scores Boss 2x")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_grid_hunt_board_and_multi_claim() -> bool:
+	assert_true(GridHuntLogic.dictionary_size() >= 5500, "Offline SparkGrid dictionary loads >= 5500 common words")
+	assert_true(GridHuntLogic.is_adjacent(0, 5) and not GridHuntLogic.is_adjacent(0, 2), "4x4 adjacency allows diagonals and blocks non-adjacent jumps")
+
+	var sample_grid := ["S", "T", "A", "R", "P", "L", "E", "N", "C", "O", "I", "D", "B", "A", "G", "S"]
+	var v_star := GridHuntLogic.validate_path(sample_grid, [0, 1, 2, 3])
+	assert_true(bool(v_star["ok"]) and str(v_star["word"]) == "STAR", "Validates horizontal word STAR on 4x4 grid")
+	var v_reuse := GridHuntLogic.validate_path(sample_grid, [0, 1, 0, 2])
+	assert_true(not bool(v_reuse["ok"]), "Rejects reusing a tile inside same path")
+	var v_jump := GridHuntLogic.validate_path(sample_grid, [0, 3, 15])
+	assert_true(not bool(v_jump["ok"]), "Rejects non-adjacent cell jump")
+
+	var gh_q := GridHuntLogic.generate_queue(5, "bonus_cell")
+	assert_eq(gh_q.size(), 5, "Generates 5 SparkGrid sprints")
+	for item: Dictionary in gh_q:
+		assert_true(int(item.get("total_found", 0)) >= GridHuntLogic.MIN_WORDS_REQUIRED, "Every generated SparkGrid board contains >= 14 valid words")
+
+	# Multi-claim MP sprint: peer 1 claims STAR, peer 2 gets rejected on duplicate STAR while sprint remains active
+	var mp_session: Node = root.get_node("MatchSession")
+	mp_session.call("leave_room")
+	mp_session.set("is_mp_active", true)
+	mp_session.set("_round_active", true)
+	mp_session.set("_round_resolved", false)
+	mp_session.set("_claimed_grid_words", {})
+	var gh_entry := {"id": "gh_t", "grid": sample_grid, "bonus_idx": 2, "word": "STAR", "sample_solutions": ["STAR", "PLAN"], "cefr": "B1", "definition": "Claim words!"}
+	mp_session.set("_active_word_entry", gh_entry)
+	mp_session.set("host_settings", {"game_type": "grid_hunt", "timer_seconds": 45, "session_length": 3, "difficulty": "bonus_cell"})
+	mp_session.set("players", {
+		1: mp_session.call("_make_player_record", "Alice"),
+		2: mp_session.call("_make_player_record", "Bob"),
+	})
+	var events: Array[Dictionary] = []
+	var ev_fn := func(ev: Dictionary) -> void:
+		events.append(ev)
+	mp_session.game_event_received.connect(ev_fn)
+
+	mp_session.call("_server_handle_grid_claim", 1, "0,1,2,3") # STAR hitting bonus_idx=2 -> 70 * 2 = 140
+	assert_true(bool(mp_session.get("_round_active")), "SparkGrid keeps sprint active after valid claim")
+	assert_eq(int((mp_session.get("players") as Dictionary)[1]["score"]), 140, "Boss Gold tile doubles STAR score (70 -> 140)")
+
+	mp_session.call("_server_handle_grid_claim", 2, "0,1,2,3")
+	assert_eq(int((mp_session.get("players") as Dictionary)[2]["score"]), 0, "Duplicate claim yields 0 points")
+	assert_true(events.size() >= 2 and str(events[1].get("kind", "")) == "grid_rejected", "Duplicate claim emits grid_rejected event")
+
+	mp_session.game_event_received.disconnect(ev_fn)
+	mp_session.call("leave_room")
+	await process_frame
+	return true
+
+
+func test_polish_kb_and_family_medley() -> bool:
+	var main_script: GDScript = load("res://main.gd")
+
+	# 1. Word Forge PDF expansion integrity check
+	var wf_items: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
+	assert_eq(wf_items.size(), 554, "Word Forge bank expanded with 410 unique PDF items (144 -> 554)")
+	var seen_wf_words := {}
+	var bad_blanks := 0
+	var bad_cefr := 0
+	for wf_e: Dictionary in wf_items:
+		var wlow := str(wf_e.get("word", "")).strip_edges().to_lower()
+		if seen_wf_words.has(wlow):
+			assert_true(false, "Duplicate target word in word_formation.json: %s" % wlow)
+		seen_wf_words[wlow] = true
+		if not str(wf_e.get("sentence", "")).contains("______"):
+			bad_blanks += 1
+		if not (str(wf_e.get("cefr", "")) in ["B1", "B2", "C1", "C2"]):
+			bad_cefr += 1
+	assert_eq(bad_blanks, 0, "All 554 Word Forge sentences contain standard ______ blank")
+	assert_eq(bad_cefr, 0, "All 554 Word Forge items use valid B1-C2 CEFR tags")
+
+	# 2. Pattern Spark Boss reverse keeps minimum step count in chosen range & bright tile colors
+	for i: int in range(2):
+		var q_boss := PatternSparkLogic.generate_round(4, "quick", true)
+		var q_chal_boss := PatternSparkLogic.generate_round(4, "challenge", true)
+		assert_eq((q_boss.get("sequence", []) as Array).size(), 4, "Quick Boss Pattern round uses minimum 4 steps (%d)" % i)
+		assert_eq((q_chal_boss.get("sequence", []) as Array).size(), 5, "Challenge Boss Pattern round uses minimum 5 steps (%d)" % i)
+		assert_true(bool(q_boss.get("reverse_required", false)), "Pattern Boss round keeps reverse_required=true")
+
+	# 3. Interactive UI checks for Math Forge KB, Pattern Spark Ink/BBCode, SparkGrid KB + Summary
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	# Math Forge keyboard entry with ambiguous 2 vs 25 buffer
+	scene._select_game_from_hub("math_forge")
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	var mf_entry := {"target": 100, "numbers": [2, 25, 4, 8], "difficulty": "countdown_pro", "allow_closest": true, "allow_square": false, "min_tiles": 2, "solution": "25 * 4"}
+	scene._begin_turn_ui(0, 5, mf_entry, [], false, {"game_type": "math_forge", "session_length": 5, "timer_seconds": 45})
+	var mboard := scene._active_board as MathForgeBoard
+	for kev_info: Array in [[KEY_2, 50], [KEY_5, 53], [KEY_KP_MULTIPLY, 42], [KEY_4, 52]]:
+		var ke := InputEventKey.new()
+		ke.pressed = true
+		ke.keycode = kev_info[0]
+		ke.unicode = kev_info[1]
+		assert_true(mboard.handle_key_input(ke), "MathForgeBoard handles keycode %d" % kev_info[0])
+	assert_eq(mboard.get_submission_payload(), "25 * 4", "MathForge keyboard prefix buffer resolves 2 + 5 -> 25 * 4")
+	assert_true(not mboard._preview_lbl.text.contains("Ready to Check"), "Math Forge preview no longer shows Ready to Check")
+	scene._on_check_pressed()
+	assert_eq(scene.next_word_button.text, "Next Target →", "Math Forge feedback button says Next Target")
+
+	# Pattern Spark black ink, BBCode selected dots & colored sequence feedback
+	scene._select_game_from_hub("pattern_spark")
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	var ps_entry := PatternSparkLogic.generate_round(4, "quick", true)
+	scene._begin_turn_ui(0, 5, ps_entry, [], true, {"game_type": "pattern_spark", "session_length": 5, "timer_seconds": 15})
+	var pboard := scene._active_board as PatternSparkBoard
+	pboard._finish_watch_phase(pboard._watch_token)
+	var exp_ps := PatternSparkLogic.expected_sequence(ps_entry)
+	assert_eq(pboard._pad_btns[0].get_theme_color("font_color"), PatternSparkLogic.PAD_INK, "Pattern pads use crisp dark ink")
+	pboard._on_pad_pressed(exp_ps[0])
+	assert_true(pboard._progress_lbl.text.contains("[color=#"), "Pattern selected dots match tile hex color")
+	for idx_p: int in range(1, exp_ps.size()):
+		pboard._on_pad_pressed(exp_ps[idx_p])
+	assert_true(scene.example_rich_label.text.contains("[color=#"), "Pattern feedback sequence renders in tile colors")
+	assert_eq(scene.next_word_button.text, "Next Pattern →", "Pattern Spark feedback button says Next Pattern")
+
+	# SparkGrid keyboard A-Z + Backspace + per-board Summary
+	scene._select_game_from_hub("grid_hunt")
+	await process_frame
+	scene._on_start_pressed()
+	await process_frame
+	var gh_grid := ["S", "T", "A", "R", "P", "L", "E", "N", "C", "O", "I", "D", "B", "A", "G", "S"]
+	var gh_entry := {"id": "gh_kb", "grid": gh_grid, "bonus_idx": 2, "word": "STAR", "sample_solutions": ["STAR", "PLAN"], "cefr": "B1", "definition": "Claim words!"}
+	scene._begin_turn_ui(0, 3, gh_entry, [], false, {"game_type": "grid_hunt", "session_length": 3, "timer_seconds": 45})
+	var gboard := scene._active_board as GridHuntBoard
+	for letter_kc: Key in [KEY_S, KEY_T, KEY_A, KEY_R]:
+		var gke := InputEventKey.new()
+		gke.pressed = true
+		gke.keycode = letter_kc
+		assert_true(gboard.handle_key_input(gke), "GridHuntBoard handles keyboard letter %d" % letter_kc)
+	assert_eq(gboard.get_submission_payload(), "0,1,2,3", "GridHunt keyboard selects valid path STAR")
+	var bk := InputEventKey.new()
+	bk.pressed = true
+	bk.keycode = KEY_BACKSPACE
+	assert_true(gboard.handle_key_input(bk), "GridHunt handles Backspace")
+	assert_eq(gboard.get_submission_payload(), "0,1,2", "Backspace trims path back to 0,1,2")
+	var r_key := InputEventKey.new()
+	r_key.pressed = true
+	r_key.keycode = KEY_R
+	gboard.handle_key_input(r_key)
+	scene._on_check_pressed()
+	assert_true(scene._solo_grid_board_words.has("STAR") and scene._solo_grid_board_pts == 140, "Claiming STAR via KB records board word and 2x points")
+	scene._handle_solo_timeout()
+	assert_eq(scene.next_word_button.text, "Next Board →", "SparkGrid feedback button says Next Board")
+	scene._show_solo_summary()
+	assert_true(scene.accuracy_label.text.contains("Words Found: 1"), "SparkGrid Solo Summary shows total words found")
+	var card_header_txt := ((scene.summary_words_vbox.get_child(0).get_child(0).get_child(0)) as Label).text
+	assert_true(card_header_txt.contains("Board 1") and card_header_txt.contains("140 pts"), "SparkGrid Summary card lists Board 1 count & points")
+
+	# 4. Family Medley Queue, Per-Round Timer Routing & How-To Guide
+	scene._select_game_from_hub("family_medley")
+	await process_frame
+	assert_true(scene.difficulty_cell.visible and not scene.timer_duration_cell.visible, "Family Medley shows Mix Filter and hides manual Timer")
+	scene._on_start_pressed()
+	await process_frame
+	assert_eq(scene._session_words.size(), 5, "Family Medley builds 5-round playlist")
+	var seen_medley_gids := {}
+	for m_item: Dictionary in scene._session_words:
+		seen_medley_gids[str(m_item.get("round_game_id", ""))] = true
+		assert_true(int(m_item.get("round_timer", 0)) in [15, 20, 45], "Medley round stamps auto per-game timer")
+	assert_eq(seen_medley_gids.size(), 5, "All 5 Games Medley covers all 5 sub-games in 5 rounds")
+	scene._on_help_pressed(scene.setup_help_btn, "family_medley")
+	await process_frame
+	assert_eq(scene.how_to_play_panel.get_active_game_id(), "family_medley", "HowToPlayPanel renders Family Medley 1-page guide")
+	scene.how_to_play_panel.close_btn.pressed.emit()
+
+	# 5. MP SparkGrid per-board summary with leaver & MP Medley per-round timer routing
+	var mp_sum: Dictionary = main_script.format_grid_board_summary({
+		"board_stats": {
+			1: {"name": "Alice", "words": ["STAR", "PLAN"], "points": 180},
+			2: {"name": "Bob", "words": ["CAT"], "points": 40},
+		}
+	}, 1, {1: {"name": "Alice", "score": 180, "left": false}, 2: {"name": "Bob", "score": 40, "left": true}})
+	assert_true(str(mp_sum["header"]).contains("3 words") and str(mp_sum["header"]).contains("220 pts"), "MP Grid board summary aggregates board words and points")
+	assert_true(str(mp_sum["body"]).contains("Alice: 2 words (+180 pts)") and str(mp_sum["body"]).contains("Bob (Left): 1 word (+40 pts)"), "MP Grid board summary keeps per-player breakdown including midgame leavers")
+
+	var mp_session: Node = root.get_node("MatchSession")
+	mp_session.call("leave_room")
+	mp_session.transport_mode = mp_session.TransportMode.ONLINE_RELAY
+	mp_session._ws_transport.set("_is_host", true)
+	mp_session.set("is_mp_active", true)
+	mp_session.set("players", {1: mp_session.call("_make_player_record", "Host")})
+	var mf_r := MathForgeLogic.generate_round(0, "countdown_junior", false)
+	mf_r["round_game_id"] = "math_forge"
+	mf_r["round_timer"] = 45
+	var ps_r := PatternSparkLogic.generate_round(1, "quick", false)
+	ps_r["round_game_id"] = "pattern_spark"
+	ps_r["round_timer"] = 15
+	var medley_q: Array[Dictionary] = [mf_r, ps_r]
+	mp_session.call("start_match", medley_q, {"game_type": "family_medley", "session_length": 2, "difficulty": "all_games", "timer_enabled": true})
+	assert_eq(int(roundi(float(mp_session.get("_round_total_time")))), 45, "MP Medley round 1 uses Math Forge 45s timer")
+	mp_session.call("advance_to_next_round")
+	assert_eq(int(roundi(float(mp_session.get("_round_total_time")))), 15, "MP Medley round 2 uses Pattern Spark 15s timer")
+	mp_session.call("leave_room")
+
 	scene.queue_free()
 	await process_frame
 	return true

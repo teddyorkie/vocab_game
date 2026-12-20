@@ -1,60 +1,203 @@
 extends Control
-## Modal 3-page interactive visual guide ("How to Play") accessible from the top-left ? button.
+## Single-page annotated visual gameplay guide shared cleanly across all games (DRY).
 
 signal closed
 
-@onready var page_label: Label = %HelpPageLabel
-@onready var close_btn: Button = %HelpCloseBtn
-@onready var prev_btn: Button = %HelpPrevBtn
-@onready var next_btn: Button = %HelpNextBtn
-@onready var page1: VBoxContainer = %HelpPage1
-@onready var page2: VBoxContainer = %HelpPage2
-@onready var page3: VBoxContainer = %HelpPage3
+const GUIDE_SPECS := {
+	"anagram": {
+		"title": "❓ How to Play: Word Anagram",
+		"hud_time": "13.5s",
+		"hud_val": 13.5,
+		"hud_max": 20.0,
+		"board_kind": "anagram",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Score, Streak & Timer",
+				"text": "Solve faster for speed points and build your 🔥 Streak! A wrong Check triggers a 2.0s lockout and resets your streak.",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Boss Round (2 Extra Decoy Letters)",
+				"text": "Every 5th & final word is a ★ BONUS ROUND ★! Watch out — 2 extra decoy tiles (like X and Z) are mixed in and won't fit the slots. Ignore decoys to earn 2× score!",
+			},
+			{
+				"num": "3",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Slots, Tile Bank & Solo Hint",
+				"text": "Tap scrambled tiles (or type on keyboard) to fill golden slots. In Solo, Hint reveals 1 letter position with a gold ring (free, up to 50%; disabled in Multiplayer).",
+			},
+		],
+	},
+	"word_formation": {
+		"title": "❓ How to Play: Word Forge",
+		"hud_time": "32.0s",
+		"hud_val": 32.0,
+		"hud_max": 45.0,
+		"board_kind": "word_forge",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Score, Streak & Timer",
+				"text": "Type the exact word form before the clock runs out for speed points & 🔥 Streak! Wrong checks trigger a 2.0s lockout.",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Sentence Clue & Boss Round",
+				"text": "Use the sentence context around ______ to pick the right grammar form. ⚡ BOSS STEM rounds award 2× score!",
+			},
+			{
+				"num": "3",
+				"color": Color(0.45, 0.96, 0.70),
+				"label": "Stem Bracket & Typing Box",
+				"text": "Change the yellow uppercase word beside ______ (e.g. [COMFORT] → uncomfortable) inside the large box with the blinking cursor, then press Enter or Check.",
+			},
+			{
+				"num": "4",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Progressive Hints",
+				"text": "Part of speech unlocks at 25% time elapsed (or tap Solo Hint once to show Part of Speech early; disabled in Multiplayer), followed by Prefix/Suffix (50%) and Pattern (75%).",
+			},
+		],
+	},
+	"math_forge": {
+		"title": "❓ How to Play: Math Forge",
+		"hud_time": "32.0s",
+		"hud_val": 32.0,
+		"hud_max": 45.0,
+		"board_kind": "math_forge",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Score, Streak & Timer",
+				"text": "Solve faster for speed points! In Countdown mode, if time expires with no exact hit, the closest balanced answer within ±10 wins partial points.",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Target & Boss Rules",
+				"text": "Make 24 (Classic) or the 2–3 digit Countdown target. Boss Rounds require using ≥3 number tiles and unlock the x² square chip for 2× points!",
+			},
+			{
+				"num": "3",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Number Tiles & Exact Division",
+				"text": "Each number tile can only be tapped once per expression, and division ÷ must yield an exact whole number. Solo Hint previews an opening step!",
+			},
+		],
+	},
+	"pattern_spark": {
+		"title": "❓ How to Play: Pattern Spark",
+		"hud_time": "11.5s",
+		"hud_val": 11.5,
+		"hud_max": 15.0,
+		"board_kind": "pattern_spark",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Synced Watch → Sprint Clock",
+				"text": "The round timer pauses while musical pads light up. Once Go! appears, race to repeat the sequence before anyone else!",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Boss Reverse Rounds",
+				"text": "On ★ BONUS ROUND ★, repeat the pattern BACKWARDS (last note first) to score 2× points!",
+			},
+			{
+				"num": "3",
+				"color": Color(0.45, 0.96, 0.70),
+				"label": "Shape, Color & Note Pads",
+				"text": "Every pad pairs a bold shape, bright color, and crisp musical pitch (C4–C5). Wrong sequences clear and trigger a 2.0s lockout; Solo Hint highlights your next step.",
+			},
+		],
+	},
+	"grid_hunt": {
+		"title": "❓ How to Play: SparkGrid 4×4",
+		"hud_time": "34.0s",
+		"hud_val": 34.0,
+		"hud_max": 45.0,
+		"board_kind": "grid_hunt",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Simultaneous 45s Sprint",
+				"text": "Everyone hunts the same 4×4 board at the exact same time until the clock hits 0.0s!",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "2× Gold Bonus Tile",
+				"text": "Include the glowing gold ★ cell in any valid word to double its points on that sprint!",
+			},
+			{
+				"num": "3",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Connected Path & Shared Lockout",
+				"text": "Tap connected letters (or type A–Z with Backspace/Enter) to form 3+ letter words, then Claim! Once a player claims a word, nobody else can claim it.",
+			},
+		],
+	},
+	"family_medley": {
+		"title": "❓ How to Play: Family Medley",
+		"hud_time": "Auto",
+		"hud_val": 18.0,
+		"hud_max": 30.0,
+		"board_kind": "family_medley",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(1.0, 0.72, 0.28),
+				"label": "Every Round Switches Games",
+				"text": "Rounds rotate automatically across Word Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid 4×4 inside one continuous party match!",
+			},
+			{
+				"num": "2",
+				"color": Color(0.32, 0.88, 1.0),
+				"label": "Auto-Tuned Timers & Mix Presets",
+				"text": "Pick All 5 Games, Word & Math Mix, or Math, Pattern & Grid—every round automatically sets its ideal timer (15s Pattern, 20s Anagram, 45s Forge/Grid).",
+			},
+			{
+				"num": "3",
+				"color": Color(0.45, 0.96, 0.70),
+				"label": "Shared Scoreboard & 2× Boss Rounds",
+				"text": "Streaks, speed points, and 2× Boss Rounds carry straight through the playlist, ending in one combined podium!",
+			},
+		],
+	},
+}
 
-var _current_page := 0
-var _pages: Array[VBoxContainer] = []
+@onready var title_label: Label = %HelpTitleLabel
+@onready var close_btn: Button = %HelpCloseBtn
+@onready var guide_content: VBoxContainer = %GuideContent
+
+var _active_game_id := "anagram"
 
 
 func _ready() -> void:
-	_pages = [page1, page2, page3]
-	_build_page_1()
-	_build_page_2()
-	_build_page_3()
 	close_btn.pressed.connect(_on_close_pressed)
-	prev_btn.pressed.connect(_on_prev_pressed)
-	next_btn.pressed.connect(_on_next_pressed)
-	show_page(0)
+	_rebuild_for_game("anagram")
 
 
-func open_guide(start_page: int = 0) -> void:
-	show_page(start_page)
+func open_guide(game_id: String = "anagram") -> void:
+	_rebuild_for_game(game_id)
 	show()
 	close_btn.grab_focus()
 
 
-func show_page(idx: int) -> void:
-	_current_page = clampi(idx, 0, _pages.size() - 1)
-	for i: int in range(_pages.size()):
-		_pages[i].visible = (i == _current_page)
-	page_label.text = "Page %d / %d" % [_current_page + 1, _pages.size()]
-	prev_btn.disabled = (_current_page == 0)
-	next_btn.disabled = (_current_page == _pages.size() - 1)
+func get_active_game_id() -> String:
+	return _active_game_id
 
 
 func get_page_count() -> int:
-	return _pages.size()
-
-
-func get_current_page() -> int:
-	return _current_page
-
-
-func _on_prev_pressed() -> void:
-	show_page(_current_page - 1)
-
-
-func _on_next_pressed() -> void:
-	show_page(_current_page + 1)
+	return 1
 
 
 func _on_close_pressed() -> void:
@@ -62,259 +205,389 @@ func _on_close_pressed() -> void:
 	closed.emit()
 
 
-func _build_page_1() -> void:
-	# 1. Timer slider bar mockup
-	var timer_row := HBoxContainer.new()
-	timer_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	timer_row.add_theme_constant_override("separation", 10)
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(140, 24)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.max_value = 20.0
-	bar.value = 13.5
-	bar.show_percentage = false
-	timer_row.add_child(bar)
-	var t_lbl := Label.new()
-	t_lbl.text = "13.5s"
-	timer_row.add_child(t_lbl)
-	page1.add_child(_make_section_card(
-		"1. Timer Bar (Speed Bonus & Auto-Assist)",
-		timer_row,
-		"Beat the countdown to earn extra speed points! If Auto-Assist is enabled, helper letters appear automatically as time drops."
-	))
+func _rebuild_for_game(game_id: String) -> void:
+	var resolved_id := game_id if GUIDE_SPECS.has(game_id) else "anagram"
+	_active_game_id = resolved_id
+	var spec: Dictionary = GUIDE_SPECS[resolved_id]
+	title_label.text = str(spec.get("title", "❓ How to Play"))
 
-	# 2. Slots & Letter Tiles mockup
-	var tile_box := VBoxContainer.new()
-	tile_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tile_box.add_theme_constant_override("separation", 8)
-	var slot_flow := HFlowContainer.new()
-	slot_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	slot_flow.add_theme_constant_override("h_separation", 8)
-	for ch: String in ["S", "T", "", "R"]:
-		slot_flow.add_child(_make_demo_tile(ch, 0, true))
-	tile_box.add_child(slot_flow)
+	for child: Node in guide_content.get_children():
+		guide_content.remove_child(child)
+		child.queue_free()
 
-	var frame := DottedFrame.new()
-	frame.pad_x = 14
-	frame.pad_y = 12
-	var bank_flow := HFlowContainer.new()
-	bank_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	bank_flow.add_theme_constant_override("h_separation", 8)
-	bank_flow.add_theme_constant_override("v_separation", 6)
-	var demo_letters := ["R", "A", "T", "S"]
-	for i: int in range(demo_letters.size()):
-		var btn := _make_demo_tile(demo_letters[i], i, false)
-		if i != 1:
-			btn.text = ""
-			btn.disabled = true
-		bank_flow.add_child(btn)
-	frame.add_child(bank_flow)
-	tile_box.add_child(frame)
-	page1.add_child(_make_section_card(
-		"2. Letter Tiles & Answer Slots",
-		tile_box,
-		"Tap scrambled tiles (or type letters on desktop) to fill the golden answer slots. Tap a placed slot or Clear to put a letter back."
-	))
-
-	# 3. Hint element mockup
-	var hint_visual := HFlowContainer.new()
-	hint_visual.alignment = FlowContainer.ALIGNMENT_CENTER
-	hint_visual.add_theme_constant_override("h_separation", 10)
-	hint_visual.add_theme_constant_override("v_separation", 6)
-	var hint_btn := Button.new()
-	hint_btn.text = "Hint"
-	hint_btn.disabled = true
-	hint_btn.custom_minimum_size = Vector2(88, 44)
-	hint_btn.add_theme_stylebox_override("disabled", GameUITheme.make_hint_button_style())
-	hint_btn.add_theme_color_override("font_disabled_color", GameUITheme.COL_TEXT)
-	hint_visual.add_child(hint_btn)
-
-	var prefix := Label.new()
-	prefix.text = "Hint:"
-	prefix.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
-	hint_visual.add_child(prefix)
-
-	for ch: String in ["_", "_", "A", "_"]:
-		var cell := Label.new()
-		cell.text = ch
-		cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cell.custom_minimum_size = Vector2(32, 34)
-		cell.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35) if ch != "_" else GameUITheme.COL_TEXT_MUTED)
-		if ch != "_":
-			var ring := Panel.new()
-			ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			ring.set_anchors_preset(Control.PRESET_FULL_RECT)
-			var r_sb := StyleBoxFlat.new()
-			r_sb.bg_color = Color(1.0, 0.88, 0.25, 0.20)
-			r_sb.border_color = Color(1.0, 0.88, 0.25)
-			r_sb.set_border_width_all(3)
-			r_sb.set_corner_radius_all(18)
-			ring.add_theme_stylebox_override("panel", r_sb)
-			cell.add_child(ring)
-		hint_visual.add_child(cell)
-	page1.add_child(_make_section_card(
-		"3. Hint Button & Clue Strip",
-		hint_visual,
-		"In Solo Play, tap Hint anytime to reveal one letter position with a gold ring at no point cost. Hints are disabled in Multiplayer."
-	))
+	guide_content.add_child(_build_snapshot_card(spec))
+	guide_content.add_child(_build_callout_legend(spec.get("callouts", [])))
 
 
-func _build_page_2() -> void:
-	# 1. Score, streak & diamonds HUD mockup
-	var hud_flow := HFlowContainer.new()
-	hud_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	hud_flow.add_theme_constant_override("h_separation", 14)
-	hud_flow.add_theme_constant_override("v_separation", 6)
+func _build_snapshot_card(spec: Dictionary) -> PanelContainer:
+	var frame := PanelContainer.new()
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.16, 0.33)
+	sb.border_color = Color(0.42, 0.80, 1.0)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(16)
+	sb.set_content_margin_all(12)
+	frame.add_theme_stylebox_override("panel", sb)
 
-	var score_lbl := Label.new()
-	score_lbl.text = "Score: 245"
-	score_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
-	hud_flow.add_child(score_lbl)
+	var board := VBoxContainer.new()
+	board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board.add_theme_constant_override("separation", 10)
+	frame.add_child(board)
 
-	var streak_lbl := Label.new()
-	streak_lbl.text = "🔥 3"
-	hud_flow.add_child(streak_lbl)
+	var caption := Label.new()
+	caption.text = "Gameplay Preview & Callouts"
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.add_theme_font_size_override("font_size", 15)
+	caption.add_theme_color_override("font_color", Color(0.74, 0.90, 1.0))
+	board.add_child(caption)
 
-	var lock_lbl := Label.new()
-	lock_lbl.text = "⏱ 2.0s Wrong Lockout"
-	lock_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.56))
-	hud_flow.add_child(lock_lbl)
-
-	page2.add_child(_make_section_card(
-		"Score, Streak & Penalty",
-		hud_flow,
-		"Correct answers build your 🔥 Streak bonus! A wrong check resets your streak and triggers a 2.0s lockout penalty."
-	))
-
-	# 2. Completed word card mockup
-	var word_card := VBoxContainer.new()
-	word_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	word_card.add_theme_constant_override("separation", 6)
-
-	var solved_lbl := Label.new()
-	solved_lbl.text = "✔ Correct! +165 pts — STAR /stɑːr/"
-	solved_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	solved_lbl.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
-	word_card.add_child(solved_lbl)
-
-	var ex_lbl := RichTextLabel.new()
-	ex_lbl.bbcode_enabled = true
-	ex_lbl.fit_content = true
-	ex_lbl.add_theme_color_override("default_color", Color(0.5, 0.96, 0.64))
-	ex_lbl.text = "Example: Every bright [b][color=#FFD166]star[/color][/b] shines in the night sky."
-	word_card.add_child(ex_lbl)
-
-	var audio_btn := Button.new()
-	audio_btn.text = "🔊"
-	audio_btn.disabled = true
-	audio_btn.custom_minimum_size = Vector2(52, 42)
-	audio_btn.add_theme_stylebox_override("disabled", GameUITheme.make_primary_button_style())
-	audio_btn.add_theme_color_override("font_disabled_color", GameUITheme.COL_TEXT)
-	word_card.add_child(audio_btn)
-
-	page2.add_child(_make_section_card(
-		"Completed Word Review & Audio",
-		word_card,
-		"After each turn, check the green example sentence and hear pronunciation. At session end, missed words appear first in red so you can review them."
-	))
+	var callouts: Array = spec.get("callouts", []) as Array
+	board.add_child(_annotate_row("1", _callout_color(callouts, 0), _make_hud_preview(spec)))
+	match str(spec.get("board_kind", "anagram")):
+		"word_forge":
+			_populate_word_forge_snapshot(board, callouts)
+		"math_forge":
+			_populate_math_forge_snapshot(board, callouts)
+		"pattern_spark":
+			_populate_pattern_spark_snapshot(board, callouts)
+		"grid_hunt":
+			_populate_grid_hunt_snapshot(board, callouts)
+		"family_medley":
+			_populate_family_medley_snapshot(board, callouts)
+		_:
+			_populate_anagram_snapshot(board, callouts)
+	return frame
 
 
-func _build_page_3() -> void:
-	# Boss/Bonus round with 2 extra letters
-	var boss_wrap := VBoxContainer.new()
-	boss_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	boss_wrap.add_theme_constant_override("separation", 10)
-
+func _make_boss_banner(txt: String) -> Label:
 	var badge := Label.new()
-	badge.text = "★ BONUS ROUND — 2× SCORE & +1 💎 ★"
+	badge.text = txt
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.custom_minimum_size = Vector2(160, 0)
+	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	badge.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
-	boss_wrap.add_child(badge)
+	return badge
+
+
+func _populate_anagram_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var boss_box := VBoxContainer.new()
+	boss_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_box.add_theme_constant_override("separation", 6)
+	boss_box.add_child(_make_boss_banner("★ BONUS ROUND — 2× SCORE ★"))
+
+	var clue_lbl := Label.new()
+	clue_lbl.text = "B1 • A bright heavenly body shining at night."
+	clue_lbl.custom_minimum_size = Vector2(160, 0)
+	clue_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clue_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	boss_box.add_child(clue_lbl)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), boss_box))
+
+	var play_box := VBoxContainer.new()
+	play_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	play_box.add_theme_constant_override("separation", 8)
+
+	var hint_row := HFlowContainer.new()
+	hint_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	hint_row.add_theme_constant_override("h_separation", 8)
+	var hint_btn := _make_tag_button("Hint", GameUITheme.make_hint_button_style())
+	hint_row.add_child(hint_btn)
+	var h_lbl := Label.new()
+	h_lbl.text = "Hint: _ _ A _"
+	h_lbl.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
+	hint_row.add_child(h_lbl)
+	play_box.add_child(hint_row)
 
 	var slot_flow := HFlowContainer.new()
 	slot_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	slot_flow.add_theme_constant_override("h_separation", 8)
-	for ch: String in ["P", "L", "A", "N", "T"]:
+	slot_flow.add_theme_constant_override("h_separation", 6)
+	for ch: String in ["S", "T", "_", "R"]:
 		slot_flow.add_child(_make_demo_tile(ch, 0, true))
-	boss_wrap.add_child(slot_flow)
+	play_box.add_child(slot_flow)
 
-	var frame := DottedFrame.new()
-	frame.pad_x = 14
-	frame.pad_y = 12
+	var bank_frame := DottedFrame.new()
+	bank_frame.pad_x = 12
+	bank_frame.pad_y = 10
 	var bank_flow := HFlowContainer.new()
 	bank_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	bank_flow.add_theme_constant_override("h_separation", 8)
+	bank_flow.add_theme_constant_override("h_separation", 6)
 	bank_flow.add_theme_constant_override("v_separation", 6)
-	var bank_items := [
-		{"ch": "N", "extra": false},
+	var tiles := [
+		{"ch": "R", "extra": false},
 		{"ch": "X", "extra": true},
-		{"ch": "P", "extra": false},
+		{"ch": "A", "extra": false},
 		{"ch": "T", "extra": false},
 		{"ch": "Z", "extra": true},
-		{"ch": "L", "extra": false},
-		{"ch": "A", "extra": false},
+		{"ch": "S", "extra": false},
 	]
-	for i: int in range(bank_items.size()):
-		var item: Dictionary = bank_items[i]
-		var col_box := VBoxContainer.new()
-		col_box.add_theme_constant_override("separation", 2)
-		var is_extra := bool(item["extra"])
-		col_box.add_child(_make_demo_tile(str(item["ch"]), i, false, is_extra))
+	for i: int in range(tiles.size()):
+		var t: Dictionary = tiles[i]
+		var is_extra := bool(t["extra"])
+		var col_v := VBoxContainer.new()
+		col_v.add_theme_constant_override("separation", 2)
+		col_v.add_child(_make_demo_tile(str(t["ch"]), i, false, is_extra))
 		if is_extra:
 			var tag := Label.new()
 			tag.text = "Extra"
 			tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			tag.add_theme_font_size_override("font_size", 13)
+			tag.add_theme_font_size_override("font_size", 12)
 			tag.add_theme_color_override("font_color", Color(1.0, 0.56, 0.72))
-			col_box.add_child(tag)
-		bank_flow.add_child(col_box)
-	frame.add_child(bank_flow)
-	boss_wrap.add_child(frame)
-
-	page3.add_child(_make_section_card(
-		"Bonus Round: 2 Extra Decoy Letters!",
-		boss_wrap,
-		"Word 5 and the final word trigger a Bonus Round! Look closely — 2 extra decoy letters (like X and Z above) are mixed into the tile bank and won't fit the slots. Solve it to earn 2× points and recover +1 💎!"
-	))
+			col_v.add_child(tag)
+		bank_flow.add_child(col_v)
+	bank_frame.add_child(bank_flow)
+	play_box.add_child(bank_frame)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), play_box))
 
 
-func _make_section_card(heading: String, visual: Control, explanation: String) -> PanelContainer:
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+func _populate_word_forge_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var clue_card := VBoxContainer.new()
+	clue_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clue_card.add_theme_constant_override("separation", 6)
+	clue_card.add_child(_make_boss_banner("⚡ BOSS STEM — 2× SCORE"))
 
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	card.add_child(vb)
+	var sent := RichTextLabel.new()
+	sent.bbcode_enabled = true
+	sent.fit_content = true
+	sent.scroll_active = false
+	sent.text = "WORD FORGE • B1 — Sitting on the hard bench felt quite ______ [b][color=#FFD166][COMFORT][/color][/b]."
+	sent.custom_minimum_size = Vector2(160, 0)
+	sent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clue_card.add_child(sent)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), clue_card))
 
-	var h_lbl := Label.new()
-	h_lbl.text = heading
-	h_lbl.custom_minimum_size = Vector2(180, 0)
-	h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	h_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42))
-	vb.add_child(h_lbl)
+	var input_card := VBoxContainer.new()
+	input_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	input_card.add_theme_constant_override("separation", 6)
 
-	vb.add_child(visual)
+	var stem_lbl := Label.new()
+	stem_lbl.text = "Type exact word form..."
+	stem_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stem_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+	input_card.add_child(stem_lbl)
 
-	var exp_lbl := Label.new()
-	exp_lbl.text = explanation
-	exp_lbl.custom_minimum_size = Vector2(180, 0)
-	exp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	exp_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	exp_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
-	vb.add_child(exp_lbl)
+	var mock_input := PanelContainer.new()
+	mock_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mock_input.add_theme_stylebox_override("panel", GameUITheme.make_word_forge_input_style(true))
+	var mock_txt := Label.new()
+	mock_txt.text = "uncomfortable|"
+	mock_txt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mock_txt.add_theme_font_size_override("font_size", 24)
+	mock_input.add_child(mock_txt)
+	input_card.add_child(mock_input)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), input_card))
 
-	return card
+	var hint_box := HFlowContainer.new()
+	hint_box.alignment = FlowContainer.ALIGNMENT_CENTER
+	hint_box.add_theme_constant_override("h_separation", 8)
+	hint_box.add_theme_constant_override("v_separation", 4)
+	hint_box.add_child(_make_tag_button("Hint", GameUITheme.make_hint_button_style()))
+	var tier_lbl := Label.new()
+	tier_lbl.text = "25% Part of speech  •  50% un- / -able  •  75% Pattern"
+	tier_lbl.custom_minimum_size = Vector2(160, 0)
+	tier_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tier_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tier_lbl.add_theme_color_override("font_color", Color(0.55, 0.96, 0.68))
+	hint_box.add_child(tier_lbl)
+	board.add_child(_annotate_row("4", _callout_color(callouts, 3), hint_box))
+
+
+func _populate_math_forge_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var top_box := VBoxContainer.new()
+	top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_box.add_theme_constant_override("separation", 6)
+	top_box.add_child(_make_boss_banner("★ TARGET: 312 (Use ≥3 tiles • x²) ★"))
+	var strip := ArcadeBoardBase.make_pill_strip("( 25 + 4 + 2 ) × 10 = 310 (Close!)", 44, Color(1.0, 0.84, 0.28))
+	top_box.add_child(strip["panel"] as PanelContainer)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), top_box))
+
+	var tiles_flow := ArcadeBoardBase.make_centered_flow(6, 6)
+	for i: int in range(4):
+		var num_vals := ["25", "4", "8", "×"]
+		var btn := ArcadeBoardBase.make_chunky_tile(num_vals[i], i, Vector2(48, 44), 18)
+		btn.disabled = true
+		tiles_flow.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), tiles_flow))
+
+
+func _populate_pattern_spark_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var top_box := VBoxContainer.new()
+	top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_box.add_theme_constant_override("separation", 6)
+	top_box.add_child(_make_boss_banner("★ BOSS: Repeat Sequence IN REVERSE ★"))
+	var strip := ArcadeBoardBase.make_pill_strip("●  ▲  ○  ○", 42, Color(0.55, 0.96, 0.68))
+	top_box.add_child(strip["panel"] as PanelContainer)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), top_box))
+
+	var pad_flow := ArcadeBoardBase.make_centered_flow(8, 6)
+	for i: int in range(4):
+		var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[i]
+		var norm_sb := GameUITheme._make_chunky_box(pdef["color"] as Color, pdef["border"] as Color, 2, 4, 12, 8)
+		var btn := ArcadeBoardBase.make_chunky_tile("%s\n%s" % [str(pdef["symbol"]), str(pdef["note"])], i, Vector2(62, 54), 16, norm_sb, norm_sb)
+		btn.add_theme_color_override("font_color", PatternSparkLogic.PAD_INK)
+		btn.add_theme_color_override("font_disabled_color", PatternSparkLogic.PAD_INK)
+		btn.disabled = true
+		pad_flow.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), pad_flow))
+
+
+func _populate_family_medley_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var mix_strip := ArcadeBoardBase.make_pill_strip("🔤 Anagram → ⚒️ Forge → 🧮 Math → 🎵 Pattern → 🔎 Grid", 46, Color(1.0, 0.72, 0.28))
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), mix_strip["panel"] as PanelContainer))
+
+	var badges := ArcadeBoardBase.make_centered_flow(8, 6)
+	var icons := ["🔤 20s", "⚒️ 45s", "🧮 45s", "🎵 15s", "🔎 45s"]
+	for i: int in range(icons.size()):
+		var btn := ArcadeBoardBase.make_chunky_tile(icons[i], i % 4, Vector2(82, 44), 15)
+		btn.disabled = true
+		badges.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), badges))
+
+
+func _populate_grid_hunt_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var top_box := VBoxContainer.new()
+	top_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_box.add_theme_constant_override("separation", 6)
+	top_box.add_child(_make_boss_banner("★ Gold Tile (A★) = 2× Word Score! ★"))
+	var strip := ArcadeBoardBase.make_pill_strip("STAR (+140 • 2×!)  •  Alice: CAT (+40)", 44, Color(0.42, 0.82, 1.0))
+	top_box.add_child(strip["panel"] as PanelContainer)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), top_box))
+
+	var grid_flow := ArcadeBoardBase.make_centered_flow(6, 6)
+	var sample_cells := ["S", "T", "A★", "R"]
+	for i: int in range(sample_cells.size()):
+		var is_gold := (i == 2)
+		var sb := GameUITheme.make_answer_slot_style() if is_gold else null
+		var btn := ArcadeBoardBase.make_chunky_tile(sample_cells[i], i, Vector2(48, 44), 18, sb, sb)
+		btn.disabled = true
+		grid_flow.add_child(btn)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), grid_flow))
+
+
+func _make_hud_preview(spec: Dictionary) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 6)
+
+	var stats_row := HFlowContainer.new()
+	stats_row.add_theme_constant_override("h_separation", 12)
+	var score_l := Label.new()
+	score_l.text = "Score: 245"
+	score_l.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
+	stats_row.add_child(score_l)
+	var streak_l := Label.new()
+	streak_l.text = "🔥 3"
+	stats_row.add_child(streak_l)
+	box.add_child(stats_row)
+
+	var timer_row := HBoxContainer.new()
+	timer_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	timer_row.add_theme_constant_override("separation", 8)
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(100, 20)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.max_value = float(spec.get("hud_max", 20.0))
+	bar.value = float(spec.get("hud_val", 13.5))
+	bar.show_percentage = false
+	timer_row.add_child(bar)
+	var t_lbl := Label.new()
+	t_lbl.text = str(spec.get("hud_time", "13.5s"))
+	timer_row.add_child(t_lbl)
+	box.add_child(timer_row)
+	return box
+
+
+func _annotate_row(num: String, accent: Color, content: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(_make_callout_pill(num, accent))
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(content)
+	return row
+
+
+func _build_callout_legend(callouts: Array) -> VBoxContainer:
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	for entry: Variant in callouts:
+		if not (entry is Dictionary):
+			continue
+		var item := entry as Dictionary
+		var accent := item.get("color", GameUITheme.COL_FOCUS) as Color
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var hbox := HBoxContainer.new()
+		hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hbox.add_theme_constant_override("separation", 10)
+		card.add_child(hbox)
+		hbox.add_child(_make_callout_pill(str(item.get("num", "1")), accent))
+
+		var vb := VBoxContainer.new()
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_theme_constant_override("separation", 2)
+		var hdr := Label.new()
+		hdr.text = str(item.get("label", ""))
+		hdr.custom_minimum_size = Vector2(140, 0)
+		hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hdr.add_theme_color_override("font_color", accent)
+		vb.add_child(hdr)
+
+		var desc := Label.new()
+		desc.text = str(item.get("text", ""))
+		desc.custom_minimum_size = Vector2(140, 0)
+		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+		vb.add_child(desc)
+		hbox.add_child(vb)
+		list.add_child(card)
+	return list
+
+
+func _callout_color(callouts: Array, idx: int) -> Color:
+	if idx >= 0 and idx < callouts.size() and callouts[idx] is Dictionary:
+		return (callouts[idx] as Dictionary).get("color", GameUITheme.COL_FOCUS) as Color
+	return GameUITheme.COL_FOCUS
+
+
+func _make_callout_pill(num: String, accent: Color) -> Label:
+	var pill := Label.new()
+	pill.text = num
+	pill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pill.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pill.custom_minimum_size = Vector2(30, 30)
+	pill.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pill.add_theme_font_size_override("font_size", 16)
+	pill.add_theme_color_override("font_color", Color(0.06, 0.11, 0.22))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = accent
+	sb.set_corner_radius_all(15)
+	sb.set_content_margin_all(4)
+	pill.add_theme_stylebox_override("normal", sb)
+	return pill
+
+
+func _make_tag_button(label_text: String, style: StyleBoxFlat) -> Button:
+	var btn := Button.new()
+	btn.text = label_text
+	btn.disabled = true
+	btn.custom_minimum_size = Vector2(78, 38)
+	btn.add_theme_stylebox_override("disabled", style)
+	btn.add_theme_color_override("font_disabled_color", GameUITheme.COL_TEXT)
+	return btn
 
 
 func _make_demo_tile(letter: String, palette_idx: int, is_slot: bool, is_extra: bool = false) -> Button:
 	var btn := Button.new()
 	btn.text = letter
 	btn.disabled = true
-	btn.custom_minimum_size = Vector2(46, 46)
-	btn.add_theme_font_size_override("font_size", 22)
+	btn.custom_minimum_size = Vector2(40, 40)
+	btn.add_theme_font_size_override("font_size", 18)
 	btn.add_theme_color_override("font_disabled_color", GameUITheme.COL_TEXT)
 	if is_slot:
 		btn.add_theme_stylebox_override("disabled", GameUITheme.make_answer_slot_style())

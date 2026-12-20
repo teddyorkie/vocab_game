@@ -5,10 +5,11 @@ extends RefCounted
 
 const SAMPLE_RATE := 22050
 const GUARD_FRAMES := 16
+const PAD_FREQS: Array[float] = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25]
 
 
 static func build_all() -> Dictionary:
-	return {
+	var bank := {
 		&"tap": _make_chirp(560.0, 740.0, 0.065, 0.32),
 		&"undo": _make_chirp(440.0, 290.0, 0.07, 0.26),
 		&"hint": _make_soft_ding(698.46, 0.16, 0.14),
@@ -19,6 +20,17 @@ static func build_all() -> Dictionary:
 		&"voice_cue": _make_chime([659.25, 880.0], 0.09, 0.24),
 		&"chill_bgm": _make_chill_bgm_loop(),
 	}
+	var notes := build_pad_note_streams()
+	for i: int in range(notes.size()):
+		bank[StringName("pad_%d" % i)] = notes[i]
+	return bank
+
+
+static func build_pad_note_streams() -> Array[AudioStreamWAV]:
+	var streams: Array[AudioStreamWAV] = []
+	for freq: float in PAD_FREQS:
+		streams.append(_make_soft_ding(freq, 0.28, 0.30))
+	return streams
 
 
 static func _make_soft_ding(freq: float, duration: float, volume: float) -> AudioStreamWAV:
