@@ -33,7 +33,7 @@ func _initialize() -> void:
 	var late_match_ms: Array[float] = []
 	var node_count_match5 := 0
 	var node_count_match25 := 0
-	var flush_start := int(platform.get("_save_flush_count"))
+	var flush_start := int(platform.profile.get_flush_count())
 	var failed := 0
 
 	var init_settings := {"game_type": "anagram", "cefr": "All", "topic": "All", "session_length": ROUNDS_PER_MATCH, "timer_enabled": true, "timer_seconds": 20, "auto_assist_mode": "random"}
@@ -109,7 +109,7 @@ func _initialize() -> void:
 		elif m_idx == TOTAL_MATCHES - 1:
 			node_count_match25 = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 
-	var flushes_after := int(platform.get("_save_flush_count"))
+	var flushes_after := int(platform.profile.get_flush_count())
 	var flushes_delta := flushes_after - flush_start
 	if flushes_delta > TOTAL_MATCHES + 4:
 		failed += 1

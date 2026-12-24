@@ -212,7 +212,7 @@ var _showing_conn_banner := false
 
 func _ready() -> void:
 	randomize()
-	_apply_accessibility_settings(Platform.get_settings())
+	_apply_accessibility_settings(Platform.profile.get_settings())
 	_sfx_streams = SoundBank.build_all()
 	if music_player != null and _sfx_streams.has(&"chill_bgm"):
 		music_player.stream = _sfx_streams[&"chill_bgm"] as AudioStream
@@ -245,9 +245,9 @@ func _ready() -> void:
 	_connect_ui_signals()
 	_connect_platform_and_network()
 
-	_stats = Platform.load_stats()
-	player_name_edit.text = Platform.get_saved_player_name()
-	relay_url_edit.text = Platform.get_saved_relay_url()
+	_stats = Platform.profile.load_stats()
+	player_name_edit.text = Platform.profile.get_saved_player_name()
+	relay_url_edit.text = Platform.profile.get_saved_relay_url()
 	_refresh_best_stats_label()
 	_apply_safe_area_margins(Platform.get_safe_area_margins())
 	_set_play_mode(PlayMode.SOLO)
@@ -791,8 +791,10 @@ func _connect_ui_signals() -> void:
 func _connect_platform_and_network() -> void:
 	Platform.safe_area_changed.connect(_apply_safe_area_margins)
 	Platform.pronunciation_requested.connect(_on_pronunciation_requested)
-	Platform.settings_changed.connect(_apply_accessibility_settings)
-	Platform.gpgs_status_changed.connect(_on_gpgs_status_changed)
+	Platform.profile.settings_changed.connect(_apply_accessibility_settings)
+	Platform.gpgs.sign_in_changed.connect(_on_gpgs_sign_in_changed)
+	Platform.gpgs.status_updated.connect(_on_gpgs_status_updated)
+	Platform.gpgs.availability_changed.connect(_on_gpgs_availability_changed)
 	_refresh_gpgs_buttons()
 	var vp := get_viewport()
 	if vp != null:
@@ -831,8 +833,19 @@ func _exit_tree() -> void:
 		_active_board = null
 	_tile_styles.clear()
 	_tile_hover_styles.clear()
-	if Platform.gpgs_status_changed.is_connected(_on_gpgs_status_changed):
-		Platform.gpgs_status_changed.disconnect(_on_gpgs_status_changed)
+	if Platform.safe_area_changed.is_connected(_apply_safe_area_margins):
+		Platform.safe_area_changed.disconnect(_apply_safe_area_margins)
+	if Platform.pronunciation_requested.is_connected(_on_pronunciation_requested):
+		Platform.pronunciation_requested.disconnect(_on_pronunciation_requested)
+	if Platform.profile != null and Platform.profile.settings_changed.is_connected(_apply_accessibility_settings):
+		Platform.profile.settings_changed.disconnect(_apply_accessibility_settings)
+	if Platform.gpgs != null:
+		if Platform.gpgs.sign_in_changed.is_connected(_on_gpgs_sign_in_changed):
+			Platform.gpgs.sign_in_changed.disconnect(_on_gpgs_sign_in_changed)
+		if Platform.gpgs.status_updated.is_connected(_on_gpgs_status_updated):
+			Platform.gpgs.status_updated.disconnect(_on_gpgs_status_updated)
+		if Platform.gpgs.availability_changed.is_connected(_on_gpgs_availability_changed):
+			Platform.gpgs.availability_changed.disconnect(_on_gpgs_availability_changed)
 	var mp_pairs := [
 		["connection_status_changed", Callable(self, "_on_mp_status_changed")],
 		["relay_availability_checked", Callable(self, "_on_relay_availability_checked")],
@@ -862,28 +875,34 @@ func _exit_tree() -> void:
 
 
 func _on_setup_achievements_pressed() -> void:
-	_pending_setup_pgs_feedback = not Platform.is_gpgs_signed_in()
-	Platform.show_gpgs_achievements()
+	_pending_setup_pgs_feedback = not Platform.gpgs.is_signed_in()
+	Platform.gpgs.show_achievements()
 
 
 func _on_setup_leaderboards_pressed() -> void:
-	_pending_setup_pgs_feedback = not Platform.is_gpgs_signed_in()
-	Platform.show_gpgs_leaderboards()
+	_pending_setup_pgs_feedback = not Platform.gpgs.is_signed_in()
+	Platform.gpgs.show_leaderboards()
 
 
-func _on_gpgs_status_changed(is_signed_in: bool, status_text: String) -> void:
+func _on_gpgs_sign_in_changed(is_signed_in: bool, _player_name: String) -> void:
 	_refresh_gpgs_buttons()
 	if is_signed_in:
 		_pending_setup_pgs_feedback = false
-		return
-	if _pending_setup_pgs_feedback and not status_text.contains("Signing in"):
+
+
+func _on_gpgs_status_updated(status_text: String) -> void:
+	if _pending_setup_pgs_feedback and not Platform.gpgs.is_signed_in() and not status_text.contains("Signing in"):
 		_pending_setup_pgs_feedback = false
 		if setup_view != null and setup_view.visible and settings_panel != null and not settings_panel.visible:
 			_on_settings_pressed()
 
 
+func _on_gpgs_availability_changed(_available: bool) -> void:
+	_refresh_gpgs_buttons()
+
+
 func _refresh_gpgs_buttons() -> void:
-	var avail: bool = Platform.is_gpgs_available()
+	var avail: bool = Platform.gpgs.is_available()
 	if is_instance_valid(achievements_btn):
 		achievements_btn.visible = avail
 	if is_instance_valid(leaderboards_btn):
@@ -1556,7 +1575,7 @@ func _on_advanced_server_toggled(toggled_on: bool) -> void:
 
 func _on_reset_relay_url_pressed() -> void:
 	relay_url_edit.text = MatchSession.DEFAULT_RELAY_URL
-	Platform.set_saved_relay_url(relay_url_edit.text)
+	Platform.profile.set_saved_relay_url(relay_url_edit.text)
 	_refresh_transport_ui()
 	if _play_mode == PlayMode.HOST_MP:
 		if MatchSession.is_mp_active:
@@ -1568,7 +1587,7 @@ func _on_relay_url_submitted(_text: String) -> void:
 	var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
 	if not norm.is_empty():
 		relay_url_edit.text = norm
-	Platform.set_saved_relay_url(relay_url_edit.text)
+	Platform.profile.set_saved_relay_url(relay_url_edit.text)
 	_refresh_transport_ui()
 	if _play_mode == PlayMode.HOST_MP:
 		if MatchSession.is_mp_active:
@@ -1580,7 +1599,7 @@ func _on_relay_url_focus_exited() -> void:
 	var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
 	if not norm.is_empty():
 		relay_url_edit.text = norm
-	Platform.set_saved_relay_url(relay_url_edit.text)
+	Platform.profile.set_saved_relay_url(relay_url_edit.text)
 	_refresh_transport_ui()
 
 
@@ -1613,8 +1632,8 @@ func _on_player_name_focus_exited() -> void:
 
 
 func _persist_player_name() -> void:
-	Platform.set_saved_player_name(player_name_edit.text)
-	var saved := Platform.get_saved_player_name()
+	Platform.profile.set_saved_player_name(player_name_edit.text)
+	var saved := Platform.profile.get_saved_player_name()
 	if not player_name_edit.text.strip_edges().is_empty():
 		player_name_edit.text = saved
 
@@ -1679,7 +1698,7 @@ func _on_check_room_pressed() -> void:
 
 func _request_room_preview(code: String) -> void:
 	_last_queried_code = code
-	Platform.set_saved_relay_url(relay_url_edit.text)
+	Platform.profile.set_saved_relay_url(relay_url_edit.text)
 	room_preview_label.text = "Checking room %s..." % code
 	room_preview_label.show()
 	MatchSession.query_room_info(code, relay_url_edit.text)
@@ -1715,14 +1734,14 @@ func _on_join_room_pressed() -> void:
 	_persist_player_name()
 	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
 	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
-		Platform.set_saved_relay_url(relay_url_edit.text)
+		Platform.profile.set_saved_relay_url(relay_url_edit.text)
 	MatchSession.join_room(player_name_edit.text, join_code_edit.text, mode_id, relay_url_edit.text)
 
 
 func _on_mp_status_changed(status_text: String, connected: bool) -> void:
 	lobby_status_label.text = status_text
 	if connected and MatchSession.transport_mode == MatchSession.TransportMode.ONLINE_RELAY:
-		Platform.set_saved_relay_url(relay_url_edit.text)
+		Platform.profile.set_saved_relay_url(relay_url_edit.text)
 	if _play_mode == PlayMode.HOST_MP:
 		if connected and MatchSession.is_authority_host():
 			room_code_label.text = "Code: %s" % MatchSession.current_room_code
@@ -1758,7 +1777,7 @@ func _build_queue_for_settings(settings: Dictionary, req_count: int, is_endless:
 			mix_id,
 			_word_bank,
 			_word_formation_bank,
-			Platform.get_word_mastery_map(),
+			Platform.profile.get_word_mastery_map(),
 			_recent_word_ids,
 			Callable(self, "select_session_words"),
 			is_endless,
@@ -1773,7 +1792,7 @@ func _build_queue_for_settings(settings: Dictionary, req_count: int, is_endless:
 			settings.get("cefr", "All"),
 			settings.get("topic", "All"),
 			req_count,
-			Platform.get_word_mastery_map(),
+			Platform.profile.get_word_mastery_map(),
 			_recent_word_ids,
 			is_endless
 		)
@@ -2353,10 +2372,7 @@ func _show_solo_summary() -> void:
 	var top_gid := str(_active_settings.get("game_type", "anagram"))
 	var topic_list := _normalize_filter_list(_active_settings.get("topic", "All"))
 	var topic_used := topic_list[0] if topic_list.size() == 1 else "All"
-	var unlocked := Platform.record_session_summary(_score, _best_streak, _solved_count, maxi(1, played_count), topic_used, _solved_boss, _solved_cefrs)
-	_stats = Platform.load_stats()
-	relay_url_edit.text = Platform.get_saved_relay_url()
-	_refresh_best_stats_label()
+	var unlocked := _commit_session_summary(_score, _best_streak, _solved_count, maxi(1, played_count), topic_used)
 
 	summary_title_label.text = "Endless Run Complete!" if _is_endless_mode else "Session Complete!"
 	final_score_label.text = "Final Score: %d pts" % _score
@@ -2374,7 +2390,7 @@ func _show_solo_summary() -> void:
 		if stars > 0:
 			reward_parts.append("%s Stars: %s" % [topic_used, "⭐".repeat(stars)])
 	for bid: String in unlocked:
-		reward_parts.append("🏅 Unlocked: %s" % str(Platform.BADGE_NAMES.get(bid, bid)))
+		reward_parts.append("🏅 Unlocked: %s" % str(ProfileStore.BADGE_NAMES.get(bid, bid)))
 	if reward_parts.is_empty():
 		rewards_label.hide()
 	else:
@@ -2513,15 +2529,21 @@ func _populate_summary_words(final_players: Dictionary = {}) -> void:
 		summary_words_vbox.add_child(card)
 
 
-func _record_best_stats(session_score: int, session_streak: int) -> void:
-	Platform.record_session_summary(session_score, session_streak, _solved_count, maxi(1, _session_history.size()), "All", _solved_boss, _solved_cefrs)
-	_stats = Platform.load_stats()
-	relay_url_edit.text = Platform.get_saved_relay_url()
+func _commit_session_summary(session_score: int, session_streak: int, solved_count: int, total_count: int, topic_filter: String) -> Array[String]:
+	var unlocked := Platform.profile.record_session_summary(session_score, session_streak, solved_count, total_count, topic_filter, _solved_boss, _solved_cefrs)
+	Platform.sync_progress_to_gpgs()
+	_stats = Platform.profile.load_stats()
+	relay_url_edit.text = Platform.profile.get_saved_relay_url()
 	_refresh_best_stats_label()
+	return unlocked
+
+
+func _record_best_stats(session_score: int, session_streak: int) -> void:
+	_commit_session_summary(session_score, session_streak, _solved_count, maxi(1, _session_history.size()), "All")
 
 
 func _refresh_best_stats_label() -> void:
-	var mastered := Platform.get_mastered_count()
+	var mastered := Platform.profile.get_mastered_count()
 	best_stats_label.text = "Best: %d pts | 🔥 %d | ⭐ %d" % [int(_stats.get("best_score", 0)), int(_stats.get("best_streak", 0)), mastered]
 
 
@@ -2616,13 +2638,13 @@ func _on_help_closed() -> void:
 func _on_word_book_pressed() -> void:
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-	word_book_panel.call("open_book", _word_bank, Platform.get_word_mastery_map())
+	word_book_panel.call("open_book", _word_bank, Platform.profile.get_word_mastery_map())
 
 
 func _on_settings_pressed() -> void:
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-	settings_panel.call("open_with_settings", Platform.get_settings())
+	settings_panel.call("open_with_settings", Platform.profile.get_settings())
 
 
 func _on_modal_closed(restore_btn: Button) -> void:
@@ -2897,7 +2919,7 @@ func _on_session_round_finished(winner_id: int, winner_name: String, points_awar
 	_score = int(scores.get(my_id, _score))
 	_streak = int(streaks.get(my_id, 0))
 	_best_streak = maxi(_best_streak, _streak)
-	Platform.record_word_result(str(word_entry.get("id", "")), i_won)
+	Platform.profile.record_word_result(str(word_entry.get("id", "")), i_won)
 	var rgid := _get_current_game_id({}, word_entry)
 	var b_stats: Variant = word_entry.get("board_stats", {})
 	var my_board_words: Array[String] = []

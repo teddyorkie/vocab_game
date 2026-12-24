@@ -66,16 +66,17 @@ func _initialize() -> void:
 		await process_frame
 
 		# Open & verify SettingsPanel bounds & focus (including Android Play Games + Large Text Mode)
-		platform.call("set_gpgs_override", 1)
+		var fake_pgs := FakePlayGamesAdapter.new()
+		platform.gpgs.use_adapter(fake_pgs)
 		ui._on_settings_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
-		platform.call("update_settings", {"large_text": true})
+		platform.profile.update_settings({"large_text": true})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanelLarge")
-		platform.call("update_settings", {"large_text": false})
+		platform.profile.update_settings({"large_text": false})
 		ui.settings_panel.close_btn.pressed.emit()
-		platform.call("set_gpgs_override", -1)
+		platform.gpgs.reset_default_adapter()
 		await process_frame
 
 		# Open & verify WordBookPanel bounds & focus

@@ -40,6 +40,7 @@ func _initialize() -> void:
 		"test_polish_kb_and_family_medley",
 		"test_reconnect_and_deferred_save",
 		"test_match_transport_and_unified_session",
+		"test_profile_store_and_play_games_port",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -144,8 +145,8 @@ func test_platform_safe_area_and_save() -> bool:
 	platform.call("set_simulated_safe_area", {})
 
 	var stats := {"best_score": 420, "best_streak": 4, "sessions_played": 2}
-	assert_eq(platform.call("save_stats", stats), OK, "atomic save to user://")
-	var loaded: Dictionary = platform.call("load_stats")
+	assert_eq(platform.profile.save_stats(stats), OK, "atomic save to user://")
+	var loaded: Dictionary = platform.profile.load_stats()
 	assert_eq(int(loaded.get("best_score", 0)), 420, "loaded best_score matches")
 	assert_eq(int(loaded.get("best_streak", 0)), 4, "loaded best_streak matches")
 	return true
@@ -402,7 +403,7 @@ func test_v2_save_migration_and_mastery() -> bool:
 		"best_streak": 7,
 		"sessions_played": 3,
 	}
-	var migrated: Dictionary = platform.call("migrate_save_data", v1_raw)
+	var migrated: Dictionary = ProfileStore.migrate_save_data(v1_raw)
 	assert_eq(int(migrated.get("version", 0)), 2, "v1 save migrates to version 2")
 	assert_eq(int(migrated.get("best_score", 0)), 450, "v1 best_score preserved")
 	assert_eq(int(migrated.get("best_streak", 0)), 7, "v1 best_streak preserved")
@@ -413,25 +414,25 @@ func test_v2_save_migration_and_mastery() -> bool:
 	assert_true(migrated.get("settings") is Dictionary, "v2 adds settings dict")
 
 	# Record word mastery & session summary (restoring prior stats afterward)
-	var prev_stats: Dictionary = (platform.call("load_stats") as Dictionary).duplicate(true)
-	platform.call("record_word_result", "a1_apple", true)
-	var m_map: Dictionary = platform.call("get_word_mastery_map")
+	var prev_stats: Dictionary = platform.profile.load_stats().duplicate(true)
+	platform.profile.record_word_result("a1_apple", true)
+	var m_map: Dictionary = platform.profile.get_word_mastery_map()
 	var a1_rec: Dictionary = m_map.get("a1_apple", {})
 	assert_true(int(a1_rec.get("solved", 0)) >= 1, "record_word_result tracks solved count")
 	var cefrs: Array[String] = ["A1", "C1"]
-	platform.call("record_session_summary", 320, 5, 5, 5, "Everyday", true, cefrs)
-	var updated_stats: Dictionary = platform.call("load_stats")
+	platform.profile.record_session_summary(320, 5, 5, 5, "Everyday", true, cefrs)
+	var updated_stats: Dictionary = platform.profile.load_stats()
 	var topic_stars: Dictionary = updated_stats.get("topic_stars", {})
 	assert_eq(int(topic_stars.get("Everyday", 0)), 3, "5/5 on topic earns 3 stars")
 	var badges: Array = updated_stats.get("badges", [])
 	assert_true(badges.has("first_win") and badges.has("perfect_run") and badges.has("boss_slayer") and badges.has("streak_5"), "Session summary unlocks expected badges")
-	platform.call("save_stats", prev_stats)
+	platform.profile.save_stats(prev_stats)
 	return true
 
 
 func test_word_book_and_settings_panels() -> bool:
 	var platform: Node = root.get_node("Platform")
-	var prev_settings: Dictionary = (platform.call("get_settings") as Dictionary).duplicate(true)
+	var prev_settings: Dictionary = platform.profile.get_settings().duplicate(true)
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
@@ -466,7 +467,7 @@ func test_word_book_and_settings_panels() -> bool:
 	await process_frame
 	assert_true(not scene.settings_panel.visible, "SettingsPanel closes")
 
-	platform.call("update_settings", prev_settings)
+	platform.profile.update_settings(prev_settings)
 	scene.queue_free()
 	await process_frame
 	return true
@@ -483,7 +484,7 @@ func test_deep_link_parser() -> bool:
 
 func test_mp_ui_constraints() -> bool:
 	var platform: Node = root.get_node("Platform")
-	var prev_settings: Dictionary = (platform.call("get_settings") as Dictionary).duplicate(true)
+	var prev_settings: Dictionary = platform.profile.get_settings().duplicate(true)
 	var mp_session: Node = root.get_node("MatchSession")
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
@@ -497,14 +498,14 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(bool(ws_cls.is_local_url("ws://127.0.0.1:59999")), "Detects local relay URLs")
 	assert_true(not bool(ws_cls.is_local_url("wss://vocab-game-relay-server.onrender.com")), "Detects remote Render URL as non-local")
 
-	var migrated_legacy: Dictionary = platform.call("migrate_save_data", {"version": 2, "settings": {"relay_url": "ws://127.0.0.1:8765"}})
+	var migrated_legacy: Dictionary = ProfileStore.migrate_save_data({"version": 2, "settings": {"relay_url": "ws://127.0.0.1:8765"}})
 	assert_eq(str((migrated_legacy.get("settings", {}) as Dictionary).get("relay_url", "")), "wss://vocab-game-relay-server.onrender.com", "Upgrades legacy localhost relay default to Render")
-	var migrated_custom: Dictionary = platform.call("migrate_save_data", {"version": 2, "settings": {"relay_url": "wss://custom.example.com"}})
+	var migrated_custom: Dictionary = ProfileStore.migrate_save_data({"version": 2, "settings": {"relay_url": "wss://custom.example.com"}})
 	assert_eq(str((migrated_custom.get("settings", {}) as Dictionary).get("relay_url", "")), "wss://custom.example.com", "Preserves custom user relay URL during migration")
 
-	platform.call("set_saved_relay_url", "ws://192.168.1.50:8765")
-	platform.call("update_settings", {"reduce_motion": false})
-	assert_eq(str(platform.call("get_saved_relay_url")), "ws://192.168.1.50:8765", "saved relay URL preserved across settings update")
+	platform.profile.set_saved_relay_url("ws://192.168.1.50:8765")
+	platform.profile.update_settings({"reduce_motion": false})
+	assert_eq(platform.profile.get_saved_relay_url(), "ws://192.168.1.50:8765", "saved relay URL preserved across settings update")
 
 	# Collapsible Advanced Server UI starts collapsed and Reset restores Render default
 	assert_true(not scene.advanced_server_box.visible, "Advanced Server panel starts collapsed")
@@ -513,7 +514,7 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(scene.advanced_server_box.visible, "Advanced Server panel expands on toggle")
 	scene._on_reset_relay_url_pressed()
 	assert_eq(scene.relay_url_edit.text, "wss://vocab-game-relay-server.onrender.com", "Reset restores Render default relay URL")
-	platform.call("update_settings", prev_settings)
+	platform.profile.update_settings(prev_settings)
 
 	# 1. Email invite UI removed; Create Room button visible
 	assert_true(scene.get_node_or_null("%EmailInviteEdit") == null, "EmailInviteEdit removed")
@@ -573,7 +574,7 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	var platform: Node = root.get_node("Platform")
 	var mp_session: Node = root.get_node("MatchSession")
 	var main_script: Script = load("res://main.gd")
-	var prev_settings: Dictionary = (platform.call("get_settings") as Dictionary).duplicate(true)
+	var prev_settings: Dictionary = platform.profile.get_settings().duplicate(true)
 
 	# 1. Summary word sorting: unsolved first, then shorter -> longer (more points) later
 	var sample_history: Array[Dictionary] = [
@@ -597,7 +598,7 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	assert_true(is_equal_approx(float(main_script.get_font_scale_for(false, false)), 1.18), "Desktop default scale is 1.18")
 	assert_true(is_equal_approx(float(main_script.get_font_scale_for(true, false)), 1.35), "Mobile default scale equals prior Large Text Mode (1.35)")
 	assert_true(float(main_script.get_font_scale_for(true, true)) > 1.35, "Mobile Large Text Mode is even bigger than mobile default (1.55)")
-	platform.call("update_settings", {"large_text": true})
+	platform.profile.update_settings({"large_text": true})
 	await process_frame
 	assert_true(float(scene._last_font_scale) > 1.35, "Large Text Mode is bigger than 1.35")
 
@@ -659,7 +660,7 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	mp_session.match_ended.disconnect(on_ended_snap)
 	mp_session.call("leave_room")
 	lb_leaver.queue_free()
-	platform.call("update_settings", prev_settings)
+	platform.profile.update_settings(prev_settings)
 	scene.queue_free()
 	await process_frame
 	return true
@@ -943,14 +944,13 @@ func test_store_release_readiness() -> bool:
 
 func test_gpgs_integration() -> bool:
 	var platform: Node = root.get_node("Platform")
-	var bridge: GpgsBridgeScript = platform.call("get_gpgs_bridge")
+	var bridge: GpgsBridgeScript = platform.gpgs
 	assert_true(bridge != null, "Platform mounts GpgsBridge")
 
-	# 1. Config JSON maps every local badge in BADGE_NAMES and leaderboards
+	# 1. Config JSON maps every local badge in ProfileStore.BADGE_NAMES and leaderboards
 	var cfg: Dictionary = bridge.get_ids_config()
 	var ach: Dictionary = cfg.get("achievements", {}) as Dictionary
-	var badge_names: Dictionary = platform.get("BADGE_NAMES")
-	for bid_var: Variant in badge_names.keys():
+	for bid_var: Variant in ProfileStore.BADGE_NAMES.keys():
 		var bid := str(bid_var)
 		assert_true(ach.has(bid), "gpgs_ids.json maps badge %s" % bid)
 	var lbs: Dictionary = cfg.get("leaderboards", {}) as Dictionary
@@ -962,119 +962,120 @@ func test_gpgs_integration() -> bool:
 	assert_true(GpgsBridgeScript.is_valid_play_id("CgkIq8W5mPoQEAIQAQ"), "Accepts real Play Console ID")
 
 	# 3. Desktop default hides Android-only Play Games buttons
-	platform.call("set_gpgs_override", -1)
+	bridge.reset_default_adapter()
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
 	if not OS.has_feature("android"):
-		assert_true(not bool(platform.call("is_gpgs_available")), "GPGS unavailable on Desktop by default")
+		assert_true(not bridge.is_available(), "GPGS unavailable on Desktop by default")
 		assert_true(not scene.achievements_btn.visible and not scene.leaderboards_btn.visible, "Setup Play Games buttons hidden on Desktop")
 		assert_true(not scene.settings_panel.pgs_section.visible, "Settings PgsSection hidden on Desktop")
 
-	# 4. Simulated Android shows UI and dispatches sign-in, UI views, achievements & leaderboards
-	platform.call("set_gpgs_override", 1)
+	# 4. Injected PlayGamesPort adapter shows UI and dispatches sign-in, timeouts, UI views, achievements & leaderboards
+	var fake := FakePlayGamesAdapter.new()
+	bridge.use_adapter(fake, {"app_id": "12345678901"})
 	await process_frame
-	assert_true(scene.achievements_btn.visible and scene.leaderboards_btn.visible, "Setup Play Games buttons visible on simulated Android")
+	assert_true(scene.achievements_btn.visible and scene.leaderboards_btn.visible, "Setup Play Games buttons visible when PlayGamesPort available")
 	scene._on_settings_pressed()
 	await process_frame
-	assert_true(scene.settings_panel.pgs_section.visible, "Settings PgsSection visible on simulated Android")
+	assert_true(scene.settings_panel.pgs_section.visible, "Settings PgsSection visible when PlayGamesPort available")
 	assert_true(not scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In enabled before authentication")
 
-	bridge.mock_log.clear()
-	bridge._is_signed_in = false
+	fake.call_log.clear()
 	scene.achievements_btn.pressed.emit()
 	await process_frame
 	var pending_ops := []
-	for entry: Dictionary in bridge.mock_log:
+	for entry: Dictionary in fake.call_log:
 		pending_ops.append(str(entry.get("op", "")))
 	assert_true(pending_ops.has("sign_in") and pending_ops.has("show_achievements"), "Clicking Achievements while signed out signs in and opens Achievements")
 
-	bridge._is_signed_in = false
-	bridge._signing_in = true
-	bridge._sign_in_attempt_id = 77
-	bridge._pending_action = &"leaderboards"
-	bridge._set_status("Play Games: Signing in...")
-	bridge._on_sign_in_timeout(77)
+	fake.auto_complete_sign_in = false
+	fake.initial_authenticated = false
+	bridge.use_adapter(fake, {"app_id": "12345678901"})
+	bridge.sign_in_timeout_sec = 0.05
+	bridge.show_leaderboards()
+	assert_true(bridge.is_signing_in(), "Pending leaderboards enters signing_in while auth deferred")
+	assert_eq(bridge.get_pending_action(), &"leaderboards", "Pending action tracks leaderboards request")
+	await create_timer(0.08).timeout
 	assert_true(not bridge.is_signing_in(), "Timeout clears signing_in state")
-	assert_eq(bridge._pending_action, &"", "Timeout clears pending action")
+	assert_eq(bridge.get_pending_action(), &"", "Timeout clears pending action")
 	assert_true(bridge.get_status_text().find("timed out") != -1, "Timeout reports diagnostic message instead of hanging")
 
-	bridge.mock_log.clear()
-	bridge._is_signed_in = false
+	fake.auto_complete_sign_in = true
+	fake.call_log.clear()
 	scene.settings_panel.pgs_sign_in_btn.pressed.emit()
 	await process_frame
-	assert_true(bool(platform.call("is_gpgs_signed_in")), "Simulated sign-in marks player signed in")
+	assert_true(bridge.is_signed_in(), "Simulated sign-in marks player signed in")
 	assert_true(scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In disabled after authentication")
 	scene.settings_panel.pgs_achievements_btn.pressed.emit()
 	scene.settings_panel.pgs_leaderboards_btn.pressed.emit()
 	var ui_ops := []
-	for entry: Dictionary in bridge.mock_log:
+	for entry: Dictionary in fake.call_log:
 		ui_ops.append(str(entry.get("op", "")))
 	assert_true(ui_ops.has("sign_in") and ui_ops.has("show_achievements") and ui_ops.has("show_leaderboards"), "All Play Games UI actions dispatch cleanly")
 
 	# 5. Diagnostic distinction between passive auth failure vs manual rejection
-	bridge._is_signed_in = false
-	bridge._manual_sign_in_attempted = false
-	bridge._on_user_authenticated(false)
+	fake.auto_complete_sign_in = false
+	fake.initial_authenticated = false
+	bridge.use_adapter(fake, {"app_id": "12345678901"})
 	assert_eq(bridge.get_status_text(), "Play Games: Not signed in", "Passive auth false reports neutral status")
-	bridge._ids_config = {"app_id": "12345678901"}
-	bridge._manual_sign_in_attempted = true
-	bridge._on_user_authenticated(false)
+	bridge.sign_in()
+	fake.emit_authenticated(false)
 	assert_true(bridge.get_status_text().find("Sign-in failed") != -1, "Manual auth false reports actionable rejection hint")
 	assert_true(bridge.get_status_text().find("id=...8901") != -1, "Manual auth rejection includes masked app_id suffix")
 
 	# 6. Standard badges skip incremental IDs; incremental sync dispatches positive delta steps cleanly
-	bridge.mock_log.clear()
-	bridge._is_signed_in = true
-	bridge._ids_config = {
+	fake.initial_authenticated = true
+	fake.auto_complete_sign_in = true
+	bridge.use_adapter(fake, {
 		"achievements": {
 			"first_win": "CgkI12345Real",
 			"word_collector_15": "CgkI15IncrReal",
 			"word_collector_50": "CgkI50IncrReal",
 		},
 		"leaderboards": {"high_score": "CgkI99999High", "best_streak": "CgkI88888Streak"},
-	}
+	})
+	fake.call_log.clear()
 	bridge.sync_unlocked_achievements(["first_win", "word_collector_15", "word_collector_50"])
 	var std_badges := []
-	for entry: Dictionary in bridge.mock_log:
+	for entry: Dictionary in fake.call_log:
 		if str(entry.get("op", "")) == "unlock_achievement":
 			std_badges.append(str(entry.get("badge", "")))
 	assert_true(std_badges.has("first_win"), "Standard badge unlocks via unlock_achievement")
 	assert_true(not std_badges.has("word_collector_15") and not std_badges.has("word_collector_50"), "Incremental achievements never call unlock_achievement")
 
-	bridge.mock_log.clear()
+	fake.call_log.clear()
 	var synced := bridge.sync_incremental_achievements(6, {})
 	assert_eq(int(synced.get("word_collector_15", 0)), 6, "First incremental sync stores high-water 6 for 15-word badge")
 	assert_eq(int(synced.get("word_collector_50", 0)), 6, "First incremental sync stores high-water 6 for 50-word badge")
-	assert_eq(bridge.mock_log.size(), 2, "Dispatches 2 incremental updates on initial sync")
-	assert_eq(int(bridge.mock_log[0].get("steps", 0)), 6, "Initial incremental delta equals 6")
+	assert_eq(fake.call_log.size(), 2, "Dispatches 2 incremental updates on initial sync")
+	assert_eq(int(fake.call_log[0].get("steps", 0)), 6, "Initial incremental delta equals 6")
 
-	bridge.mock_log.clear()
+	fake.call_log.clear()
 	synced = bridge.sync_incremental_achievements(20, synced)
 	assert_eq(int(synced.get("word_collector_15", 0)), 15, "15-word badge caps at max_steps=15")
 	assert_eq(int(synced.get("word_collector_50", 0)), 20, "50-word badge advances to 20")
 	var deltas := {}
-	for entry: Dictionary in bridge.mock_log:
+	for entry: Dictionary in fake.call_log:
 		deltas[str(entry.get("badge", ""))] = int(entry.get("steps", 0))
 	assert_eq(int(deltas.get("word_collector_15", -1)), 9, "15-word delta applies 15 - 6 = 9 steps")
 	assert_eq(int(deltas.get("word_collector_50", -1)), 14, "50-word delta applies 20 - 6 = 14 steps")
 
-	bridge.mock_log.clear()
+	fake.call_log.clear()
 	var monotonic := bridge.sync_incremental_achievements(18, synced)
-	assert_eq(bridge.mock_log.size(), 0, "Repeating or slightly lower mastered count triggers zero duplicate increments")
+	assert_eq(fake.call_log.size(), 0, "Repeating or slightly lower mastered count triggers zero duplicate increments")
 	assert_eq(int(monotonic.get("word_collector_50", 0)), 20, "High-water step count remains monotonic")
 
 	bridge.submit_scores(350, 6)
 	var ops := []
-	for entry: Dictionary in bridge.mock_log:
+	for entry: Dictionary in fake.call_log:
 		ops.append(str(entry.get("op", "")))
 	assert_true(ops.has("submit_score"), "Scores dispatch cleanly")
 
 	scene.settings_panel.close_btn.pressed.emit()
 	await process_frame
-	bridge.load_ids_config()
-	bridge._is_signed_in = false
-	platform.call("set_gpgs_override", -1)
+	bridge.sign_in_timeout_sec = GpgsBridgeScript.SIGN_IN_TIMEOUT_SEC
+	bridge.reset_default_adapter()
 	scene.queue_free()
 	await process_frame
 	return true
@@ -1105,17 +1106,17 @@ func test_word_formation_hub_mode() -> bool:
 
 	# 0. Player name persists across Host/Join and scene reloads
 	var platform: Node = root.get_node("Platform")
-	var prev_saved_name := str(platform.call("get_saved_player_name"))
+	var prev_saved_name: String = str(platform.profile.get_saved_player_name())
 	scene.player_name_edit.text = "DadChamp"
 	scene._on_player_name_focus_exited()
-	assert_eq(str(platform.call("get_saved_player_name")), "DadChamp", "Player name saved cleanly on focus exit")
+	assert_eq(platform.profile.get_saved_player_name(), "DadChamp", "Player name saved cleanly on focus exit")
 	var reloaded_scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(reloaded_scene)
 	await process_frame
 	assert_eq(reloaded_scene.player_name_edit.text, "DadChamp", "Saved player name pre-populates Host/Join input on launch")
 	reloaded_scene.queue_free()
 	await process_frame
-	platform.call("update_settings", {"player_name": prev_saved_name})
+	platform.profile.update_settings({"player_name": prev_saved_name})
 	scene.player_name_edit.text = prev_saved_name
 
 	# 1. Hub renders all game cards from GameRegistry + Join button; selecting Word Forge updates CEFR to B1..C2 & timers to 30/45/60s, hiding Auto Assist
@@ -1572,12 +1573,12 @@ func test_polish_kb_and_family_medley() -> bool:
 
 func test_reconnect_and_deferred_save() -> bool:
 	var platform: Node = root.get_node("Platform")
-	var flush_before := int(platform.get("_save_flush_count"))
-	platform.call("record_word_result", "stress_w_1", true)
-	platform.call("record_word_result", "stress_w_2", false)
-	assert_eq(int(platform.get("_save_flush_count")), flush_before, "record_word_result defers synchronous disk writes mid-match")
-	platform.call("flush_stats")
-	assert_eq(int(platform.get("_save_flush_count")), flush_before + 1, "flush_stats writes buffered mastery once")
+	var flush_before: int = int(platform.profile.get_flush_count())
+	platform.profile.record_word_result("stress_w_1", true)
+	platform.profile.record_word_result("stress_w_2", false)
+	assert_eq(platform.profile.get_flush_count(), flush_before, "record_word_result defers synchronous disk writes mid-match")
+	platform.profile.flush()
+	assert_eq(platform.profile.get_flush_count(), flush_before + 1, "flush writes buffered mastery once")
 
 	var mp_session: Node = root.get_node("MatchSession")
 	assert_eq(float(mp_session.TIMER_SYNC_INTERVAL), 1.0, "MatchSession reduces timer sync rate to 1.0s")
@@ -1707,5 +1708,57 @@ func test_match_transport_and_unified_session() -> bool:
 	mp_session.match_ended.disconnect(on_me)
 	mp_session.call("leave_room")
 	lb.queue_free()
+	await process_frame
+	return true
+
+
+func test_profile_store_and_play_games_port() -> bool:
+	var store_script: Script = load("res://platform/profile_store.gd")
+	assert_true(store_script != null, "ProfileStore script loads")
+	var fake_script: Script = load("res://platform/fake_play_games_adapter.gd")
+	assert_true(fake_script != null, "FakePlayGamesAdapter script loads")
+	if store_script == null or fake_script == null:
+		return false
+
+	var tmp_path := OS.get_temp_dir().path_join("vocab_game_test_profile_%d.json" % Time.get_ticks_usec())
+	var cleanup_files := func() -> void:
+		for p: String in [tmp_path, tmp_path + ".bak", tmp_path + ".tmp"]:
+			if FileAccess.file_exists(p):
+				DirAccess.remove_absolute(p)
+	cleanup_files.call()
+
+	var store: Variant = store_script.new(tmp_path)
+	store.record_word_result("w1", true)
+	store.record_word_result("w2", false)
+	assert_eq(int(store.get_flush_count()), 0, "Word result defers disk flush")
+	var cefrs: Array[String] = ["B1", "C1"]
+	var unlocked: Array[String] = store.record_session_summary(200, 5, 5, 5, "Travel", true, cefrs)
+	assert_eq(int(store.get_flush_count()), 1, "Session summary flushes once")
+	assert_true(unlocked.has("first_win") and unlocked.has("boss_slayer") and unlocked.has("advanced_scholar"), "ProfileStore unlocks expected badges")
+
+	var reloaded: Variant = store_script.new(tmp_path)
+	var loaded_data: Dictionary = reloaded.load_stats()
+	assert_eq(int(loaded_data.get("best_score", 0)), 200, "ProfileStore reloads saved best_score")
+
+	cleanup_files.call()
+
+	var bridge := GpgsBridgeScript.new()
+	root.add_child(bridge)
+	var fake: Variant = fake_script.new()
+	fake.auto_complete_sign_in = false
+	bridge.use_adapter(fake, {"app_id": "12345678901", "achievements": {"first_win": "CgkIReal1"}, "leaderboards": {"high_score": "CgkILb1"}})
+	assert_true(bridge.is_available(), "GpgsBridge reports available with PlayGamesPort adapter")
+	bridge.sign_in_timeout_sec = 0.05
+	bridge.show_achievements()
+	assert_true(bridge.is_signing_in(), "Pending achievements enters signing_in while auth deferred")
+	await create_timer(0.08).timeout
+	assert_true(not bridge.is_signing_in() and bridge.get_status_text().contains("timed out"), "Real timer timeout resets signing_in via public interface")
+
+	fake.auto_complete_sign_in = true
+	bridge.show_leaderboards()
+	assert_true(bridge.is_signed_in(), "FakePlayGamesAdapter completes pending leaderboard flow")
+	assert_eq(str(fake.call_log[fake.call_log.size() - 1].get("op", "")), "show_leaderboards", "Pending action dispatches through PlayGamesPort")
+
+	bridge.queue_free()
 	await process_frame
 	return true
