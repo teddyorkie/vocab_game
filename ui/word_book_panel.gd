@@ -12,7 +12,7 @@ const PAGE_SIZE := 40
 @onready var load_more_btn: Button = %BookLoadMoreBtn
 @onready var close_btn: Button = %BookCloseBtn
 
-var _word_bank: Array[Dictionary] = []
+var _word_bank_store := WordBank.new()
 var _mastery_map: Dictionary = {}
 var _display_limit: int = PAGE_SIZE
 
@@ -33,8 +33,12 @@ func _ready() -> void:
 	close_btn.pressed.connect(_on_close_pressed)
 
 
-func open_book(word_bank: Array[Dictionary], mastery_map: Dictionary) -> void:
-	_word_bank = word_bank
+func open_book(word_bank: Variant, mastery_map: Dictionary) -> void:
+	if word_bank is WordBank:
+		_word_bank_store = word_bank as WordBank
+	elif word_bank is Array:
+		_word_bank_store = WordBank.new()
+		_word_bank_store.set_anagram_bank(WordBank.to_typed_entries(word_bank as Array))
 	_mastery_map = mastery_map
 	_display_limit = PAGE_SIZE
 	_rebuild_list()
@@ -58,28 +62,8 @@ func _rebuild_list() -> void:
 
 	var target_cefr := cefr_filter.get_item_text(cefr_filter.selected)
 	var target_status := status_filter.get_item_id(status_filter.selected)
-	var matched: Array[Dictionary] = []
-
-	for entry: Dictionary in _word_bank:
-		var wid := str(entry.get("id", ""))
-		var cefr := str(entry.get("cefr", ""))
-		if target_cefr != "All" and cefr != target_cefr:
-			continue
-
-		var rec: Dictionary = _mastery_map.get(wid, {})
-		var seen := int(rec.get("seen", 0))
-		var solved := int(rec.get("solved", 0))
-		var missed := int(rec.get("missed", 0))
-		var is_mastered := solved > 0 and solved >= missed
-
-		if target_status == 1 and not is_mastered:
-			continue
-		if target_status == 2 and not (seen > 0 and missed > solved):
-			continue
-		if target_status == 3 and seen > 0:
-			continue
-
-		matched.append(entry)
+	var matched: Array[Dictionary] = _word_bank_store.filter_word_book_entries(target_cefr, target_status, _mastery_map)
+	var total_words := _word_bank_store.get_anagram_bank().size()
 
 	var visible_count := mini(matched.size(), _display_limit)
 	for i: int in range(visible_count):
@@ -97,10 +81,10 @@ func _rebuild_list() -> void:
 	if remaining > 0:
 		load_more_btn.text = "Load More (+%d) — %d remaining" % [mini(PAGE_SIZE, remaining), remaining]
 
-	if matched.size() == _word_bank.size():
-		count_label.text = "Showing %d of %d words" % [visible_count, _word_bank.size()]
+	if matched.size() == total_words:
+		count_label.text = "Showing %d of %d words" % [visible_count, total_words]
 	else:
-		count_label.text = "Showing %d of %d matching (%d total)" % [visible_count, matched.size(), _word_bank.size()]
+		count_label.text = "Showing %d of %d matching (%d total)" % [visible_count, matched.size(), total_words]
 
 
 func _make_word_row(entry: Dictionary, seen: int, solved: int, is_mastered: bool) -> PanelContainer:

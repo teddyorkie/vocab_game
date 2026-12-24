@@ -315,10 +315,11 @@ func _refresh_expression_ui() -> void:
 		_preview_lbl.text = "= ..."
 
 
-func _on_trigger_solo_hint() -> void:
+func _on_trigger_solo_hint() -> bool:
 	var msg := MathForgeLogic.get_first_step_hint(_entry)
 	banner_requested.emit(msg)
 	spawn_pulse_ring(_expr_panel)
+	return true
 
 
 func _on_apply_responsive_scale() -> void:

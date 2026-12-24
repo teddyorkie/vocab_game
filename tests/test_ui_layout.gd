@@ -40,6 +40,10 @@ func _initialize() -> void:
 			quit(1)
 			return
 
+		if ui.scroll_wrap.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_RESERVE:
+			failed += 1
+			push_error("ScrollWrap must use SCROLL_MODE_RESERVE to prevent width-wrap oscillation at %s" % size)
+
 		# Check HubView & SetupView bounds & focus
 		failed += _check_viewport_ui(vp, ui, size, "HubView")
 		ui._select_game_from_hub("anagram")
@@ -66,16 +70,17 @@ func _initialize() -> void:
 		await process_frame
 
 		# Open & verify SettingsPanel bounds & focus (including Android Play Games + Large Text Mode)
-		platform.call("set_gpgs_override", 1)
+		var fake_pgs := FakePlayGamesAdapter.new()
+		platform.gpgs.use_adapter(fake_pgs)
 		ui._on_settings_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
-		platform.call("update_settings", {"large_text": true})
+		platform.profile.update_settings({"large_text": true})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanelLarge")
-		platform.call("update_settings", {"large_text": false})
+		platform.profile.update_settings({"large_text": false})
 		ui.settings_panel.close_btn.pressed.emit()
-		platform.call("set_gpgs_override", -1)
+		platform.gpgs.reset_default_adapter()
 		await process_frame
 
 		# Open & verify WordBookPanel bounds & focus
@@ -102,7 +107,7 @@ func _initialize() -> void:
 		await process_frame
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
-		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		ui._on_skip_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
 
@@ -112,10 +117,11 @@ func _initialize() -> void:
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
 		ui._on_start_pressed()
 		await process_frame
-		ui._apply_wf_hint_tier(2)
+		if ui._active_board is WordForgeBoard:
+			(ui._active_board as WordForgeBoard).apply_hint_tier(2)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
-		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		ui._on_skip_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
@@ -137,7 +143,7 @@ func _initialize() -> void:
 				pboard._finish_watch_phase(pboard._watch_token)
 				await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
-			ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+			ui._on_skip_pressed()
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
@@ -151,6 +157,7 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SummaryView")
 
+		root.get_node("MatchSession").call("leave_room")
 		vp.queue_free()
 		await process_frame
 
