@@ -141,11 +141,44 @@ const SPECS: Array[Dictionary] = [
 		"multi_claim": true,
 	},
 	{
+		"id": "collocations",
+		"icon": "🔗",
+		"title": "Collocations",
+		"badge": "Word Partnerships & Phrasal Verbs",
+		"description": "Pick the natural partner word or phrasal verb—miss twice and study the second example!",
+		"accent": Color(0.28, 0.90, 0.72),
+		"next_label": "Next Partnership",
+		"default_timer": 10,
+		"timer_options": [
+			{"label": "5 Seconds", "id": 5},
+			{"label": "10 Seconds", "id": 10},
+			{"label": "15 Seconds", "id": 15},
+		],
+		"length_options": [
+			{"label": "10 Words", "id": 10},
+			{"label": "25 Words", "id": 25},
+			{"label": "50 Words", "id": 50},
+		],
+		"allow_endless": true,
+		"default_difficulty": "all",
+		"difficulty_label": "Partnership Type",
+		"difficulty_options": [
+			{"id": "all", "label": "All Types"},
+			{"id": "verb_noun", "label": "Verb + Noun"},
+			{"id": "adj_noun", "label": "Adjective + Noun"},
+			{"id": "adverbs", "label": "Adverbs"},
+			{"id": "phrasal_verbs", "label": "Phrasal Verbs"},
+			{"id": "fixed_phrases", "label": "Fixed Phrases"},
+		],
+		"setup_features": {"cefr": true, "topic": false, "length": true, "timer": true, "auto_assist": false, "difficulty": true},
+		"multi_claim": false,
+	},
+	{
 		"id": "family_medley",
 		"icon": "🎭",
 		"title": "Family Medley",
-		"badge": "All 5 Games • Party Playlist",
-		"description": "Every round rotates through Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid!",
+		"badge": "All 6 Games • Party Playlist",
+		"description": "Every round rotates through Anagram, Word Forge, Math Forge, Pattern Spark, SparkGrid, and Collocations!",
 		"accent": Color(1.0, 0.72, 0.28),
 		"next_label": "Next Round",
 		"default_timer": 45,
@@ -160,8 +193,8 @@ const SPECS: Array[Dictionary] = [
 		"allow_endless": true,
 		"default_difficulty": "all_games",
 		"difficulty_options": [
-			{"id": "all_games", "label": "All 5 Games"},
-			{"id": "word_math", "label": "Word & Math Mix"},
+			{"id": "all_games", "label": "All 6 Games"},
+			{"id": "word_math", "label": "Word, Collocations & Math"},
 			{"id": "brain_rush", "label": "Math, Pattern & Grid"},
 		],
 		"setup_features": {"cefr": false, "topic": false, "length": true, "timer": false, "auto_assist": false, "difficulty": true},
@@ -206,10 +239,10 @@ static func get_next_label(game_id: String) -> String:
 static func get_medley_subgames(mix_id: String) -> Array[String]:
 	match mix_id:
 		"word_math":
-			return ["anagram", "word_formation", "math_forge"]
+			return ["anagram", "word_formation", "collocations", "math_forge"]
 		"brain_rush":
 			return ["math_forge", "pattern_spark", "grid_hunt"]
-	return ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt"]
+	return ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations"]
 
 
 static func generate_medley_queue(
@@ -221,7 +254,8 @@ static func generate_medley_queue(
 	recent_ids: Array[String],
 	select_words_fn: Callable,
 	is_endless: bool = false,
-	round_offset: int = 0
+	round_offset: int = 0,
+	collocations_bank: Array[Dictionary] = []
 ) -> Array[Dictionary]:
 	var n := maxi(1, count)
 	var pool := get_medley_subgames(mix_id)
@@ -244,20 +278,29 @@ static func generate_medley_queue(
 
 	var ana_needed := 0
 	var wf_needed := 0
+	var col_needed := 0
 	for sg: String in slots:
 		if sg == "anagram":
 			ana_needed += 1
 		elif sg == "word_formation":
 			wf_needed += 1
+		elif sg == "collocations":
+			col_needed += 1
 	var ana_pool: Array = []
 	if ana_needed > 0 and not anagram_bank.is_empty() and select_words_fn.is_valid():
 		ana_pool = select_words_fn.call(anagram_bank, "All", "All", maxi(ana_needed * 2, ana_needed), mastery_map, recent_ids)
 	var wf_pool: Array = []
 	if wf_needed > 0 and not wf_bank.is_empty() and select_words_fn.is_valid():
 		wf_pool = select_words_fn.call(wf_bank, ["B1", "B2", "C1", "C2"], "All", maxi(wf_needed * 2, wf_needed), mastery_map, recent_ids)
+	var col_pool: Array[Dictionary] = []
+	if col_needed > 0:
+		var cbank := collocations_bank if not collocations_bank.is_empty() else CollocationsLogic.load_from_file()
+		if not cbank.is_empty():
+			col_pool = CollocationsLogic.select_entries(cbank, maxi(col_needed * 2, col_needed), "All", "all", mastery_map, recent_ids, is_endless, round_offset)
 
 	var ana_idx := 0
 	var wf_idx := 0
+	var col_idx := 0
 	var queue: Array[Dictionary] = []
 	for i: int in range(n):
 		var global_idx := round_offset + i
@@ -271,6 +314,10 @@ static func generate_medley_queue(
 			"word_formation":
 				entry = _pick_word_entry(wf_pool, wf_idx, is_boss)
 				wf_idx += 1
+			"collocations":
+				if not col_pool.is_empty():
+					entry = CollocationsLogic.prepare_round_entry(col_pool[col_idx % col_pool.size()], is_boss, false, rng)
+					col_idx += 1
 			"math_forge":
 				entry = MathForgeLogic.generate_round(global_idx, "countdown_junior", is_boss, rng)
 			"pattern_spark":
@@ -309,6 +356,8 @@ static func create_board(game_id: String) -> ArcadeBoardBase:
 			return PatternSparkBoard.new()
 		"grid_hunt":
 			return GridHuntBoard.new()
+		"collocations":
+			return CollocationsBoard.new()
 	return null
 
 
@@ -344,6 +393,10 @@ static func validate_submission(game_id: String, entry: Dictionary, payload: Str
 		"word_formation":
 			var ok_wf := _check_word_formation_guess(entry, clean)
 			return {"ok": ok_wf, "reason": "Exact match!" if ok_wf else "Not quite!"}
+		"collocations":
+			var res_col := CollocationsLogic.validate_submission(entry, clean)
+			var ok_col := bool(res_col.get("ok", false))
+			return {"ok": ok_col, "reason": "Natural partnership!" if ok_col else "Wrong choice!"}
 		"anagram":
 			var target := str(entry.get("word", "")).to_upper()
 			var ok_ana := (clean.to_upper() == target)
@@ -397,6 +450,11 @@ static func format_settings_summary(settings: Dictionary) -> String:
 		var cefr := _fmt_filter(settings.get("cefr", "All"))
 		var topic := _fmt_filter(settings.get("topic", "All"))
 		return "%s • CEFR %s • %s • %d Words • %ds Timer" % [title, cefr, topic, length, timer_sec]
+
+	if game_id == "collocations":
+		var cefr_c := _fmt_filter(settings.get("cefr", "All"))
+		var diff_c := get_difficulty_label(game_id, str(settings.get("difficulty", str(spec.get("default_difficulty", "all")))))
+		return "%s • CEFR %s • %s • %d Words • %ds Timer" % [title, cefr_c, diff_c, length, timer_sec]
 
 	var diff_id := str(settings.get("difficulty", str(spec.get("default_difficulty", ""))))
 	var diff_lbl := get_difficulty_label(game_id, diff_id)

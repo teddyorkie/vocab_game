@@ -39,6 +39,7 @@ func _initialize() -> void:
 		"test_grid_hunt_board_and_multi_claim",
 		"test_polish_kb_and_family_medley",
 		"test_reconnect_and_deferred_save",
+		"test_collocations_game_and_remediation",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -1211,7 +1212,7 @@ func test_word_formation_hub_mode() -> bool:
 
 func test_dry_registry_and_shared_widgets() -> bool:
 	var ids := GameRegistry.get_all_ids()
-	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"], "GameRegistry exposes all 6 hub cards including Family Medley")
+	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"], "GameRegistry exposes all 7 hub cards including Collocations and Family Medley")
 	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_junior"), "Junior Archer (10–99)", "Math Forge junior tier renamed to Junior Archer")
 	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_pro"), "Pro Shooter (100–999)", "Math Forge pro tier renamed to Pro Shooter")
 	assert_eq(GameRegistry.get_next_label("math_forge"), "Next Target", "Math Forge uses Next Target")
@@ -1500,8 +1501,13 @@ func test_polish_kb_and_family_medley() -> bool:
 	var seen_medley_gids := {}
 	for m_item: Dictionary in scene._session_words:
 		seen_medley_gids[str(m_item.get("round_game_id", ""))] = true
-		assert_true(int(m_item.get("round_timer", 0)) in [15, 20, 45], "Medley round stamps auto per-game timer")
-	assert_eq(seen_medley_gids.size(), 5, "All 5 Games Medley covers all 5 sub-games in 5 rounds")
+		assert_true(int(m_item.get("round_timer", 0)) in [10, 15, 20, 45], "Medley round stamps auto per-game timer")
+	assert_eq(seen_medley_gids.size(), 5, "5-round Medley rotates without duplicate sub-games")
+	var six_medley := GameRegistry.generate_medley_queue(6, "all_games", scene._word_bank, scene._word_formation_bank, {}, [], Callable(main_script, "select_session_words"), false, 0, scene._collocations_bank)
+	var seen_six := {}
+	for m6: Dictionary in six_medley:
+		seen_six[str(m6.get("round_game_id", ""))] = true
+	assert_eq(seen_six.size(), 6, "All 6 Games Medley covers all 6 sub-games including Collocations")
 	scene._on_help_pressed(scene.setup_help_btn, "family_medley")
 	await process_frame
 	assert_eq(scene.how_to_play_panel.get_active_game_id(), "family_medley", "HowToPlayPanel renders Family Medley 1-page guide")
@@ -1594,6 +1600,181 @@ func test_reconnect_and_deferred_save() -> bool:
 	assert_true(not bool(ws_t.get("_reconnecting")) and not bool(ws_t.get("_allow_reconnect")), "Confirmed leave stops reconnect loop cleanly")
 
 	mp_session.call("leave_room")
+	await process_frame
+	return true
+
+
+func test_collocations_game_and_remediation() -> bool:
+	var main_script: Script = load("res://main.gd")
+
+	# 1. Schema, type distribution, alt/distractor safety
+	var bank: Array[Dictionary] = CollocationsLogic.load_from_file("res://data/collocations.json")
+	assert_eq(bank.size(), 280, "collocations.json loads 280 curated items")
+	var by_type := {}
+	var bad_alt := false
+	for item: Dictionary in bank:
+		var t_key := str(item.get("type", ""))
+		by_type[t_key] = int(by_type.get(t_key, 0)) + 1
+		assert_true(str(item.get("second_example", "")).contains("______"), "Collocation %s has blank in second_example" % str(item.get("id", "")))
+		var tgt_low := str(item.get("word", "")).to_lower()
+		var boss6: Array = item.get("boss_choices", []) as Array
+		assert_eq(boss6.size(), 6, "Collocation %s has 6 boss choices" % str(item.get("id", "")))
+		var alts: Array = item.get("alt_answers", []) as Array
+		for c_v: Variant in boss6:
+			var cl := str(c_v).to_lower()
+			if cl != tgt_low:
+				for a_v: Variant in alts:
+					if str(a_v).to_lower() == cl:
+						bad_alt = true
+	assert_eq(int(by_type.get("verb_noun", 0)), 55, "55 verb_noun items")
+	assert_eq(int(by_type.get("adj_noun", 0)), 55, "55 adj_noun items")
+	assert_eq(int(by_type.get("adverbs", 0)), 55, "55 adverbs items")
+	assert_eq(int(by_type.get("phrasal_verbs", 0)), 60, "60 phrasal_verbs items")
+	assert_eq(int(by_type.get("fixed_phrases", 0)), 55, "55 fixed_phrases items")
+	assert_true(not bad_alt, "No alt_answers collide with distractors")
+
+	# 2. Selection, Partnership Type filter & mastery review priority
+	var pv_sel := CollocationsLogic.select_entries(bank, 5, ["B2"], "phrasal_verbs", {"col_196": {"status": "missed", "wrong": 2, "correct": 0}}, [], false, 0)
+	assert_eq(pv_sel.size(), 5, "Collocations selector fills 5 items")
+	assert_eq(str(pv_sel[0].get("id", "")), "col_196", "Missed item promoted first in selection")
+	assert_true(bool(pv_sel[4].get("is_boss", false)), "5th Collocations round is Boss")
+	assert_eq((pv_sel[4].get("round_choices", []) as Array).size(), 6, "Boss Collocations round builds 6 choices")
+	assert_eq((pv_sel[0].get("round_choices", []) as Array).size(), 4, "Normal Collocations round builds 4 choices")
+
+	# 3. Solo UI, Choosing-Only, 50/50 Hint, 2-attempt & 3s Remediation Pause
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+
+	scene._select_game_from_hub("collocations")
+	await process_frame
+	assert_true(scene.cefr_cell.visible and not scene.topic_cell.visible and not scene.auto_assist_cell.visible, "Collocations setup shows CEFR & Partnership Type, hides Topic/AutoAssist")
+	var diff_lbl := scene.difficulty_cell.get_node_or_null("DifficultyLabel") as Label
+	assert_eq(diff_lbl.text, "Partnership Type", "Collocations labels difficulty dropdown as Partnership Type")
+	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 10, "Collocations default timer is 10s")
+
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(not scene.check_button.visible and not scene.clear_button.visible, "Collocations hides Check & Clear buttons (Choosing-Only)")
+	assert_true(scene.hint_button.visible and scene.hint_button.text.contains("50/50"), "Collocations displays 50/50 Hint button in Solo")
+	assert_true(scene._active_board is CollocationsBoard, "Mounts CollocationsBoard")
+
+	var board := scene._active_board as CollocationsBoard
+	var cur_target := str(scene._current_entry.get("word", ""))
+	var wrong_choice := ""
+	for c_opt: String in board.get_choice_texts():
+		if c_opt.to_lower() != cur_target.to_lower():
+			wrong_choice = c_opt
+			break
+	assert_true(not wrong_choice.is_empty(), "Finds wrong option on board")
+
+	# Use Solo 50/50 Hint -> cuts 4 choices down to 2 active
+	assert_eq(board.get_active_choice_count(), 4, "4 active options before 50/50")
+	scene._on_hint_pressed()
+	assert_eq(board.get_active_choice_count(), 2, "50/50 Hint disables 2 wrong choices")
+	assert_true(not board.can_use_solo_hint(), "50/50 Hint usable once per round")
+
+	# Miss #1 -> freezes timer, shows RemediationOverlay (3s cooldown), keeps round active
+	board.submit_requested.emit(wrong_choice)
+	scene._mp_pending_choice = ""
+	# Actually submit_requested calls _on_check_pressed which uses get_submission_payload; mimic tapping button via _selected_choice
+	board._selected_choice = wrong_choice
+	scene._on_check_pressed()
+	await process_frame
+	assert_true(scene._round_active, "Miss #1 keeps Solo round active for 2nd attempt")
+	assert_true(scene._solo_timer_paused, "Miss #1 pauses Solo timer")
+	assert_true(scene._remediation_overlay.visible and scene._remediation_overlay.get_cooldown_left() > 0.0, "Miss #1 opens Remediation dialog with 3s read cooldown")
+	assert_true(scene._remediation_overlay._example_rich.text.contains(cur_target), "Remediation shows filled Second Example")
+	scene._remediation_overlay.skip_cooldown_for_test()
+	scene._remediation_overlay._action_btn.pressed.emit()
+	await process_frame
+	assert_true(not scene._remediation_overlay.visible and not scene._solo_timer_paused, "Dismissing Remediation unpauses timer")
+
+	# Miss #2 -> ends round, hides audio button
+	var second_wrong := ""
+	for c_opt: String in board.get_choice_texts():
+		if c_opt.to_lower() != cur_target.to_lower() and not board._crossed.has(c_opt.to_lower()) and not board._eliminated_5050.has(c_opt.to_lower()):
+			second_wrong = c_opt
+			break
+	if second_wrong.is_empty():
+		second_wrong = wrong_choice
+	board._selected_choice = second_wrong
+	scene._on_check_pressed()
+	await process_frame
+	assert_true(not scene._round_active and scene.feedback_side.visible, "Miss #2 ends Solo round into feedback panel")
+	assert_true(not scene.feedback_audio_button.visible, "Collocations hides audio/speaker button in feedback")
+
+	# 4. MP 2-attempt elimination + 6.5s hold + Repeat Spotlight (ONLY when nobody solves)
+	var mp_session: Node = root.get_node("MatchSession")
+	mp_session.call("leave_room")
+	mp_session.transport_mode = mp_session.TransportMode.LAN_ENET
+	mp_session.set("is_mp_active", true)
+	mp_session.set("players", {1: mp_session.call("_make_player_record", "Dad"), 2: mp_session.call("_make_player_record", "Kid")})
+	var mp_q := CollocationsLogic.select_entries(bank, 5, "All", "all", {}, [], false, 0)
+	mp_session.call("start_match", mp_q, {"game_type": "collocations", "difficulty": "all", "session_length": 5, "timer_enabled": true, "timer_seconds": 10})
+	await process_frame
+
+	var last_rf := {}
+	var rf_cb := func(_wid: int, _wn: String, _pts: int, reason: String, _sc: Dictionary, _st: Dictionary, _ht: Dictionary, we: Dictionary) -> void:
+		last_rf["reason"] = reason
+		last_rf["entry"] = we
+	mp_session.round_finished.connect(rf_cb)
+
+	var r0 := mp_q[0]
+	var r0_wrong := ""
+	for c_opt: Variant in r0.get("round_choices", []):
+		if str(c_opt).to_lower() != str(r0.get("word", "")).to_lower():
+			r0_wrong = str(c_opt)
+			break
+	mp_session.call("_server_handle_submit_answer", 2, r0_wrong)
+	assert_eq(int(mp_session.call("get_peer_attempts_left", 2)), 1, "MP miss #1 reduces Kid to 1 attempt")
+	assert_true(bool(mp_session.get("_round_active")), "Round stays active while attempts remain")
+	mp_session.call("_server_handle_submit_answer", 2, r0_wrong)
+	assert_eq(int(mp_session.call("get_peer_attempts_left", 2)), 0, "MP miss #2 eliminates Kid")
+	assert_true(bool(mp_session.get("_round_active")), "Round stays active for Dad until Dad misses twice or solves")
+	mp_session.call("_server_handle_submit_answer", 1, r0_wrong)
+	mp_session.call("_server_handle_submit_answer", 1, r0_wrong)
+	assert_true(not bool(mp_session.get("_round_active")), "All players missing twice resolves round as all_missed")
+	assert_eq(str(last_rf.get("reason", "")), "all_missed", "Reason is all_missed")
+	assert_true(is_equal_approx(float(last_rf.get("entry", {}).get("feedback_hold_sec", 0.0)), 6.5), "Unsolved MP Collocations broadcasts 6.5s hold")
+	assert_true(bool(last_rf.get("entry", {}).get("repeat_scheduled", false)), "Unsolved MP Collocations schedules Repeat Spotlight")
+	var q_after: Array = mp_session.call("get_word_queue")
+	assert_eq(q_after.size(), 6, "Repeat Spotlight dynamically extends MP queue from 5 to 6")
+	assert_true(bool(q_after[4].get("is_repeat_spotlight", false)), "Repeat Spotlight placed 3 rounds later (index 4)")
+	assert_eq(str(q_after[4].get("sentence", "")), str(r0.get("second_example", "")), "Repeat Spotlight prompts using Second Example")
+
+	# Solved round with 1 player wrong does NOT schedule Repeat Spotlight
+	mp_session.call("advance_to_next_round")
+	var r1 := (mp_session.call("get_word_queue") as Array)[1] as Dictionary
+	var r1_right := str(r1.get("word", ""))
+	var r1_wrong := ""
+	for c_opt: Variant in r1.get("round_choices", []):
+		if str(c_opt).to_lower() != r1_right.to_lower():
+			r1_wrong = str(c_opt)
+			break
+	mp_session.call("_server_handle_submit_answer", 2, r1_wrong)
+	mp_session.call("_server_handle_submit_answer", 1, r1_right)
+	assert_true(not bool(last_rf.get("entry", {}).get("repeat_scheduled", false)), "Solved round never triggers Repeat Spotlight")
+	mp_session.round_finished.disconnect(rf_cb)
+	mp_session.call("leave_room")
+
+	# 5. Client-side Post-Match Personal Remediation (10s delay) & Queued Rematch
+	scene._mp_personal_missed.assign([r1])
+	scene._on_mp_match_ended({1: 150, 2: 0}, {1: 1, 2: 0}, {1: 3, 2: 3}, {1: {"name": "Dad", "score": 150, "best_streak": 1, "solved_words": [r1_right]}, 2: {"name": "Kid", "score": 0, "best_streak": 0, "solved_words": []}}, "Session complete!")
+	await process_frame
+	assert_true(scene._remediation_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
+	assert_true(not scene.summary_view.visible, "Summary stays hidden while Post-Match Remediation active")
+	assert_true(scene._remediation_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
+	scene._on_mp_rematch_requested("Dad", {"game_type": "collocations", "session_length": 5, "timer_seconds": 10})
+	await process_frame
+	assert_true(not scene.rematch_confirm_overlay.visible, "Incoming rematch invite is queued while reading Post-Match Remediation")
+	scene._remediation_overlay.skip_cooldown_for_test()
+	scene._remediation_overlay._action_btn.pressed.emit()
+	await process_frame
+	assert_true(not scene._remediation_overlay.visible and scene.summary_view.visible, "Summary appears once Post-Match Remediation completes")
+	assert_true(scene.rematch_confirm_overlay.visible, "Queued rematch popup appears cleanly once Post-Match Remediation finishes")
+
+	scene.queue_free()
 	await process_frame
 	return true
 

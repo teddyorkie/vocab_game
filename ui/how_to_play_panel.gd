@@ -145,6 +145,33 @@ const GUIDE_SPECS := {
 			},
 		],
 	},
+	"collocations": {
+		"title": "❓ How to Play: Collocations",
+		"hud_time": "8.0s",
+		"hud_val": 8.0,
+		"hud_max": 10.0,
+		"board_kind": "collocations",
+		"callouts": [
+			{
+				"num": "1",
+				"color": Color(0.28, 0.90, 0.72),
+				"label": "Choosing Only — 2 Attempts",
+				"text": "Tap the natural partner word or phrasal verb (or press 1-4 / 1-6). On Boss Rounds, face 6 confusable choices for 2× points!",
+			},
+			{
+				"num": "2",
+				"color": Color(1.0, 0.86, 0.30),
+				"label": "Solo Pause & Second Example",
+				"text": "Miss #1 pauses your timer and opens a 3s Second Example + Tip card, crosses out that option, and leaves 1 try. Solo Hint acts as 50/50!",
+			},
+			{
+				"num": "3",
+				"color": Color(1.0, 0.45, 0.72),
+				"label": "Multiplayer Repeat Spotlight & Review",
+				"text": "Each miss triggers a 2s lockout (2 tries/round). If nobody solves it, everyone gets a 6.5s Second Example + Repeat Spotlight later! Personal misses review after the match.",
+			},
+		],
+	},
 	"family_medley": {
 		"title": "❓ How to Play: Family Medley",
 		"hud_time": "Auto",
@@ -156,13 +183,13 @@ const GUIDE_SPECS := {
 				"num": "1",
 				"color": Color(1.0, 0.72, 0.28),
 				"label": "Every Round Switches Games",
-				"text": "Rounds rotate automatically across Word Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid 4×4 inside one continuous party match!",
+				"text": "Rounds rotate automatically across Word Anagram, Word Forge, Math Forge, Pattern Spark, SparkGrid 4×4, and Collocations inside one continuous party match!",
 			},
 			{
 				"num": "2",
 				"color": Color(0.32, 0.88, 1.0),
 				"label": "Auto-Tuned Timers & Mix Presets",
-				"text": "Pick All 5 Games, Word & Math Mix, or Math, Pattern & Grid—every round automatically sets its ideal timer (15s Pattern, 20s Anagram, 45s Forge/Grid).",
+				"text": "Pick All 6 Games, Word, Collocations & Math, or Math, Pattern & Grid—every round automatically sets its ideal timer!",
 			},
 			{
 				"num": "3",
@@ -253,6 +280,8 @@ func _build_snapshot_card(spec: Dictionary) -> PanelContainer:
 			_populate_pattern_spark_snapshot(board, callouts)
 		"grid_hunt":
 			_populate_grid_hunt_snapshot(board, callouts)
+		"collocations":
+			_populate_collocations_snapshot(board, callouts)
 		"family_medley":
 			_populate_family_medley_snapshot(board, callouts)
 		_:
@@ -269,6 +298,37 @@ func _make_boss_banner(txt: String) -> Label:
 	badge.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	badge.add_theme_stylebox_override("normal", GameUITheme.make_boss_badge_style())
 	return badge
+
+
+func _populate_collocations_snapshot(board: VBoxContainer, callouts: Array) -> void:
+	var sent_box := VBoxContainer.new()
+	sent_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sent_box.add_theme_constant_override("separation", 6)
+	sent_box.add_child(_make_boss_banner("★ BOSS ROUND — 6 CHOICES (2× SCORE) ★"))
+
+	var sent_lbl := Label.new()
+	sent_lbl.text = "Verb + Noun • B1: Please ______ attention to the rules."
+	sent_lbl.custom_minimum_size = Vector2(160, 0)
+	sent_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sent_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sent_box.add_child(sent_lbl)
+
+	var opt_flow := HFlowContainer.new()
+	opt_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	opt_flow.add_theme_constant_override("h_separation", 8)
+	opt_flow.add_theme_constant_override("v_separation", 6)
+	for opt_txt: String in ["1. pay", "2. give", "3. put", "4. take"]:
+		opt_flow.add_child(_make_tag_button(opt_txt, GameUITheme._make_chunky_box(GameUITheme.COL_BTN, GameUITheme.COL_PANEL_BORDER, 2, 4, 12, 8)))
+	sent_box.add_child(opt_flow)
+	board.add_child(_annotate_row("2", _callout_color(callouts, 1), sent_box))
+
+	var rev_lbl := Label.new()
+	rev_lbl.text = "Miss #1: Pauses & shows Second Example + Tip -> Try again!\nUnsolved in MP: 6.5s shared spotlight + Repeat Spotlight round."
+	rev_lbl.custom_minimum_size = Vector2(160, 0)
+	rev_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rev_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rev_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+	board.add_child(_annotate_row("3", _callout_color(callouts, 2), rev_lbl))
 
 
 func _populate_anagram_snapshot(board: VBoxContainer, callouts: Array) -> void:

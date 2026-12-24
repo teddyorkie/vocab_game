@@ -3,8 +3,11 @@ extends Control
 
 const WORDS_PATH := "res://data/words.json"
 const WORD_FORMATION_PATH := "res://data/word_formation.json"
+const COLLOCATIONS_PATH := "res://data/collocations.json"
 const BASE_SAFE_MARGIN := 20
 const LOCKOUT_SECONDS := 2.0
+const SOLO_REMEDIATION_COOLDOWN_SEC := 3.0
+const MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC := 10.0
 const ENDLESS_SESSION_LENGTH := 0
 const ENDLESS_BATCH_SIZE := 15
 const DEFAULT_FONT_SCALE := 1.18
@@ -13,10 +16,11 @@ const DESKTOP_LARGE_FONT_SCALE := 1.42
 const MOBILE_LARGE_FONT_SCALE := 1.55
 const ANAGRAM_CEFR_ITEMS: Array[String] = ["All", "A1", "A2", "B1", "B2", "C1", "C2"]
 const WF_CEFR_ITEMS: Array[String] = ["All", "B1", "B2", "C1", "C2"]
+const COLLOCATIONS_CEFR_ITEMS: Array[String] = ["All", "A2", "B1", "B2", "C1"]
 const CEFR_ORDER: Array[String] = ["A1", "A2", "B1", "B2", "C1", "C2"]
 
 enum PlayMode { SOLO, HOST_MP, JOIN_MP }
-enum GameType { ANAGRAM, WORD_FORMATION, MATH_FORGE, PATTERN_SPARK, GRID_HUNT, FAMILY_MEDLEY }
+enum GameType { ANAGRAM, WORD_FORMATION, MATH_FORGE, PATTERN_SPARK, GRID_HUNT, COLLOCATIONS, FAMILY_MEDLEY }
 
 # Hub & Setup / Lobby nodes
 @onready var safe_margin: MarginContainer = %SafeMargin
@@ -146,6 +150,7 @@ enum GameType { ANAGRAM, WORD_FORMATION, MATH_FORGE, PATTERN_SPARK, GRID_HUNT, F
 
 var _word_bank: Array[Dictionary] = []
 var _word_formation_bank: Array[Dictionary] = []
+var _collocations_bank: Array[Dictionary] = []
 var _play_mode: PlayMode = PlayMode.SOLO
 var _game_type: GameType = GameType.ANAGRAM
 var _stats: Dictionary = {}
@@ -222,6 +227,14 @@ var _firework_gen := 0
 var _feedback_tween: Tween
 var _is_mp_reconnecting := false
 var _showing_conn_banner := false
+var _remediation_overlay: RemediationOverlay
+var _solo_attempts_left := 2
+var _solo_round_had_miss := false
+var _mp_pending_choice := ""
+var _mp_round_missed_choice := ""
+var _mp_personal_missed: Array[Dictionary] = []
+var _mp_post_match_pending_summary: Dictionary = {}
+var _queued_rematch_invite: Dictionary = {}
 
 
 func _ready() -> void:
@@ -254,6 +267,10 @@ func _ready() -> void:
 	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
 	_load_word_bank()
+	_remediation_overlay = RemediationOverlay.new()
+	add_child(_remediation_overlay)
+	_remediation_overlay.remediation_dismissed.connect(_on_solo_remediation_dismissed)
+	_remediation_overlay.queue_finished.connect(_on_mp_remediation_queue_finished)
 	_build_game_select_hub()
 	_populate_setup_options()
 	_connect_ui_signals()
@@ -432,7 +449,7 @@ func _handle_solo_timeout() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not game_view.visible or not _round_active or quit_confirm_overlay.visible or how_to_play_panel.visible or word_book_panel.visible or settings_panel.visible:
+	if not game_view.visible or not _round_active or quit_confirm_overlay.visible or how_to_play_panel.visible or word_book_panel.visible or settings_panel.visible or (_remediation_overlay != null and _remediation_overlay.visible):
 		return
 	if not (event is InputEventKey):
 		return
@@ -510,6 +527,7 @@ func _remove_last_filled_slot() -> bool:
 func _load_word_bank() -> void:
 	_word_bank = load_words_from_file(WORDS_PATH)
 	_word_formation_bank = load_word_formation_from_file(WORD_FORMATION_PATH)
+	_collocations_bank = CollocationsLogic.load_from_file(COLLOCATIONS_PATH)
 
 
 static func load_words_from_file(path: String) -> Array[Dictionary]:
@@ -558,6 +576,8 @@ static func game_type_to_id(gt: GameType) -> String:
 			return "pattern_spark"
 		GameType.GRID_HUNT:
 			return "grid_hunt"
+		GameType.COLLOCATIONS:
+			return "collocations"
 		GameType.FAMILY_MEDLEY:
 			return "family_medley"
 	return "anagram"
@@ -573,6 +593,8 @@ static func game_type_from_id(id_str: String) -> GameType:
 			return GameType.PATTERN_SPARK
 		"grid_hunt":
 			return GameType.GRID_HUNT
+		"collocations":
+			return GameType.COLLOCATIONS
 		"family_medley":
 			return GameType.FAMILY_MEDLEY
 	return GameType.ANAGRAM
@@ -1300,8 +1322,13 @@ func _apply_setup_visibility_for_game(spec: Dictionary) -> void:
 
 
 func _rebuild_cefr_options_for_game(gt: GameType) -> void:
-	_cefr_items = WF_CEFR_ITEMS.duplicate() if gt == GameType.WORD_FORMATION else ANAGRAM_CEFR_ITEMS.duplicate()
 	if gt == GameType.WORD_FORMATION:
+		_cefr_items = WF_CEFR_ITEMS.duplicate()
+	elif gt == GameType.COLLOCATIONS:
+		_cefr_items = COLLOCATIONS_CEFR_ITEMS.duplicate()
+	else:
+		_cefr_items = ANAGRAM_CEFR_ITEMS.duplicate()
+	if gt == GameType.WORD_FORMATION or gt == GameType.COLLOCATIONS:
 		var kept: Array[String] = []
 		for lvl: String in _selected_cefrs:
 			if _cefr_items.has(lvl):
@@ -1339,7 +1366,13 @@ func _rebuild_difficulty_options_for_game(spec: Dictionary) -> void:
 	if is_instance_valid(difficulty_cell):
 		var lbl_node := difficulty_cell.get_node_or_null("DifficultyLabel") as Label
 		if lbl_node != null:
-			lbl_node.text = "Mix Filter" if str(spec.get("id", "")) == "family_medley" else "Difficulty"
+			var sid := str(spec.get("id", ""))
+			if spec.has("difficulty_label"):
+				lbl_node.text = str(spec.get("difficulty_label", "Difficulty"))
+			elif sid == "family_medley":
+				lbl_node.text = "Mix Filter"
+			else:
+				lbl_node.text = "Difficulty"
 	if difficulty_option == null:
 		return
 	difficulty_option.clear()
@@ -1515,10 +1548,11 @@ func _apply_settings_to_ui(settings: Dictionary) -> void:
 	var gt := game_type_from_id(gid)
 	_set_game_type(gt)
 	_selected_cefrs = _sort_cefrs(_normalize_filter_list(settings.get("cefr", "All")))
-	if gt == GameType.WORD_FORMATION:
+	if gt == GameType.WORD_FORMATION or gt == GameType.COLLOCATIONS:
+		var allowed_items := WF_CEFR_ITEMS if gt == GameType.WORD_FORMATION else COLLOCATIONS_CEFR_ITEMS
 		var wf_kept: Array[String] = []
 		for lvl: String in _selected_cefrs:
-			if WF_CEFR_ITEMS.has(lvl):
+			if allowed_items.has(lvl):
 				wf_kept.append(lvl)
 		if wf_kept.is_empty():
 			_selected_cefrs = ["All"]
@@ -1787,10 +1821,24 @@ func _build_queue_for_settings(settings: Dictionary, req_count: int, is_endless:
 			_recent_word_ids,
 			Callable(self, "select_session_words"),
 			is_endless,
-			round_offset
+			round_offset,
+			_collocations_bank
 		)
 		_record_recent_words(medley_q)
 		return medley_q
+	if gid == "collocations":
+		var col_q := CollocationsLogic.select_entries(
+			_collocations_bank,
+			req_count,
+			settings.get("cefr", "All"),
+			str(settings.get("difficulty", "all")),
+			Platform.get_word_mastery_map(),
+			_recent_word_ids,
+			is_endless,
+			round_offset
+		)
+		_record_recent_words(col_q)
+		return col_q
 	if GameRegistry.is_word_game(gid):
 		var bank := _get_active_word_bank(game_type_from_id(gid))
 		var queue := select_session_words(
@@ -1937,6 +1985,11 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_auto_hints_used = 0
 	_wf_hint_tier = 0
 	_solo_timer_paused = false
+	_solo_attempts_left = 2
+	_solo_round_had_miss = false
+	_mp_pending_choice = ""
+	if is_instance_valid(_remediation_overlay):
+		_remediation_overlay.hide()
 	_solo_best_attempt = ""
 	_solo_claimed_words.clear()
 	_solo_grid_board_words.clear()
@@ -1952,6 +2005,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 
 	var gid := _get_current_game_id(settings, entry)
 	var is_wf := (gid == "word_formation")
+	var is_col := (gid == "collocations")
 	var is_mini := _is_mini_game_active(settings, entry)
 	var label_unit := "Medley" if GameRegistry.is_medley_mode(str(settings.get("game_type", ""))) else ("Sprint" if gid == "grid_hunt" else ("Round" if is_mini else "Word"))
 	if not MatchSession.is_mp_active and _is_endless_mode:
@@ -1965,8 +2019,10 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	answer_slots_flow.visible = (gid == "anagram")
 	tile_bank_frame.visible = (gid == "anagram")
 	word_forge_box.visible = is_wf
-	clear_button.visible = not is_wf
+	clear_button.visible = (not is_wf and not is_col)
 	hint_button.visible = (gid != "grid_hunt")
+	hint_button.text = "💡 50/50 Hint" if is_col else "💡 Hint"
+	check_button.visible = not is_col
 	check_button.text = "✔ Claim!" if gid == "grid_hunt" else "✔ Check"
 	feedback_side.hide()
 	next_word_button.hide()
@@ -2003,7 +2059,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 func _focus_word_forge_input() -> void:
 	if not _round_active or not _is_word_formation_active() or not is_instance_valid(word_forge_input):
 		return
-	if how_to_play_panel.visible or quit_confirm_overlay.visible or settings_panel.visible or word_book_panel.visible:
+	if how_to_play_panel.visible or quit_confirm_overlay.visible or settings_panel.visible or word_book_panel.visible or (_remediation_overlay != null and _remediation_overlay.visible):
 		return
 	word_forge_input.editable = true
 	word_forge_input.grab_focus()
@@ -2013,6 +2069,12 @@ func _focus_word_forge_input() -> void:
 
 func _apply_word_clues(entry: Dictionary) -> void:
 	var gid := _get_current_game_id()
+	if gid == "collocations":
+		sentence_clue_rich.hide()
+		secondary_clue_label.hide()
+		definition_label.hide()
+		meta_label.text = "COLLOCATIONS • %s • %s" % [str(entry.get("type_label", entry.get("topic", ""))), str(entry.get("cefr", ""))]
+		return
 	if not GameRegistry.is_word_game(gid):
 		sentence_clue_rich.hide()
 		secondary_clue_label.hide()
@@ -2394,6 +2456,8 @@ func _on_check_pressed() -> void:
 		return
 
 	if MatchSession.is_mp_active:
+		if gid == "collocations":
+			_mp_pending_choice = guess
 		MatchSession.submit_guess(guess)
 		return
 
@@ -2424,6 +2488,19 @@ func _on_check_pressed() -> void:
 		_streak = 0
 		Platform.trigger_haptic(&"error")
 		_play_sfx(&"wrong")
+		if gid == "collocations" and is_instance_valid(_active_board) and _active_board is CollocationsBoard:
+			_solo_attempts_left -= 1
+			_solo_round_had_miss = true
+			(_active_board as CollocationsBoard).mark_wrong_choice(guess)
+			_refresh_hud_counters()
+			if _solo_attempts_left > 0:
+				_solo_timer_paused = true
+				if is_instance_valid(_remediation_overlay):
+					_remediation_overlay.show_single_remediation(_current_entry, guess, SOLO_REMEDIATION_COOLDOWN_SEC)
+				return
+			(_active_board as CollocationsBoard).set_eliminated()
+			_finish_solo_turn(false, "Missed Twice — Review Second Example", 0)
+			return
 		_lockout_left = LOCKOUT_SECONDS
 		check_button.disabled = true
 		if gid == "pattern_spark" and is_instance_valid(_active_board):
@@ -2432,6 +2509,15 @@ func _on_check_pressed() -> void:
 		status_banner_label.text = "%s Wait %.1fs..." % [reason_txt, LOCKOUT_SECONDS]
 		status_banner_label.show()
 		_focus_word_forge_input()
+
+
+func _on_solo_remediation_dismissed() -> void:
+	if not _round_active:
+		return
+	_solo_timer_paused = false
+	_update_hint_button_state()
+	status_banner_label.text = "Attempt 2 of 2 — try the natural partner now!"
+	status_banner_label.show()
 
 
 func _handle_grid_hunt_claim(path_csv: String) -> void:
@@ -2482,7 +2568,7 @@ func _finish_solo_turn(won: bool, headline: String, pts: int) -> void:
 		word_forge_input.editable = false
 	if is_instance_valid(_active_board):
 		_active_board.on_round_finished(won, _current_entry)
-	Platform.record_word_result(str(_current_entry.get("id", "")), won)
+	Platform.record_word_result(str(_current_entry.get("id", "")), won and not _solo_round_had_miss)
 	var cur_gid := _get_current_game_id({}, _current_entry)
 	var b_stats := {}
 	if cur_gid == "grid_hunt":
@@ -2543,6 +2629,25 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 		word_info_label.text = "Sprint Top Words"
 		var s_arr: Variant = entry.get("sample_solutions", [])
 		example_rich_label.text = "Examples: [b][color=#FFD166]%s[/color][/b]" % (", ".join(s_arr as Array) if s_arr is Array else "")
+	elif gid == "collocations":
+		word_info_label.text = str(entry.get("phrase", word_up))
+		var ex1_filled := CollocationsLogic.format_filled_sentence(str(entry.get("sentence", "")), str(entry.get("word", "")), true)
+		var ex2_filled := CollocationsLogic.format_second_example_bbcode(entry)
+		var note_col := str(entry.get("note", "")).strip_edges()
+		var lines_col: Array[String] = []
+		lines_col.append(ex1_filled)
+		lines_col.append("[b]2nd Example:[/b] %s" % ex2_filled)
+		if not note_col.is_empty():
+			lines_col.append("[color=#B8E994]Tip: %s[/color]" % note_col)
+		var alts_col: Variant = entry.get("alt_answers", [])
+		if alts_col is Array and not (alts_col as Array).is_empty():
+			var alt_p: PackedStringArray = []
+			for av: Variant in (alts_col as Array):
+				alt_p.append(str(av))
+			lines_col.append("[color=#A5F3FC]Also natural: %s[/color]" % ", ".join(alt_p))
+		if bool(entry.get("repeat_scheduled", false)):
+			lines_col.append("[color=#FDE047]🔁 Nobody solved — queued for Repeat Spotlight![/color]")
+		example_rich_label.text = "\n".join(lines_col)
 	else:
 		word_info_label.text = "%s  %s" % [word_up, ipa]
 		var sentence_raw := str(entry.get("sentence", ""))
@@ -2925,6 +3030,9 @@ func _on_play_again_pressed() -> void:
 
 
 func _on_mp_rematch_requested(host_name: String, inv_settings: Dictionary) -> void:
+	if _remediation_overlay != null and _remediation_overlay.visible:
+		_queued_rematch_invite = {"host_name": host_name, "settings": inv_settings.duplicate(true)}
+		return
 	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	rematch_invite_body.text = "%s wants to play again!\nRules: %s" % [host_name, MatchSession.format_settings_summary(inv_settings)]
@@ -3015,10 +3123,17 @@ func _on_change_filters_pressed() -> void:
 
 func _on_mp_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
 	_is_endless_mode = false
+	_mp_pending_choice = ""
+	_mp_round_missed_choice = ""
 	if round_idx == 0:
 		_solo_grid_total_words = 0
 		_is_mp_reconnecting = false
 		_session_history.clear()
+		_mp_personal_missed.clear()
+		_mp_post_match_pending_summary.clear()
+		_queued_rematch_invite.clear()
+		if is_instance_valid(_remediation_overlay):
+			_remediation_overlay.hide()
 		_clear_summary_cards()
 		_score = 0
 		_streak = 0
@@ -3061,7 +3176,7 @@ func _on_mp_auto_assist(slot_index: int, _letter: String) -> void:
 	_play_sfx(&"hint", 0.02)
 
 
-func _on_mp_player_penalized(peer_id: int, _hearts_left: int, lockout_sec: float) -> void:
+func _on_mp_player_penalized(peer_id: int, attempts_or_hearts: int, lockout_sec: float) -> void:
 	var my_id := MatchSession.get_local_peer_id()
 	if peer_id == my_id:
 		_streak = 0
@@ -3069,9 +3184,23 @@ func _on_mp_player_penalized(peer_id: int, _hearts_left: int, lockout_sec: float
 		Platform.trigger_haptic(&"error")
 		_play_sfx(&"wrong")
 		_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
-		check_button.disabled = true
-		status_banner_label.text = "Wrong! Wait %.1fs..." % _lockout_left
-		status_banner_label.show()
+		if _get_current_game_id() == "collocations" and is_instance_valid(_active_board) and _active_board is CollocationsBoard:
+			var cb := _active_board as CollocationsBoard
+			if not _mp_pending_choice.is_empty():
+				cb.mark_wrong_choice(_mp_pending_choice)
+				_mp_round_missed_choice = _mp_pending_choice
+				_mp_pending_choice = ""
+			if attempts_or_hearts <= 0:
+				cb.set_eliminated()
+				status_banner_label.text = "Wrong twice — watching others finish this round!"
+			else:
+				cb.set_locked_out(_lockout_left)
+				status_banner_label.text = "Wrong! Locked %.1fs (1 try left)" % _lockout_left
+			status_banner_label.show()
+		else:
+			check_button.disabled = true
+			status_banner_label.text = "Wrong! Wait %.1fs..." % _lockout_left
+			status_banner_label.show()
 	_refresh_mp_strip()
 
 
@@ -3106,8 +3235,15 @@ func _on_mp_round_finished(winner_id: int, winner_name: String, points_awarded: 
 	_streak = int(streaks.get(my_id, 0))
 	_best_streak = maxi(_best_streak, _streak)
 	var i_won := (winner_id == my_id)
-	Platform.record_word_result(str(word_entry.get("id", "")), i_won)
+	var i_missed := not _mp_round_missed_choice.is_empty()
+	Platform.record_word_result(str(word_entry.get("id", "")), i_won and not i_missed)
 	var rgid := _get_current_game_id({}, word_entry)
+	if rgid == "collocations" and i_missed and winner_id > 0 and not i_won and not bool(word_entry.get("repeat_scheduled", false)):
+		var miss_copy := word_entry.duplicate(true)
+		miss_copy["chosen_wrong"] = _mp_round_missed_choice
+		_mp_personal_missed.append(miss_copy)
+	_mp_round_missed_choice = ""
+	_mp_pending_choice = ""
 	if rgid == "grid_hunt":
 		_solo_grid_total_words += _solo_grid_board_words.size()
 	_session_history.append({
@@ -3225,7 +3361,21 @@ func _on_mp_match_ended(scores: Dictionary, streaks: Dictionary, _final_hearts: 
 	rewards_label.hide()
 	_populate_summary_words(final_players)
 	play_again_button.visible = MatchSession.is_authority_host()
+	if not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+		_mp_post_match_pending_summary = final_players.duplicate(true)
+		_remediation_overlay.show_post_match_queue(_mp_personal_missed, MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC)
+		return
 	_show_screen(&"summary")
+
+
+func _on_mp_remediation_queue_finished() -> void:
+	_mp_personal_missed.clear()
+	_mp_post_match_pending_summary.clear()
+	_show_screen(&"summary")
+	if not _queued_rematch_invite.is_empty():
+		var inv := _queued_rematch_invite.duplicate(true)
+		_queued_rematch_invite.clear()
+		_on_mp_rematch_requested(str(inv.get("host_name", "Host")), inv.get("settings", {}) as Dictionary)
 
 
 func _on_mp_session_aborted(reason: String) -> void:
@@ -3233,6 +3383,11 @@ func _on_mp_session_aborted(reason: String) -> void:
 	_rematch_cancelled_exit = false
 	_is_mp_reconnecting = false
 	_showing_conn_banner = false
+	_mp_personal_missed.clear()
+	_mp_post_match_pending_summary.clear()
+	_queued_rematch_invite.clear()
+	if is_instance_valid(_remediation_overlay):
+		_remediation_overlay.hide()
 	_clear_fireworks()
 	rematch_confirm_overlay.hide()
 	rematch_notice_overlay.hide()

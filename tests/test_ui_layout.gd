@@ -119,8 +119,8 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
-		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, and Family Medley across Setup, Board, Feedback, and 1-page Guides
-		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "family_medley"]:
+		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, Collocations, and Family Medley across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]:
 			ui._on_back_to_hub_pressed()
 			ui._select_game_from_hub(gid)
 			await process_frame
@@ -137,6 +137,12 @@ func _initialize() -> void:
 				pboard._finish_watch_phase(pboard._watch_token)
 				await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
+			if gid == "collocations" and ui._active_board is CollocationsBoard:
+				ui._remediation_overlay.show_single_remediation(ui._current_entry, "wrong", 3.0)
+				await process_frame
+				failed += _check_viewport_ui(vp, ui, size, "CollocationsRemediation")
+				ui._remediation_overlay.hide()
+				await process_frame
 			ui._finish_solo_turn(true, "Correct! +150 pts", 150)
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
