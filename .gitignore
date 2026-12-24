@@ -24,6 +24,7 @@ store_assets/**/*.import
 # OS & agent tooling metadata
 .agent/
 .agents/
+skills-lock.json
 .tmp/
 .venv/
 __pycache__/
