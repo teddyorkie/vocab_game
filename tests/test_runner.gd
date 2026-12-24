@@ -42,6 +42,7 @@ func _initialize() -> void:
 		"test_match_transport_and_unified_session",
 		"test_profile_store_and_play_games_port",
 		"test_game_module_and_all_arcade_boards",
+		"test_word_bank_and_modal_focus",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -71,8 +72,7 @@ func assert_eq(actual: Variant, expected: Variant, label: String) -> void:
 
 
 func test_words_schema() -> bool:
-	var main_script: Script = load("res://main.gd")
-	var words: Array[Dictionary] = main_script.load_words_from_file("res://data/words.json")
+	var words: Array[Dictionary] = WordBank.load_words_from_file("res://data/words.json")
 	assert_true(words.size() >= 15, "words.json has >= 15 entries")
 	var valid := true
 	for w: Dictionary in words:
@@ -85,12 +85,11 @@ func test_words_schema() -> bool:
 
 
 func test_session_selection() -> bool:
-	var main_script: Script = load("res://main.gd")
-	var words: Array[Dictionary] = main_script.load_words_from_file("res://data/words.json")
-	var five: Array[Dictionary] = main_script.select_session_words(words, "All", "All", 5)
+	var words: Array[Dictionary] = WordBank.load_words_from_file("res://data/words.json")
+	var five: Array[Dictionary] = WordBank.select_session_words(words, "All", "All", 5)
 	assert_eq(five.size(), 5, "select_session_words returns 5 words")
 	assert_true(bool(five[4].get("boss_eligible", false)), "5th word is boss_eligible")
-	var ten: Array[Dictionary] = main_script.select_session_words(words, "B2", "All", 10)
+	var ten: Array[Dictionary] = WordBank.select_session_words(words, "B2", "All", 10)
 	assert_eq(ten.size(), 10, "select_session_words falls back cleanly to fill 10 words")
 	return true
 
@@ -202,7 +201,7 @@ func test_hint_quit_and_join_clear() -> bool:
 	await process_frame
 	# Ensure a >=7-letter word so 2 auto-assists + 1 manual hint stays < 50%
 	var long_entry: Dictionary = {}
-	for w: Dictionary in scene._word_bank:
+	for w: Dictionary in scene._word_bank.get_anagram_bank():
 		if str(w.get("word", "")).length() >= 7:
 			long_entry = w
 			break
@@ -360,8 +359,7 @@ func test_five_word_solo_loop() -> bool:
 
 
 func test_expanded_word_bank_and_review() -> bool:
-	var main_script: Script = load("res://main.gd")
-	var words: Array[Dictionary] = main_script.load_words_from_file("res://data/words.json")
+	var words: Array[Dictionary] = WordBank.load_words_from_file("res://data/words.json")
 	assert_eq(words.size(), 500, "expanded words.json has 500 entries")
 
 	var counts := {"A1": 0, "A2": 0, "B1": 0, "B2": 0, "C1": 0, "C2": 0}
@@ -385,17 +383,21 @@ func test_expanded_word_bank_and_review() -> bool:
 	var lower_count := int(counts["A1"]) + int(counts["A2"])
 	assert_true(upper_count > lower_count, "B1-C2 has more words than A1-A2")
 
-	# Review Missed prioritizes missed words first
+	# Review Missed prioritizes missed words (including boss_eligible) ahead of non-missed filler words
 	var missed_id1 := str(words[0]["id"])
-	var missed_id2 := str(words[1]["id"])
+	var missed_boss_id := ""
+	for w: Dictionary in words:
+		if bool(w.get("boss_eligible", false)) and str(w.get("id", "")) != missed_id1:
+			missed_boss_id = str(w["id"])
+			break
 	var mastery_mock := {
 		missed_id1: {"seen": 2, "solved": 0, "missed": 2},
-		missed_id2: {"seen": 3, "solved": 1, "missed": 2},
+		missed_boss_id: {"seen": 3, "solved": 1, "missed": 2},
 	}
-	var review_q: Array[Dictionary] = main_script.select_session_words(words, "All", "Review Missed", 5, mastery_mock)
+	var review_q: Array[Dictionary] = WordBank.select_session_words(words, "All", "Review Missed", 5, mastery_mock)
 	assert_eq(review_q.size(), 5, "Review Missed returns requested 5 words")
 	var first_two_ids := [str(review_q[0]["id"]), str(review_q[1]["id"])]
-	assert_true(first_two_ids.has(missed_id1) and first_two_ids.has(missed_id2), "Review Missed puts missed words at front")
+	assert_true(first_two_ids.has(missed_id1) and first_two_ids.has(missed_boss_id), "Review Missed keeps missed boss_eligible words at front ahead of filler")
 	return true
 
 
@@ -555,7 +557,7 @@ func test_mp_ui_constraints() -> bool:
 	# 4. Hint button is disabled in multiplayer turns
 	var lb_ui := LoopbackMatchTransport.new()
 	root.add_child(lb_ui)
-	var sample_entry: Dictionary = scene._word_bank[0]
+	var sample_entry: Dictionary = scene._word_bank.get_anagram_bank()[0]
 	var ui_settings: Dictionary = scene._gather_settings()
 	mp_session.call("host_with_transport", lb_ui, "Host", ui_settings, "UIHINT")
 	var sample_q: Array[Dictionary] = [sample_entry]
@@ -791,8 +793,8 @@ func test_multi_filters_lengths_and_rng() -> bool:
 	assert_eq(scene.get_topic_selection(), ["All"], "All unchecks Review Missed")
 
 	# 3. select_session_words supports multi-CEFR/Topic & prioritizes non-recent words
-	var main_script: Script = load("res://main.gd")
-	var sub_q: Array[Dictionary] = main_script.select_session_words(scene._word_bank, ["B1", "B2"], ["Food", "Technology"], 10)
+	var ana_bank: Array[Dictionary] = scene._word_bank.get_anagram_bank()
+	var sub_q: Array[Dictionary] = WordBank.select_session_words(ana_bank, ["B1", "B2"], ["Food", "Technology"], 10)
 	assert_eq(sub_q.size(), 10, "Multi-filter selects 10 words cleanly")
 	for item: Dictionary in sub_q:
 		assert_true(str(item.get("cefr", "")) in ["B1", "B2"] and str(item.get("topic", "")) in ["Food", "Technology"], "Picked word matches multi-select filters")
@@ -800,7 +802,7 @@ func test_multi_filters_lengths_and_rng() -> bool:
 	var first_ids: Array[String] = []
 	for item: Dictionary in sub_q:
 		first_ids.append(str(item.get("id", "")))
-	var second_q: Array[Dictionary] = main_script.select_session_words(scene._word_bank, ["B1", "B2"], ["Food", "Technology"], 10, {}, first_ids)
+	var second_q: Array[Dictionary] = WordBank.select_session_words(ana_bank, ["B1", "B2"], ["Food", "Technology"], 10, {}, first_ids)
 	var overlap := 0
 	for item: Dictionary in second_q:
 		if first_ids.has(str(item.get("id", ""))):
@@ -1088,8 +1090,7 @@ func test_gpgs_integration() -> bool:
 
 
 func test_word_formation_hub_mode() -> bool:
-	var main_script: Script = load("res://main.gd")
-	var wf_bank: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
+	var wf_bank: Array[Dictionary] = WordBank.load_word_formation_from_file("res://data/word_formation.json")
 	assert_true(wf_bank.size() >= 120, "Word Forge bank has at least 120 items")
 	var wf_counts := {"B1": 0, "B2": 0, "C1": 0, "C2": 0}
 	var bad_schema := 0
@@ -1424,10 +1425,8 @@ func test_grid_hunt_board_and_multi_claim() -> bool:
 
 
 func test_polish_kb_and_family_medley() -> bool:
-	var main_script: GDScript = load("res://main.gd")
-
 	# 1. Word Forge PDF expansion integrity check
-	var wf_items: Array[Dictionary] = main_script.load_word_formation_from_file("res://data/word_formation.json")
+	var wf_items: Array[Dictionary] = WordBank.load_word_formation_from_file("res://data/word_formation.json")
 	assert_eq(wf_items.size(), 554, "Word Forge bank expanded with 410 unique PDF items (144 -> 554)")
 	var seen_wf_words := {}
 	var bad_blanks := 0
@@ -1868,5 +1867,68 @@ func test_game_module_and_all_arcade_boards() -> bool:
 	assert_true(not ("GameType" in main_script.get_script_constant_map()), "enum GameType deleted from main.gd")
 	assert_true(not main_script.has_method("game_type_to_id"), "game_type_to_id deleted from main.gd")
 	assert_true(not match_script.has_method("is_word_formation_guess_correct"), "Duplicate is_word_formation_guess_correct deleted from MatchSession")
+	await process_frame
+	return true
+
+
+func test_word_bank_and_modal_focus() -> bool:
+	var wb_script: Variant = load("res://games/word_bank.gd")
+	var mf_script: Variant = load("res://ui/modal_focus.gd")
+	assert_true(wb_script != null, "WordBank script exists")
+	assert_true(mf_script != null, "ModalFocus script exists")
+	if wb_script == null or mf_script == null:
+		return false
+
+	# WordBank loads both JSON banks, filters, collects topics, and tracks anti-repeat recent IDs
+	var bank: Variant = (wb_script as Script).new()
+	bank.load_default_banks()
+	assert_true((bank.get_anagram_bank() as Array).size() >= 500, "WordBank loads >= 500 anagram entries")
+	assert_true((bank.get_word_formation_bank() as Array).size() >= 500, "WordBank loads >= 500 word formation entries")
+	var picked: Variant = bank.select_words("anagram", 5, {"cefr": "All", "topic": "All"}, {}, false)
+	assert_eq((picked as Array).size(), 5, "WordBank selects 5 anagram words")
+	assert_true((bank.get_recent_ids() as Array).size() == 5, "WordBank tracks recent selected word IDs")
+	assert_true((bank.get_topics() as Array).has("Review Missed"), "WordBank builds topic list with Review Missed")
+
+	# Nested modal focus restoration + WordBank WordBook filtering
+	var book_bank := WordBank.new()
+	book_bank.load_default_banks()
+	assert_true(book_bank.filter_word_book_entries("B1", 0, {}).size() > 0, "WordBank filters WordBook entries by CEFR")
+	assert_eq(book_bank.filter_word_book_entries("All", 1, {str(book_bank.get_anagram_bank()[0]["id"]): {"seen": 1, "solved": 1, "missed": 0}}).size(), 1, "WordBank filters WordBook mastered entries")
+
+	var bg := Control.new()
+	var opener_a := Button.new()
+	var modal_btn := Button.new()
+	var inner_btn := Button.new()
+	root.add_child(bg)
+	bg.add_child(opener_a)
+	root.add_child(modal_btn)
+	root.add_child(inner_btn)
+	await process_frame
+	var mf: Variant = (mf_script as Script).new(bg)
+	assert_true(not bool(mf.is_locked()), "ModalFocus starts unlocked")
+	mf.push(&"settings", modal_btn, opener_a)
+	assert_true(bool(mf.is_locked()), "ModalFocus locks on first push")
+	assert_true(modal_btn.has_focus(), "ModalFocus focuses outer modal button")
+	assert_eq(bg.focus_behavior_recursive, Control.FOCUS_BEHAVIOR_DISABLED, "Background focus disabled while modal open")
+	assert_eq(bg.mouse_behavior_recursive, Control.MOUSE_BEHAVIOR_DISABLED, "Background mouse disabled while modal open")
+	mf.push(&"nested_help", inner_btn, modal_btn)
+	assert_true(inner_btn.has_focus(), "ModalFocus focuses inner modal button")
+	mf.pop(&"nested_help")
+	assert_true(bool(mf.is_locked()), "Popping nested modal keeps background locked while outer modal open")
+	assert_true(modal_btn.has_focus(), "Popping nested modal restores focus to outer modal")
+	assert_eq(bg.focus_behavior_recursive, Control.FOCUS_BEHAVIOR_DISABLED, "Background remains disabled until outer modal closes")
+	mf.pop(&"settings")
+	assert_true(not bool(mf.is_locked()), "Popping outer modal unlocks ModalFocus")
+	assert_true(opener_a.has_focus(), "Popping outer modal restores focus to opener")
+	assert_eq(bg.focus_behavior_recursive, Control.FOCUS_BEHAVIOR_INHERITED, "Background focus restored when stack empty")
+	assert_eq(bg.mouse_behavior_recursive, Control.MOUSE_BEHAVIOR_INHERITED, "Background mouse restored when stack empty")
+	bg.queue_free()
+	modal_btn.queue_free()
+	inner_btn.queue_free()
+
+	# main.gd no longer owns WordBank static helpers
+	var main_script: Script = load("res://main.gd")
+	assert_true(not main_script.has_method("load_words_from_file"), "load_words_from_file removed from main.gd")
+	assert_true(not main_script.has_method("select_session_words"), "select_session_words removed from main.gd")
 	await process_frame
 	return true

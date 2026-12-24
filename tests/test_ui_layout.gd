@@ -40,6 +40,10 @@ func _initialize() -> void:
 			quit(1)
 			return
 
+		if ui.scroll_wrap.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_RESERVE:
+			failed += 1
+			push_error("ScrollWrap must use SCROLL_MODE_RESERVE to prevent width-wrap oscillation at %s" % size)
+
 		# Check HubView & SetupView bounds & focus
 		failed += _check_viewport_ui(vp, ui, size, "HubView")
 		ui._select_game_from_hub("anagram")

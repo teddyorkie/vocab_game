@@ -95,12 +95,11 @@ static func generate_medley_queue(
 	wf_bank: Array,
 	mastery_map: Dictionary,
 	recent_ids: Array,
-	select_words_fn: Callable,
 	is_endless: bool = false,
 	round_offset: int = 0
 ) -> Array[Dictionary]:
 	return FamilyMedleyModule.generate_medley_queue(
-		count, mix_id, anagram_bank, wf_bank, mastery_map, recent_ids, select_words_fn, is_endless, round_offset
+		count, mix_id, anagram_bank, wf_bank, mastery_map, recent_ids, is_endless, round_offset
 	)
 
 

@@ -56,17 +56,23 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 	var mix_id := str(settings.get("difficulty", str(SPEC["default_difficulty"])))
 	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 5)) == 0))
 	var round_offset := int(context.get("round_offset", 0))
-	return generate_medley_queue(
+	var wb: Variant = context.get("word_bank")
+	var ana_bank: Array = (wb as WordBank).get_anagram_bank() if wb is WordBank else (context.get("anagram_bank", []) as Array)
+	var wf_bank: Array = (wb as WordBank).get_word_formation_bank() if wb is WordBank else (context.get("word_formation_bank", []) as Array)
+	var recent: Array = (wb as WordBank).get_recent_ids() if wb is WordBank else (context.get("recent_ids", []) as Array)
+	var queue := generate_medley_queue(
 		count,
 		mix_id,
-		context.get("anagram_bank", []) as Array,
-		context.get("word_formation_bank", []) as Array,
+		ana_bank,
+		wf_bank,
 		context.get("mastery_map", {}) as Dictionary,
-		context.get("recent_ids", []) as Array,
-		context.get("select_words_fn", Callable()) as Callable,
+		recent,
 		is_endless,
 		round_offset
 	)
+	if wb is WordBank:
+		(wb as WordBank).record_recent_entries(queue)
+	return queue
 
 
 static func get_medley_subgames(mix_id: String) -> Array[String]:
@@ -99,7 +105,6 @@ static func generate_medley_queue(
 	wf_bank: Array,
 	mastery_map: Dictionary,
 	recent_ids: Array,
-	select_words_fn: Callable,
 	is_endless: bool = false,
 	round_offset: int = 0
 ) -> Array[Dictionary]:
@@ -134,8 +139,10 @@ static func generate_medley_queue(
 		var w_id := str(sg_w)
 		var needed := int(word_cursors[w_id])
 		var bank_arr: Array = word_banks[w_id] as Array
-		if needed > 0 and not bank_arr.is_empty() and select_words_fn.is_valid():
-			word_pools[w_id] = select_words_fn.call(bank_arr, word_cefrs[w_id], "All", maxi(needed * 2, needed), mastery_map, recent_ids)
+		if needed > 0 and not bank_arr.is_empty():
+			var typed_arr := WordBank.to_typed_entries(bank_arr)
+			var recent_str := WordBank.to_string_array(recent_ids)
+			word_pools[w_id] = WordBank.select_session_words(typed_arr, word_cefrs[w_id], "All", maxi(needed * 2, needed), mastery_map, recent_str)
 		word_cursors[w_id] = 0
 
 	var queue: Array[Dictionary] = []

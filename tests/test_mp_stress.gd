@@ -104,7 +104,7 @@ func _initialize() -> void:
 		elif m_idx >= TOTAL_MATCHES - 5:
 			late_match_ms.append(elapsed_ms)
 
-		if m_idx == 4:
+		if m_idx == 6:
 			node_count_match5 = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 		elif m_idx == TOTAL_MATCHES - 1:
 			node_count_match25 = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
@@ -115,9 +115,10 @@ func _initialize() -> void:
 		failed += 1
 		push_error("FAIL Too many synchronous saves (%d flushes for %d matches)" % [flushes_delta, TOTAL_MATCHES])
 
-	if node_count_match25 > node_count_match5 + 15:
+	# Same mode (anagram) at m7 vs m25: allow <= 24 for word length / tile count delta, catching any per-match leak
+	if node_count_match25 > node_count_match5 + 24:
 		failed += 1
-		push_error("FAIL Node count grew unboundedly across 25 matches (%d -> %d)" % [node_count_match5, node_count_match25])
+		push_error("FAIL Node count grew unboundedly across matches 7->25 (%d -> %d)" % [node_count_match5, node_count_match25])
 
 	var early_avg := _avg(early_match_ms)
 	var late_avg := _avg(late_match_ms)
@@ -137,7 +138,7 @@ func _initialize() -> void:
 		push_error("FAIL Leaked %d orphan nodes after 25-match MP soak" % orphans)
 
 	print(
-		"MP STRESS RESULTS: %d matches (%d rounds, all 6 games) | early=%.2fms late=%.2fms | nodes m5=%d m25=%d | flushes=%d | orphans=%d | failed=%d" % [
+		"MP STRESS RESULTS: %d matches (%d rounds, all 6 games) | early=%.2fms late=%.2fms | nodes m7=%d m25=%d | flushes=%d | orphans=%d | failed=%d" % [
 			TOTAL_MATCHES,
 			TOTAL_MATCHES * ROUNDS_PER_MATCH,
 			early_avg,

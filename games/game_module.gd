@@ -72,26 +72,25 @@ func _generate_queue_for_difficulty(_count: int, _diff: String, _is_endless: boo
 
 
 func _build_word_queue(bank_key: String, count: int, settings: Dictionary, context: Dictionary) -> Array[Dictionary]:
+	var wb: Variant = context.get("word_bank")
+	if wb is WordBank:
+		return (wb as WordBank).select_words(get_id(), count, settings, context.get("mastery_map", {}) as Dictionary, bool(context.get("is_endless", false)))
 	var bank: Array = context.get(bank_key, []) as Array
-	var select_fn: Variant = context.get("select_words_fn", Callable())
-	if bank.is_empty() or not (select_fn is Callable) or not (select_fn as Callable).is_valid():
+	if bank.is_empty():
 		return []
+	var typed_bank := WordBank.to_typed_entries(bank)
 	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 5)) == 0))
-	var q_var: Variant = (select_fn as Callable).call(
-		bank,
+	var raw_recent: Variant = context.get("recent_ids", [])
+	var recent := WordBank.to_string_array(raw_recent as Array) if raw_recent is Array else ([] as Array[String])
+	return WordBank.select_session_words(
+		typed_bank,
 		settings.get("cefr", "All"),
 		settings.get("topic", "All"),
 		count,
-		context.get("mastery_map", {}),
-		context.get("recent_ids", []),
+		context.get("mastery_map", {}) as Dictionary,
+		recent,
 		is_endless
 	)
-	var out: Array[Dictionary] = []
-	if q_var is Array:
-		for item: Variant in (q_var as Array):
-			if item is Dictionary:
-				out.append(item as Dictionary)
-	return out
 
 
 func prepare_round_extras(_entry: Dictionary, _is_boss: bool) -> Array:

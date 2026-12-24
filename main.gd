@@ -1,8 +1,6 @@
 extends Control
 ## Main game controller for Solo & Multiplayer ESL Anagram & Trivia prototype.
 
-const WORDS_PATH := "res://data/words.json"
-const WORD_FORMATION_PATH := "res://data/word_formation.json"
 const BASE_SAFE_MARGIN := 20
 const LOCKOUT_SECONDS := 2.0
 const ENDLESS_SESSION_LENGTH := 0
@@ -132,8 +130,8 @@ enum PlayMode { SOLO, HOST_MP, JOIN_MP }
 @onready var voice_player: AudioStreamPlayer = %VoicePlayer
 @onready var music_player: AudioStreamPlayer = %MusicPlayer
 
-var _word_bank: Array[Dictionary] = []
-var _word_formation_bank: Array[Dictionary] = []
+var _word_bank := WordBank.new()
+var _modal_focus: ModalFocus
 var _play_mode: PlayMode = PlayMode.SOLO
 var _game_id := "anagram"
 var _stats: Dictionary = {}
@@ -168,11 +166,9 @@ var _selected_cefrs: Array[String] = ["All"]
 var _selected_topics: Array[String] = ["All"]
 var _cefr_items: Array[String] = ["All", "A1", "A2", "B1", "B2", "C1", "C2"]
 var _topic_items: Array[String] = []
-var _recent_word_ids: Array[String] = []
 var _safe_area_margins: Dictionary = {"left": 0, "top": 0, "right": 0, "bottom": 0}
 var _virtual_keyboard_override_px := -1
 var _last_kb_bottom_px := -1
-var _help_return_btn: Button
 var _relay_available := false
 var _rematch_cancelled_exit := false
 var _pending_decline_exit := false
@@ -184,6 +180,9 @@ var _active_board_game_id := ""
 var _solo_grid_total_words := 0
 var _firework_gen := 0
 var _feedback_tween: Tween
+var _kb_focus_timer: Timer
+var _kb_focus_target_ref: WeakRef
+var _decline_exit_timer: Timer
 var _is_mp_reconnecting := false
 var _showing_conn_banner := false
 
@@ -205,7 +204,8 @@ func _ready() -> void:
 	hub_join_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
 	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
-	_load_word_bank()
+	_modal_focus = ModalFocus.new(safe_margin)
+	_word_bank.load_default_banks()
 	_build_game_select_hub()
 	_populate_setup_options()
 	_connect_ui_signals()
@@ -332,7 +332,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not game_view.visible or not _round_active or quit_confirm_overlay.visible or how_to_play_panel.visible or word_book_panel.visible or settings_panel.visible:
+	if not game_view.visible or not _round_active or _has_open_modal():
 		return
 	if not (event is InputEventKey):
 		return
@@ -352,47 +352,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			enter_vp.set_input_as_handled()
 
 
-func _load_word_bank() -> void:
-	_word_bank = load_words_from_file(WORDS_PATH)
-	_word_formation_bank = load_word_formation_from_file(WORD_FORMATION_PATH)
-
-
-static func load_words_from_file(path: String) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if not FileAccess.file_exists(path):
-		push_error("Missing word bank file: %s" % path)
-		return result
-	var raw := FileAccess.get_file_as_string(path)
-	var parsed: Variant = JSON.parse_string(raw)
-	if not (parsed is Dictionary):
-		push_error("Invalid JSON format in %s" % path)
-		return result
-	var raw_words: Variant = (parsed as Dictionary).get("words", [])
-	if raw_words is Array:
-		for item: Variant in raw_words:
-			if item is Dictionary:
-				result.append(item as Dictionary)
-	return result
-
-
-static func load_word_formation_from_file(path: String) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
-	if not FileAccess.file_exists(path):
-		push_error("Missing word formation file: %s" % path)
-		return result
-	var raw := FileAccess.get_file_as_string(path)
-	var parsed: Variant = JSON.parse_string(raw)
-	if not (parsed is Dictionary):
-		push_error("Invalid JSON format in %s" % path)
-		return result
-	var raw_items: Variant = (parsed as Dictionary).get("items", (parsed as Dictionary).get("words", []))
-	if raw_items is Array:
-		for item: Variant in raw_items:
-			if item is Dictionary:
-				result.append(item as Dictionary)
-	return result
-
-
 func _get_current_game_id(settings_override: Dictionary = {}, entry_override: Dictionary = {}) -> String:
 	var src: Dictionary = settings_override if not settings_override.is_empty() else _active_settings
 	var ent: Dictionary = entry_override if not entry_override.is_empty() else _current_entry
@@ -405,169 +364,12 @@ func _get_current_module(settings_override: Dictionary = {}, entry_override: Dic
 	return GameRegistry.get_module(_get_current_game_id(settings_override, entry_override))
 
 
-static func _normalize_filter_list(raw: Variant) -> Array[String]:
-	var out: Array[String] = []
-	if raw is Array:
-		for item: Variant in (raw as Array):
-			var s := str(item).strip_edges()
-			if s == "All":
-				return ["All"]
-			if not s.is_empty() and not out.has(s):
-				out.append(s)
-	else:
-		var single := str(raw).strip_edges()
-		if single.is_empty() or single == "All":
-			return ["All"]
-		if single.contains(","):
-			for piece: String in single.split(","):
-				var clean := piece.strip_edges()
-				if not clean.is_empty() and not out.has(clean):
-					out.append(clean)
-		else:
-			out.append(single)
-	if out.is_empty():
-		return ["All"]
-	return out
-
-
-static func _shuffle_with_rng(items: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Dictionary]:
-	var out := items.duplicate()
-	for i: int in range(out.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp: Dictionary = out[i]
-		out[i] = out[j]
-		out[j] = tmp
-	return out
-
-
-static func _prioritize_non_recent(items: Array[Dictionary], recent_ids: Array[String], rng: RandomNumberGenerator, preserve_order: bool = false) -> Array[Dictionary]:
-	if recent_ids.is_empty():
-		return items.duplicate() if preserve_order else _shuffle_with_rng(items, rng)
-	var fresh: Array[Dictionary] = []
-	var stale: Array[Dictionary] = []
-	for entry: Dictionary in items:
-		var wid := str(entry.get("id", ""))
-		if not wid.is_empty() and recent_ids.has(wid):
-			stale.append(entry)
-		else:
-			fresh.append(entry)
-	if not preserve_order:
-		fresh = _shuffle_with_rng(fresh, rng)
-		stale = _shuffle_with_rng(stale, rng)
-	var combined: Array[Dictionary] = []
-	combined.append_array(fresh)
-	combined.append_array(stale)
-	return combined
-
-
-static func select_session_words(bank: Array[Dictionary], cefr_filter: Variant, topic_filter: Variant, count: int, mastery_map: Dictionary = {}, recent_ids: Array[String] = [], strict_filter: bool = false) -> Array[Dictionary]:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-
-	var cefr_list := _normalize_filter_list(cefr_filter)
-	var topic_list := _normalize_filter_list(topic_filter)
-	var cefr_all := (cefr_list.size() == 1 and cefr_list[0] == "All")
-	var topic_all := (topic_list.size() == 1 and topic_list[0] == "All")
-	var review_missed := (topic_list.has("Review Missed"))
-
-	var pool: Array[Dictionary] = []
-	if review_missed:
-		var missed_pool: Array[Dictionary] = []
-		for entry: Dictionary in bank:
-			var c_ok := cefr_all or cefr_list.has(str(entry.get("cefr", "")))
-			if not c_ok:
-				continue
-			var rec: Dictionary = mastery_map.get(str(entry.get("id", "")), {})
-			if int(rec.get("missed", 0)) > int(rec.get("solved", 0)) or int(rec.get("missed", 0)) > 0:
-				missed_pool.append(entry)
-		missed_pool = _prioritize_non_recent(missed_pool, recent_ids, rng, false)
-		pool.append_array(missed_pool)
-		if pool.size() < count:
-			var extra_boss: Array[Dictionary] = []
-			var extra_norm: Array[Dictionary] = []
-			for entry: Dictionary in bank:
-				var c_ok := cefr_all or cefr_list.has(str(entry.get("cefr", "")))
-				if c_ok and not pool.has(entry):
-					if bool(entry.get("boss_eligible", false)):
-						extra_boss.append(entry)
-					else:
-						extra_norm.append(entry)
-			extra_norm = _prioritize_non_recent(extra_norm, recent_ids, rng, false)
-			extra_boss = _prioritize_non_recent(extra_boss, recent_ids, rng, false)
-			extra_boss.reverse()
-			for entry: Dictionary in extra_norm:
-				if pool.size() >= count - 1:
-					break
-				pool.append(entry)
-			while pool.size() < count - 1 and not extra_boss.is_empty():
-				pool.append(extra_boss.pop_back())
-			if pool.size() < count:
-				if not extra_boss.is_empty():
-					pool.append(extra_boss.pop_back())
-				elif not extra_norm.is_empty():
-					pool.append(extra_norm.pop_back())
-	else:
-		for entry: Dictionary in bank:
-			var c_ok := cefr_all or cefr_list.has(str(entry.get("cefr", "")))
-			var t_ok := topic_all or topic_list.has(str(entry.get("topic", "")))
-			if c_ok and t_ok:
-				pool.append(entry)
-
-	if pool.size() < count and (not strict_filter or pool.is_empty()):
-		var fallback: Array[Dictionary] = []
-		for entry: Dictionary in bank:
-			if not pool.has(entry):
-				fallback.append(entry)
-		fallback = _prioritize_non_recent(fallback, recent_ids, rng, false)
-		pool.append_array(fallback)
-
-	var boss_candidates: Array[Dictionary] = []
-	var normal_candidates: Array[Dictionary] = []
-	for entry: Dictionary in pool:
-		if bool(entry.get("boss_eligible", false)):
-			boss_candidates.append(entry)
-		else:
-			normal_candidates.append(entry)
-
-	if not review_missed:
-		normal_candidates = _prioritize_non_recent(normal_candidates, recent_ids, rng, false)
-		boss_candidates = _prioritize_non_recent(boss_candidates, recent_ids, rng, false)
-	boss_candidates.reverse()  # pop_back() picks priority item from the end
-
-	var chosen: Array[Dictionary] = []
-	var target_count := mini(count, pool.size())
-	for entry: Dictionary in normal_candidates:
-		if chosen.size() >= target_count - 1:
-			break
-		chosen.append(entry)
-	while chosen.size() < target_count - 1 and not boss_candidates.is_empty():
-		chosen.append(boss_candidates.pop_back())
-
-	if not boss_candidates.is_empty():
-		chosen.append(boss_candidates.pop_back())
-	elif chosen.size() < target_count:
-		for entry: Dictionary in pool:
-			if not chosen.has(entry):
-				chosen.append(entry)
-				break
-
-	return chosen
-
-
 func _populate_setup_options() -> void:
 	_syncing_settings_ui = true
 	_cefr_items = GameRegistry.get_module("anagram").get_cefr_choices()
 	_setup_multi_menu(cefr_option, _cefr_items, true)
 
-	_topic_items = ["All", "Review Missed"]
-	var seen_topics: Array[String] = []
-	for bank: Array[Dictionary] in [_word_bank, _word_formation_bank]:
-		for entry: Dictionary in bank:
-			var t := str(entry.get("topic", ""))
-			if not t.is_empty() and not seen_topics.has(t):
-				seen_topics.append(t)
-	seen_topics.sort()
-	_topic_items.append_array(seen_topics)
+	_topic_items = _word_bank.get_topics()
 	_setup_multi_menu(topic_option, _topic_items, false)
 	_refresh_multi_filter_ui()
 
@@ -603,8 +405,8 @@ func _connect_ui_signals() -> void:
 	leaderboards_btn.pressed.connect(_on_setup_leaderboards_pressed)
 	settings_btn.pressed.connect(_on_settings_pressed)
 	how_to_play_panel.closed.connect(_on_help_closed)
-	word_book_panel.closed.connect(_on_modal_closed.bind(word_book_btn))
-	settings_panel.closed.connect(_on_modal_closed.bind(settings_btn))
+	word_book_panel.closed.connect(_on_modal_closed.bind(&"word_book", word_book_btn))
+	settings_panel.closed.connect(_on_modal_closed.bind(&"settings", settings_btn))
 	advanced_server_btn.toggled.connect(_on_advanced_server_toggled)
 	reset_relay_url_btn.pressed.connect(_on_reset_relay_url_pressed)
 	transport_option.item_selected.connect(_on_transport_changed)
@@ -677,12 +479,20 @@ func _connect_platform_and_network() -> void:
 
 
 func _exit_tree() -> void:
+	if _modal_focus != null:
+		_modal_focus.clear_all()
+		_modal_focus = null
 	_hub_play_buttons.clear()
 	_clear_fireworks()
 	_clear_summary_cards()
 	if _feedback_tween != null and is_instance_valid(_feedback_tween):
 		_feedback_tween.kill()
 		_feedback_tween = null
+	if is_instance_valid(_kb_focus_timer):
+		_kb_focus_timer.stop()
+	if is_instance_valid(_decline_exit_timer):
+		_decline_exit_timer.stop()
+	_kb_focus_target_ref = null
 	if is_instance_valid(_active_board):
 		_active_board.queue_free()
 		_active_board = null
@@ -843,14 +653,25 @@ func _on_gui_focus_changed(ctrl: Control) -> void:
 
 func _on_setup_edit_focus_entered(ctrl: Control) -> void:
 	_ensure_focused_edit_visible.call_deferred(ctrl)
-	if is_inside_tree():
-		var ctrl_ref: WeakRef = weakref(ctrl)
-		get_tree().create_timer(0.18).timeout.connect(func() -> void:
-			var target: Variant = ctrl_ref.get_ref()
-			if target is Control and is_instance_valid(target) and (target as Control).has_focus():
-				_poll_virtual_keyboard()
-				_ensure_focused_edit_visible(target as Control)
-		)
+	if not is_inside_tree():
+		return
+	_kb_focus_target_ref = weakref(ctrl)
+	if _kb_focus_timer == null:
+		_kb_focus_timer = Timer.new()
+		_kb_focus_timer.one_shot = true
+		_kb_focus_timer.wait_time = 0.18
+		_kb_focus_timer.timeout.connect(_on_kb_focus_timer_timeout)
+		add_child(_kb_focus_timer)
+	_kb_focus_timer.start()
+
+
+func _on_kb_focus_timer_timeout() -> void:
+	if _kb_focus_target_ref == null:
+		return
+	var target: Variant = _kb_focus_target_ref.get_ref()
+	if target is Control and is_instance_valid(target) and (target as Control).has_focus():
+		_poll_virtual_keyboard()
+		_ensure_focused_edit_visible(target as Control)
 
 
 func _ensure_focused_edit_visible(target_ctrl: Control = null) -> void:
@@ -935,7 +756,8 @@ func _show_screen(which: StringName) -> void:
 
 func _has_open_modal() -> bool:
 	return (
-		(is_instance_valid(how_to_play_panel) and how_to_play_panel.visible)
+		(_modal_focus != null and _modal_focus.is_locked())
+		or (is_instance_valid(how_to_play_panel) and how_to_play_panel.visible)
 		or (is_instance_valid(quit_confirm_overlay) and quit_confirm_overlay.visible)
 		or (is_instance_valid(settings_panel) and settings_panel.visible)
 		or (is_instance_valid(word_book_panel) and word_book_panel.visible)
@@ -984,7 +806,7 @@ func _build_game_select_hub() -> void:
 		help_btn.tooltip_text = "How to Play %s" % title
 		help_btn.custom_minimum_size = Vector2(40, 40)
 		help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
-		help_btn.pressed.connect(_on_help_pressed.bind(null, gid))
+		help_btn.pressed.connect(_on_help_pressed.bind(help_btn, gid))
 		top_row.add_child(help_btn)
 		vb.add_child(top_row)
 
@@ -1292,12 +1114,12 @@ static func _sort_cefrs(items: Array[String]) -> Array[String]:
 
 
 func set_cefr_selection(raw: Variant) -> void:
-	_selected_cefrs = _normalize_filter_list(raw)
+	_selected_cefrs = WordBank.normalize_filter_list(raw)
 	_refresh_multi_filter_ui()
 
 
 func set_topic_selection(raw: Variant) -> void:
-	_selected_topics = _normalize_filter_list(raw)
+	_selected_topics = WordBank.normalize_filter_list(raw)
 	_refresh_multi_filter_ui()
 
 
@@ -1366,8 +1188,8 @@ func _apply_settings_to_ui(settings: Dictionary) -> void:
 	var gid := str(settings.get("game_type", "anagram"))
 	_set_game_type(gid)
 	var mod := GameRegistry.get_module(_game_id)
-	_selected_cefrs = mod.filter_cefr_levels(_sort_cefrs(_normalize_filter_list(settings.get("cefr", "All"))))
-	_selected_topics = _normalize_filter_list(settings.get("topic", "All"))
+	_selected_cefrs = mod.filter_cefr_levels(_sort_cefrs(WordBank.normalize_filter_list(settings.get("cefr", "All"))))
+	_selected_topics = WordBank.normalize_filter_list(settings.get("topic", "All"))
 	_refresh_multi_filter_ui()
 	_select_option_by_id(length_option, int(settings.get("session_length", 5)))
 	var default_timer := int(GameRegistry.get_spec(gid).get("default_timer", 20))
@@ -1619,17 +1441,12 @@ func _on_mp_lobby_updated(synced_players: Dictionary, synced_settings: Dictionar
 
 func _build_queue_for_settings(settings: Dictionary, req_count: int, is_endless: bool, round_offset: int = 0) -> Array[Dictionary]:
 	var mod := GameRegistry.get_module(str(settings.get("game_type", "anagram")))
-	var queue := mod.build_queue(req_count, settings, {
-		"anagram_bank": _word_bank,
-		"word_formation_bank": _word_formation_bank,
+	return mod.build_queue(req_count, settings, {
+		"word_bank": _word_bank,
 		"mastery_map": Platform.profile.get_word_mastery_map(),
-		"recent_ids": _recent_word_ids,
-		"select_words_fn": Callable(self, "select_session_words"),
 		"is_endless": is_endless,
 		"round_offset": round_offset,
 	})
-	_record_recent_words(queue)
-	return queue
 
 
 func _on_start_pressed() -> void:
@@ -1658,17 +1475,6 @@ func _start_solo_session() -> void:
 	MatchSession.start_solo_match(queue, _active_settings, endless_cb)
 
 
-func _record_recent_words(entries: Array[Dictionary]) -> void:
-	for entry: Dictionary in entries:
-		var wid := str(entry.get("id", ""))
-		if wid.is_empty():
-			continue
-		_recent_word_ids.erase(wid)
-		_recent_word_ids.append(wid)
-	while _recent_word_ids.size() > 160:
-		_recent_word_ids.pop_front()
-
-
 func _mount_board_for_game(gid: String) -> void:
 	if is_instance_valid(_active_board) and _active_board_game_id != gid:
 		_active_board.queue_free()
@@ -1678,21 +1484,31 @@ func _mount_board_for_game(gid: String) -> void:
 		_active_board = GameRegistry.create_board(gid)
 		_active_board_game_id = gid
 		if _active_board != null:
-			_active_board.submit_requested.connect(func(_payload: String) -> void: _on_check_pressed())
-			_active_board.banner_requested.connect(func(msg: String) -> void:
-				status_banner_label.text = msg
-				status_banner_label.show()
-			)
-			_active_board.sfx_requested.connect(func(sfx_name: StringName, jitter: float) -> void:
-				_play_sfx(sfx_name, jitter)
-			)
+			_active_board.submit_requested.connect(_on_board_submit_requested)
+			_active_board.banner_requested.connect(_on_board_banner_requested)
+			_active_board.sfx_requested.connect(_on_board_sfx_requested)
 			_active_board.best_attempt_updated.connect(_on_board_best_attempt_updated)
-			_active_board.timer_pause_changed.connect(func(paused: bool) -> void:
-				MatchSession.set_solo_watch_paused(paused)
-				_update_hint_button_state()
-			)
+			_active_board.timer_pause_changed.connect(_on_board_timer_pause_changed)
 			mini_game_mount.add_child(_active_board)
 	mini_game_mount.visible = is_instance_valid(_active_board)
+
+
+func _on_board_submit_requested(_payload: String) -> void:
+	_on_check_pressed()
+
+
+func _on_board_banner_requested(msg: String) -> void:
+	status_banner_label.text = msg
+	status_banner_label.show()
+
+
+func _on_board_sfx_requested(sfx_name: StringName, jitter: float) -> void:
+	_play_sfx(sfx_name, jitter)
+
+
+func _on_board_timer_pause_changed(paused: bool) -> void:
+	MatchSession.set_solo_watch_paused(paused)
+	_update_hint_button_state()
 
 
 func _on_board_best_attempt_updated(payload: String) -> void:
@@ -1875,7 +1691,7 @@ func _show_solo_summary() -> void:
 	var played_count := _session_history.size() if _is_endless_mode else maxi(_session_history.size(), MatchSession.get_total_rounds())
 	var top_gid := str(_active_settings.get("game_type", "anagram"))
 	var top_mod := GameRegistry.get_module(top_gid)
-	var topic_list := _normalize_filter_list(_active_settings.get("topic", "All"))
+	var topic_list := WordBank.normalize_filter_list(_active_settings.get("topic", "All"))
 	var topic_used := topic_list[0] if topic_list.size() == 1 else "All"
 	var unlocked := _commit_session_summary(_score, _best_streak, _solved_count, maxi(1, played_count), topic_used)
 
@@ -2016,23 +1832,18 @@ func _on_quit_match_pressed() -> void:
 		confirm_title_label.text = "Quit Match?"
 		confirm_body_label.text = "Return to Setup? Current match progress will be lost."
 		confirm_quit_btn.text = "Quit to Setup"
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	quit_confirm_overlay.show()
-	cancel_quit_btn.grab_focus()
+	_modal_focus.push(&"quit_confirm", cancel_quit_btn, quit_match_button)
 
 
 func _on_cancel_quit_pressed() -> void:
 	quit_confirm_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
-	quit_match_button.grab_focus()
+	_modal_focus.pop(&"quit_confirm", quit_match_button)
 
 
 func _on_confirm_quit_pressed() -> void:
 	quit_confirm_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	_modal_focus.pop(&"quit_confirm")
 	_lockout_left = 0.0
 	if MatchSession.is_solo_active() and _is_endless_mode:
 		_round_active = false
@@ -2046,21 +1857,24 @@ func _on_confirm_quit_pressed() -> void:
 
 
 func _on_help_pressed(source_btn: Button = null, game_id_override: String = "") -> void:
-	_help_return_btn = source_btn
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	_modal_focus.push(&"help", how_to_play_panel.close_btn, source_btn)
 	var guide_id := game_id_override if not game_id_override.is_empty() else _game_id
 	how_to_play_panel.call("open_guide", guide_id)
 
 
 func _on_help_closed() -> void:
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
-	if game_view.visible and _round_active and is_instance_valid(_active_board) and not _has_open_modal():
+	var restore := _modal_focus.pop(&"help", null, false)
+	if _modal_focus.is_locked():
+		return
+	if game_view.visible and _round_active and is_instance_valid(_active_board):
 		_active_board.focus_initial_control()
 		return
-	if is_instance_valid(_help_return_btn) and _help_return_btn.is_visible_in_tree():
-		_help_return_btn.grab_focus()
+	if restore != null and is_instance_valid(restore) and restore.is_visible_in_tree():
+		restore.grab_focus()
+	elif hub_view != null and hub_view.visible:
+		var first_hub := _hub_play_buttons.get("anagram") as Button
+		if first_hub != null and is_instance_valid(first_hub):
+			first_hub.grab_focus()
 	elif setup_view.visible and is_instance_valid(setup_help_btn):
 		setup_help_btn.grab_focus()
 	elif game_view.visible and is_instance_valid(game_help_btn):
@@ -2068,22 +1882,17 @@ func _on_help_closed() -> void:
 
 
 func _on_word_book_pressed() -> void:
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	word_book_panel.call("open_book", _word_bank, Platform.profile.get_word_mastery_map())
+	_modal_focus.push(&"word_book", word_book_panel.close_btn, word_book_btn)
 
 
 func _on_settings_pressed() -> void:
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	settings_panel.call("open_with_settings", Platform.profile.get_settings())
+	_modal_focus.push(&"settings", settings_panel.close_btn, settings_btn)
 
 
-func _on_modal_closed(restore_btn: Button) -> void:
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
-	if is_instance_valid(restore_btn):
-		restore_btn.grab_focus()
+func _on_modal_closed(modal_id: StringName, restore_btn: Button) -> void:
+	_modal_focus.pop(modal_id, restore_btn)
 
 
 func _on_sound_toggled(sound_on: bool) -> void:
@@ -2122,12 +1931,11 @@ func _on_play_again_pressed() -> void:
 		if MatchSession.is_authority_host():
 			_last_rematch_notice = ""
 			_rematch_cancelled_exit = false
-			safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-			safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 			rematch_notice_title.text = "Inviting Players..."
 			rematch_notice_body.text = "Asking connected players to play again..."
 			rematch_notice_ok_btn.hide()
 			rematch_notice_overlay.show()
+			_modal_focus.push(&"rematch_notice", null, play_again_button)
 			MatchSession.request_rematch(_gather_settings())
 		else:
 			_show_screen(&"setup")
@@ -2136,17 +1944,15 @@ func _on_play_again_pressed() -> void:
 
 
 func _on_mp_rematch_requested(host_name: String, inv_settings: Dictionary) -> void:
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	rematch_invite_body.text = "%s wants to play again!\nRules: %s" % [host_name, MatchSession.format_settings_summary(inv_settings)]
 	rematch_confirm_overlay.show()
-	accept_rematch_btn.grab_focus()
+	var fallback_btn: Control = play_again_button if play_again_button.visible else change_filters_button
+	_modal_focus.push(&"rematch_confirm", accept_rematch_btn, fallback_btn)
 
 
 func _on_accept_rematch_pressed() -> void:
 	rematch_confirm_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	_modal_focus.pop(&"rematch_confirm")
 	summary_title_label.text = "Accepted! Waiting for Host to start..."
 	play_again_button.hide()
 	MatchSession.respond_rematch(true)
@@ -2154,20 +1960,26 @@ func _on_accept_rematch_pressed() -> void:
 
 func _on_decline_rematch_pressed() -> void:
 	rematch_confirm_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	_modal_focus.pop(&"rematch_confirm")
 	_pending_decline_exit = true
 	MatchSession.respond_rematch(false)
-	if is_inside_tree():
-		var self_ref: WeakRef = weakref(self)
-		get_tree().create_timer(0.35).timeout.connect(func() -> void:
-			var inst: Variant = self_ref.get_ref()
-			if inst is Node and is_instance_valid(inst) and inst._pending_decline_exit and (inst as Node).is_inside_tree():
-				inst._pending_decline_exit = false
-				if MatchSession.is_mp_active:
-					MatchSession.leave_room()
-				inst._on_mp_session_aborted("You exited the multiplayer rematch.")
-		)
+	if not is_inside_tree():
+		return
+	if _decline_exit_timer == null:
+		_decline_exit_timer = Timer.new()
+		_decline_exit_timer.one_shot = true
+		_decline_exit_timer.wait_time = 0.35
+		_decline_exit_timer.timeout.connect(_on_decline_exit_timer_timeout)
+		add_child(_decline_exit_timer)
+	_decline_exit_timer.start()
+
+
+func _on_decline_exit_timer_timeout() -> void:
+	if _pending_decline_exit and is_inside_tree():
+		_pending_decline_exit = false
+		if MatchSession.is_mp_active:
+			MatchSession.leave_room()
+		_on_mp_session_aborted("You exited the multiplayer rematch.")
 
 
 func _on_mp_rematch_status_updated(status_text: String) -> void:
@@ -2184,28 +1996,24 @@ func _on_mp_rematch_declined_notice(decliner_names: PackedStringArray, remaining
 
 func _on_mp_rematch_ready(settings: Dictionary) -> void:
 	rematch_notice_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	_modal_focus.pop(&"rematch_notice")
 	var queue := _build_queue_for_settings(settings, int(settings.get("session_length", 5)), false, 0)
 	MatchSession.start_match(queue, settings)
 
 
 func _on_mp_rematch_cancelled(reason: String) -> void:
 	_rematch_cancelled_exit = true
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	rematch_notice_title.text = "Rematch Ended"
 	rematch_notice_body.text = reason
 	rematch_notice_ok_btn.show()
 	rematch_notice_overlay.show()
-	rematch_notice_ok_btn.grab_focus()
+	_modal_focus.push(&"rematch_notice", rematch_notice_ok_btn, play_again_button)
 
 
 func _on_rematch_notice_ok_pressed() -> void:
 	rematch_notice_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
 	if _rematch_cancelled_exit:
+		_modal_focus.pop(&"rematch_notice", null, false)
 		_rematch_cancelled_exit = false
 		var reason := rematch_notice_body.text
 		if MatchSession.is_mp_active:
@@ -2213,6 +2021,8 @@ func _on_rematch_notice_ok_pressed() -> void:
 		_set_play_mode(PlayMode.SOLO)
 		lobby_status_label.text = reason
 		_show_screen(&"setup")
+		return
+	_modal_focus.pop(&"rematch_notice")
 
 
 func _on_change_filters_pressed() -> void:
@@ -2241,10 +2051,7 @@ func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Di
 		_solved_count = 0
 		_solved_boss = false
 		_solved_cefrs.clear()
-		var wid := str(word_entry.get("id", ""))
-		if not wid.is_empty():
-			_recent_word_ids.erase(wid)
-			_recent_word_ids.append(wid)
+		_word_bank.record_recent_id(str(word_entry.get("id", "")))
 	_show_screen(&"game")
 	if is_mp:
 		mp_score_strip.show()
@@ -2506,8 +2313,15 @@ func _on_mp_session_aborted(reason: String) -> void:
 	_clear_fireworks()
 	rematch_confirm_overlay.hide()
 	rematch_notice_overlay.hide()
-	safe_margin.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
-	safe_margin.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+	quit_confirm_overlay.hide()
+	if is_instance_valid(how_to_play_panel):
+		how_to_play_panel.hide()
+	if is_instance_valid(settings_panel):
+		settings_panel.hide()
+	if is_instance_valid(word_book_panel):
+		word_book_panel.hide()
+	if _modal_focus != null:
+		_modal_focus.clear_all()
 	_round_active = false
 	_set_play_mode(PlayMode.SOLO)
 	lobby_status_label.text = reason

@@ -13,6 +13,9 @@ var _expected: Array[int] = []
 var _taps: Array[int] = []
 var _is_watching := false
 var _watch_token := 0
+var _watch_step_idx := -1
+var _watch_wait_left := 0.0
+var _watch_step_sec := 0.44
 
 
 func _init() -> void:
@@ -44,10 +47,13 @@ func _init() -> void:
 	_pad_grid.add_theme_constant_override("h_separation", 12)
 	_pad_grid.add_theme_constant_override("v_separation", 12)
 	center.add_child(_pad_grid)
+	set_process(false)
 
 
 func _on_setup_round() -> void:
 	_watch_token += 1
+	_is_watching = false
+	set_process(false)
 	_taps.clear()
 	_pad_btns.clear()
 	for c: Node in _pad_grid.get_children():
@@ -89,45 +95,50 @@ func _on_setup_round() -> void:
 
 
 func _play_watch_sequence() -> void:
-	var my_token := _watch_token
 	_is_watching = true
+	_watch_step_idx = -1
+	_watch_wait_left = 0.28
+	_watch_step_sec = clampf(float(_entry.get("watch_step_sec", 0.44)), 0.25, 0.70)
 	timer_pause_changed.emit(true)
 	_status_lbl.text = "Watch sequence (%d steps)..." % _seq.size()
 	for btn: Button in _pad_btns:
 		btn.disabled = true
+	set_process(true)
 
-	var step_sec := clampf(float(_entry.get("watch_step_sec", 0.44)), 0.25, 0.70)
-	var tree := get_tree()
-	await tree.create_timer(0.28).timeout
-	if my_token != _watch_token or not is_inside_tree() or _round_finished:
+
+func _process(delta: float) -> void:
+	if not _is_watching or _round_finished:
+		set_process(false)
 		return
-
-	for step_i: int in range(_seq.size()):
-		if my_token != _watch_token or not is_inside_tree() or _round_finished:
-			return
-		var pad_idx := _seq[step_i]
-		if pad_idx >= 0 and pad_idx < _pad_btns.size():
-			var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[pad_idx]
-			var btn := _pad_btns[pad_idx]
-			spawn_pulse_ring(btn, pdef["border"] as Color)
-			sfx_requested.emit(pdef["sfx"] as StringName, 0.0)
-			var watch_tokens: PackedStringArray = []
-			for wi: int in range(_seq.size()):
-				if wi <= step_i:
-					var wd: Dictionary = PatternSparkLogic.PAD_DEFS[_seq[wi]]
-					watch_tokens.append("[color=%s][b]%s[/b][/color]" % [str(wd.get("hex", "#FFFFFF")), str(wd["symbol"])])
-				else:
-					watch_tokens.append("[color=#7A8BA8]○[/color]")
-			_progress_lbl.text = "Watch: %s" % " ".join(watch_tokens)
-		await tree.create_timer(step_sec).timeout
-
-	_finish_watch_phase(my_token)
+	_watch_wait_left -= delta
+	if _watch_wait_left > 0.0:
+		return
+	_watch_step_idx += 1
+	if _watch_step_idx >= _seq.size():
+		_finish_watch_phase(_watch_token)
+		return
+	var pad_idx := _seq[_watch_step_idx]
+	if pad_idx >= 0 and pad_idx < _pad_btns.size():
+		var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[pad_idx]
+		var btn := _pad_btns[pad_idx]
+		spawn_pulse_ring(btn, pdef["border"] as Color)
+		sfx_requested.emit(pdef["sfx"] as StringName, 0.0)
+		var watch_tokens: PackedStringArray = []
+		for wi: int in range(_seq.size()):
+			if wi <= _watch_step_idx:
+				var wd: Dictionary = PatternSparkLogic.PAD_DEFS[_seq[wi]]
+				watch_tokens.append("[color=%s][b]%s[/b][/color]" % [str(wd.get("hex", "#FFFFFF")), str(wd["symbol"])])
+			else:
+				watch_tokens.append("[color=#7A8BA8]○[/color]")
+		_progress_lbl.text = "Watch: %s" % " ".join(watch_tokens)
+	_watch_wait_left = _watch_step_sec
 
 
 func _finish_watch_phase(token: int) -> void:
 	if token != _watch_token or _round_finished:
 		return
 	_is_watching = false
+	set_process(false)
 	timer_pause_changed.emit(false)
 	for btn: Button in _pad_btns:
 		btn.disabled = false
@@ -198,5 +209,6 @@ func on_round_finished(_won: bool, _entry_data: Dictionary) -> void:
 	_round_finished = true
 	_watch_token += 1
 	_is_watching = false
+	set_process(false)
 	for btn: Button in _pad_btns:
 		btn.disabled = true

@@ -35,3 +35,11 @@ _Avoid_: Stats manager, save helper
 **PlayGamesPort**:
 The seam connecting **Player** achievements and leaderboards to Google Play Games Services or a test fake.
 _Avoid_: GPGS client wrapper
+
+**WordBank**:
+The curated collection of English anagram and word-formation puzzle prompts partitioned by CEFR level, topic, and **Boss Round** eligibility, filtered with anti-repeat and **Player** mastery rules from **ProfileStore**.
+_Avoid_: Word list, dictionary cache
+
+**GameModule**:
+A pluggable game-mode definition providing prompt generation, answer validation, scoring, and interactive board presentation for one mode within **MatchSession**.
+_Avoid_: Game type handler, mode switch
