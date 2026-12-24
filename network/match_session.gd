@@ -69,19 +69,13 @@ var _round_is_boss := false
 var _round_time_left := 0.0
 var _round_total_time := 20.0
 var _sync_accum := 0.0
-var _auto_assist_elapsed := 0.0
-var _auto_assist_interval := 0.0
-var _auto_assist_remaining := 0
-var _revealed_positions: Array[bool] = []
-var _semi_cursor := -1
+var _hint_state: Dictionary = {}
 var _peer_manual_hints: Dictionary = {}
 var _peer_lockout_left: Dictionary = {}
 var _peer_auto_hints: int = 0
 var _peer_skipped: Dictionary = {}
 var _active_word_entry: Dictionary = {}
-var _wf_next_hint_tier := 1
-var _claimed_grid_words: Dictionary = {}
-var _sprint_board_stats: Dictionary = {}
+var _round_state: Dictionary = {}
 var _peer_best_attempts: Dictionary = {}
 var _watch_pause_left := 0.0
 var _feedback_advance_timer := 0.0
@@ -162,22 +156,17 @@ func _process(delta: float) -> void:
 			_sync_accum = 0.0
 			_broadcast_timer_sync()
 
-	var game_type := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
-	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
-	if game_type == "word_formation":
-		if _round_total_time > 0.0:
-			var elapsed := _round_total_time - _round_time_left
-			if _wf_next_hint_tier == 1 and elapsed >= _round_total_time * 0.25:
-				_trigger_wf_hint_tier(1, "pos")
-			elif _wf_next_hint_tier == 2 and elapsed >= _round_total_time * 0.50:
-				_trigger_wf_hint_tier(2, "affix")
-			elif _wf_next_hint_tier == 3 and elapsed >= _round_total_time * 0.75:
-				_trigger_wf_hint_tier(3, "pattern")
-	elif game_type == "anagram" and auto_assist_mode != "off" and _auto_assist_remaining > 0 and _auto_assist_interval > 0.0:
-		_auto_assist_elapsed += delta
-		if _auto_assist_elapsed >= _auto_assist_interval:
-			_auto_assist_elapsed -= _auto_assist_interval
-			_trigger_server_auto_assist()
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	var elapsed := maxf(0.0, _round_total_time - _round_time_left)
+	var hint_events := active_mod.tick_hint_state(_hint_state, _active_word_entry, elapsed, delta)
+	for ev: Dictionary in hint_events:
+		if bool(ev.get("count_auto_hint", true)):
+			_peer_auto_hints += 1
+		_dispatch_to_clients({
+			"op": "auto_assist",
+			"slot_index": int(ev.get("slot_index", ev.get("tier", 0))),
+			"letter": str(ev.get("letter", ev.get("tag", ""))),
+		})
 
 	if _round_time_left <= 0.0:
 		_resolve_round_timeout()
@@ -222,32 +211,26 @@ func get_active_entry() -> Dictionary:
 
 
 func get_revealed_positions() -> Array[bool]:
-	return _revealed_positions.duplicate()
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	return active_mod.get_revealed_mask(_hint_state)
 
 
 func get_revealed_count() -> int:
 	var c := 0
-	for flag: bool in _revealed_positions:
+	for flag: bool in get_revealed_positions():
 		if flag:
 			c += 1
 	return c
 
 
 func get_wf_hint_tier() -> int:
-	return clampi(_wf_next_hint_tier - 1, 0, 3)
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	return active_mod.get_hint_tier(_hint_state)
 
 
 func is_hint_capped() -> bool:
-	if not _solo_active or not _round_active:
-		return true
-	var game_type := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
-	if game_type == "word_formation":
-		return _wf_next_hint_tier > 1
-	if game_type != "anagram":
-		return int(_peer_manual_hints.get(1, 0)) >= 1
-	if _revealed_positions.is_empty():
-		return true
-	return (get_revealed_count() * 2) >= _revealed_positions.size()
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	return active_mod.is_hint_capped(_hint_state, int(_peer_manual_hints.get(1, 0)), _solo_active, _round_active)
 
 
 func is_solo_hint_capped() -> bool:
@@ -426,25 +409,15 @@ func set_solo_watch_paused(paused: bool) -> void:
 
 
 func request_hint() -> bool:
-	if not _solo_active or not _round_active or _round_resolved or is_hint_capped():
+	if not _solo_active or not _round_active or _round_resolved:
 		return false
-	var game_type := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
-	if game_type == "word_formation":
-		_peer_manual_hints[1] = int(_peer_manual_hints.get(1, 0)) + 1
-		_wf_next_hint_tier = maxi(_wf_next_hint_tier, 2)
-		manual_hint_revealed.emit(1, "pos")
-		return true
-	if game_type != "anagram":
-		_peer_manual_hints[1] = int(_peer_manual_hints.get(1, 0)) + 1
-		return true
-	var pick_info := pick_next_reveal_index("random", _revealed_positions, -1)
-	var pick := int(pick_info.get("index", -1))
-	if pick == -1:
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	var res := active_mod.request_manual_hint(_hint_state, _active_word_entry, int(_peer_manual_hints.get(1, 0)))
+	if not bool(res.get("ok", false)):
 		return false
-	_revealed_positions[pick] = true
 	_peer_manual_hints[1] = int(_peer_manual_hints.get(1, 0)) + 1
-	var target_word := str(_active_word_entry.get("word", "")).to_upper()
-	manual_hint_revealed.emit(pick, target_word.substr(pick, 1))
+	if bool(res.get("emit", false)):
+		manual_hint_revealed.emit(int(res.get("slot_index", res.get("tier", 0))), str(res.get("letter", res.get("tag", ""))))
 	return true
 
 
@@ -505,8 +478,8 @@ func advance_to_next_round() -> void:
 	var default_boss := ((_round_index + 1) % 5 == 0) if (_solo_active and _solo_endless) else ((_round_index == total_rounds - 1) or (total_rounds >= 10 and _round_index == 4))
 	_round_is_boss = bool(_active_word_entry.get("round_is_boss", default_boss))
 	var game_type := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
-	var target_word := str(_active_word_entry.get("word", "")).to_upper()
-	var scrambled: Array = build_scrambled_letters(target_word, _active_word_entry.get("distractors", []), _round_is_boss) if game_type == "anagram" else []
+	var active_mod := GameRegistry.get_module(game_type)
+	var scrambled: Array = active_mod.prepare_round_extras(_active_word_entry, _round_is_boss)
 
 	_round_resolved = false
 	_round_active = true
@@ -515,41 +488,20 @@ func advance_to_next_round() -> void:
 	_peer_lockout_left.clear()
 	_peer_skipped.clear()
 	_peer_auto_hints = 0
-	_claimed_grid_words.clear()
-	_sprint_board_stats.clear()
+	_round_state = active_mod.create_round_state(_active_word_entry, players, _round_is_boss)
 	_peer_best_attempts.clear()
-	_watch_pause_left = 0.0
-	if not _solo_active and game_type == "pattern_spark":
-		var seq_arr: Variant = _active_word_entry.get("sequence", [])
-		var seq_len := (seq_arr as Array).size() if seq_arr is Array else 4
-		_watch_pause_left = 0.35 + float(_active_word_entry.get("watch_step_sec", 0.44)) * float(seq_len)
+	_watch_pause_left = active_mod.get_mp_watch_pause(_active_word_entry) if not _solo_active else 0.0
 	_sync_accum = 0.0
 
 	var timer_enabled := bool(host_settings.get("timer_enabled", true))
-	var spec := GameRegistry.get_spec(game_type)
+	var spec := active_mod.get_spec()
 	var default_sec := int(spec.get("default_timer", 20))
 	var round_timer_override := int(_active_word_entry.get("round_timer", 0))
 	_round_total_time = float(round_timer_override) if round_timer_override > 0 else float(host_settings.get("timer_seconds", default_sec))
 	_round_time_left = _round_total_time if timer_enabled else 0.0
 
-	_revealed_positions.clear()
-	for _idx: int in range(target_word.length()):
-		_revealed_positions.append(false)
-	_semi_cursor = -1
-
 	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
-	if game_type == "word_formation":
-		_wf_next_hint_tier = 1 if (timer_enabled and (_solo_active or auto_assist_mode != "off")) else 4
-		_auto_assist_remaining = 0
-		_auto_assist_interval = 0.0
-	elif timer_enabled and auto_assist_mode != "off" and target_word.length() > 1:
-		var max_auto := mini(target_word.length() - 1, maxi(1, roundi(_round_total_time / 5.0)))
-		_auto_assist_remaining = max_auto
-		_auto_assist_interval = _round_total_time / float(max_auto + 1)
-		_auto_assist_elapsed = 0.0
-	else:
-		_auto_assist_remaining = 0
-		_auto_assist_interval = 0.0
+	_hint_state = active_mod.create_hint_state(_active_word_entry, timer_enabled, _round_total_time, auto_assist_mode, _solo_active)
 
 	_dispatch_to_clients({
 		"op": "start_round",
@@ -674,27 +626,7 @@ func _evaluate_rematch_progress() -> void:
 
 
 static func build_scrambled_letters(word_upper: String, distractors: Array, is_boss: bool) -> Array[String]:
-	var letters: Array[String] = []
-	for i: int in range(word_upper.length()):
-		letters.append(word_upper.substr(i, 1))
-	if is_boss:
-		var extra_cap := mini(3, distractors.size())
-		for i: int in range(extra_cap):
-			letters.append(str(distractors[i]).to_upper())
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	for i: int in range(letters.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var swap_val: String = letters[i]
-		letters[i] = letters[j]
-		letters[j] = swap_val
-	if letters.size() > 1:
-		var joined := "".join(letters)
-		if joined == word_upper:
-			var tmp: String = letters[0]
-			letters[0] = letters[letters.size() - 1]
-			letters[letters.size() - 1] = tmp
-	return letters
+	return AnagramBoard.build_scrambled_letters(word_upper, distractors, is_boss)
 
 
 static func encode_room_code(ip: String, port: int) -> String:
@@ -703,10 +635,6 @@ static func encode_room_code(ip: String, port: int) -> String:
 
 static func decode_room_code(raw: String) -> Dictionary:
 	return ENetMatchTransport.decode_room_code(raw)
-
-
-static func is_word_formation_guess_correct(entry: Dictionary, guess: String) -> bool:
-	return bool(GameRegistry.validate_submission("word_formation", entry, guess).get("ok", false))
 
 
 static func compute_turn_score(cefr: String, timer_enabled: bool, time_left: float, next_streak: int, manual_hints: int, auto_hints: int, is_boss: bool) -> int:
@@ -718,21 +646,7 @@ static func compute_turn_score(cefr: String, timer_enabled: bool, time_left: flo
 
 
 static func pick_next_reveal_index(mode: String, revealed: Array[bool], semi_cursor: int) -> Dictionary:
-	var candidates: Array[int] = []
-	for i: int in range(revealed.size()):
-		if not revealed[i]:
-			candidates.append(i)
-	if candidates.is_empty():
-		return {"index": -1, "next_cursor": -1}
-
-	if mode == "semi_order":
-		if semi_cursor >= 0 and semi_cursor < revealed.size() and not revealed[semi_cursor]:
-			return {"index": semi_cursor, "next_cursor": semi_cursor + 1}
-		var pick: int = candidates[randi() % candidates.size()]
-		return {"index": pick, "next_cursor": pick + 1}
-
-	var rand_pick: int = candidates[randi() % candidates.size()]
-	return {"index": rand_pick, "next_cursor": -1}
+	return AnagramBoard.pick_next_reveal_index(mode, revealed, semi_cursor)
 
 
 static func _make_player_record(p_name: String) -> Dictionary:
@@ -780,80 +694,40 @@ func _broadcast_game_event(event: Dictionary) -> void:
 	_dispatch_to_clients({"op": "game_event", "event": event})
 
 
-func _trigger_wf_hint_tier(tier: int, kind: String) -> void:
-	_wf_next_hint_tier = tier + 1
-	_peer_auto_hints += 1
-	_dispatch_to_clients({"op": "auto_assist", "slot_index": tier, "letter": kind})
-
-
-func _trigger_server_auto_assist() -> void:
-	var mode := str(host_settings.get("auto_assist_mode", "random"))
-	var pick_info := pick_next_reveal_index(mode, _revealed_positions, _semi_cursor)
-	var slot_idx := int(pick_info.get("index", -1))
-	if slot_idx == -1:
-		return
-	_revealed_positions[slot_idx] = true
-	_semi_cursor = int(pick_info.get("next_cursor", -1))
-	_auto_assist_remaining -= 1
-	_peer_auto_hints += 1
-	var target_word := str(_active_word_entry.get("word", "")).to_upper()
-	_dispatch_to_clients({"op": "auto_assist", "slot_index": slot_idx, "letter": target_word.substr(slot_idx, 1)})
-
-
 func _resolve_round_timeout() -> void:
 	_round_resolved = true
 	_round_active = false
-	var game_type := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
-
-	if game_type == "grid_hunt":
-		var top_pid := 0
-		var top_pts := -1
-		for pid: int in players.keys():
-			var b_pts := int((_sprint_board_stats.get(pid, {}) as Dictionary).get("points", 0))
-			if b_pts > top_pts:
-				top_pts = b_pts
-				top_pid = pid
-		if top_pts <= 0:
-			top_pid = 0
-			top_pts = 0
-		for pid_s: int in players.keys():
-			if pid_s != top_pid or top_pid == 0:
-				players[pid_s]["streak"] = 0
-				_sync_player_to_roster(pid_s)
-		var top_name := str(players.get(top_pid, {}).get("name", "Sprint")) if top_pid > 0 else "Time Up"
-		_broadcast_round_finished(top_pid, top_name, maxi(0, top_pts), "sprint_done")
-		return
-
-	var closest := GameRegistry.resolve_timeout(game_type, _active_word_entry, _peer_best_attempts, _round_is_boss)
-	if not closest.is_empty():
-		var win_pid := int(closest["peer_id"])
-		var pts := int(closest["points"])
-		if players.has(win_pid):
-			players[win_pid]["score"] = int(players[win_pid].get("score", 0)) + pts
-			var solved_arr: Array = players[win_pid].get("solved_words", [])
-			solved_arr.append("%s (%d)" % [str(_active_word_entry.get("word", "")), int(closest["value"])])
-			players[win_pid]["solved_words"] = solved_arr
-			_sync_player_to_roster(win_pid)
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	var res := active_mod.resolve_timeout(_active_word_entry, players, _peer_best_attempts, _round_state, _round_is_boss)
+	if res.is_empty():
 		for pid: int in players.keys():
 			players[pid]["streak"] = 0
-		_broadcast_round_finished(win_pid, str(players.get(win_pid, {}).get("name", "Player")), pts, str(closest["reason"]))
+		_broadcast_round_finished(0, "Time Up", 0, "timeout")
 		return
 
+	var win_pid := int(res.get("peer_id", 0))
+	var pts := int(res.get("points", 0))
+	if not bool(res.get("already_scored", false)) and win_pid > 0 and players.has(win_pid):
+		players[win_pid]["score"] = int(players[win_pid].get("score", 0)) + pts
+		var solved_arr: Array = players[win_pid].get("solved_words", [])
+		solved_arr.append(str(res.get("solved_label", str(_active_word_entry.get("word", "")))))
+		players[win_pid]["solved_words"] = solved_arr
+		_sync_player_to_roster(win_pid)
+
+	var keep_streak := bool(res.get("keep_winner_streak", false))
 	for pid: int in players.keys():
-		players[pid]["streak"] = 0
-	_broadcast_round_finished(0, "Time Up", 0, "timeout")
+		if not keep_streak or pid != win_pid or win_pid == 0:
+			players[pid]["streak"] = 0
+			_sync_player_to_roster(pid)
+	var win_name := str(res.get("winner_name", str(players.get(win_pid, {}).get("name", "Player"))))
+	_broadcast_round_finished(win_pid, win_name, pts, str(res.get("reason", "timeout")))
 
 
 func _broadcast_round_finished(winner_id: int, winner_name: String, points: int, reason: String) -> void:
 	if _active_transport != null:
 		_active_transport.set_round_monitor_active(false)
-	var round_entry := _active_word_entry.duplicate(true)
-	if GameRegistry.resolve_round_game_id(host_settings, round_entry) == "grid_hunt":
-		var full_stats := _sprint_board_stats.duplicate(true)
-		for pid: int in players.keys():
-			if not full_stats.has(pid):
-				full_stats[pid] = {"name": str(players[pid].get("name", "Player")), "words": [], "points": 0}
-		round_entry["board_stats"] = full_stats
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	var round_entry := active_mod.finalize_round_entry(_active_word_entry, players, _round_state)
 	var scores := {}
 	var streaks := {}
 	var hearts := {}
@@ -934,19 +808,18 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 	if float(_peer_lockout_left.get(sender, 0.0)) > 0.0:
 		return
 	var game_type := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
-	if GameRegistry.is_multi_claim(game_type):
-		_server_handle_grid_claim(sender, guess)
+	var active_mod := GameRegistry.get_module(game_type)
+	if active_mod.uses_multi_claim():
+		_server_handle_game_action(sender, {"kind": "grid_claim", "payload": guess})
 		return
 	var target := str(_active_word_entry.get("word", "")).to_upper()
 	var clean_guess := guess.strip_edges()
-	var vres := GameRegistry.validate_submission(game_type, _active_word_entry, clean_guess)
+	var vres := active_mod.validate_submission(_active_word_entry, clean_guess)
 	var is_correct := bool(vres.get("ok", false))
 	var p_rec: Dictionary = players[sender]
 
-	if not is_correct and game_type == "math_forge" and bool(_active_word_entry.get("allow_closest", false)):
-		var closest_check := MathForgeLogic.score_closest_timeout(_active_word_entry, clean_guess, _round_is_boss)
-		if bool(closest_check["ok"]):
-			_peer_best_attempts[sender] = clean_guess
+	if not is_correct and active_mod.should_track_fallback_attempt(_active_word_entry, clean_guess, _round_is_boss):
+		_peer_best_attempts[sender] = clean_guess
 
 	if is_correct:
 		_round_resolved = true
@@ -995,56 +868,15 @@ func _server_handle_game_action(sender: int, action: Dictionary) -> void:
 	var kind := str(action.get("kind", ""))
 	if kind == "best_attempt":
 		_peer_best_attempts[sender] = str(action.get("payload", ""))
-	elif kind == "grid_claim":
-		_server_handle_grid_claim(sender, str(action.get("payload", "")))
-
-
-func _server_handle_grid_claim(sender: int, path_csv: String) -> void:
-	if not _round_active or _round_resolved or not players.has(sender):
 		return
-	var path := GridHuntLogic.parse_path_csv(path_csv)
-	var grid_raw: Variant = _active_word_entry.get("grid", [])
-	var grid: Array = grid_raw if grid_raw is Array else []
-	var vres := GridHuntLogic.validate_path(grid, path)
-	if not bool(vres["ok"]):
-		_broadcast_game_event({"kind": "grid_rejected", "peer_id": sender, "reason": str(vres["reason"])})
+	var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+	var res := active_mod.handle_peer_action(sender, action, _active_word_entry, _round_state, players, _round_is_boss)
+	if res.is_empty():
 		return
-	var word_up := str(vres["word"]).to_upper()
-	if _claimed_grid_words.has(word_up):
-		_broadcast_game_event({"kind": "grid_rejected", "peer_id": sender, "reason": "'%s' already claimed!" % word_up})
-		return
-
-	_claimed_grid_words[word_up] = sender
-	var hit_bonus := GridHuntLogic.path_hits_bonus(path, int(_active_word_entry.get("bonus_idx", -1)))
-	var pts := GridHuntLogic.score_word(word_up.length(), hit_bonus)
-	var p_rec: Dictionary = players[sender]
-	p_rec["score"] = int(p_rec.get("score", 0)) + pts
-	var next_streak := int(p_rec.get("streak", 0)) + 1
-	p_rec["streak"] = next_streak
-	p_rec["best_streak"] = maxi(int(p_rec.get("best_streak", 0)), next_streak)
-	var solved_arr: Array = p_rec.get("solved_words", [])
-	solved_arr.append(word_up)
-	p_rec["solved_words"] = solved_arr
-	var b_rec: Dictionary = _sprint_board_stats.get(sender, {"name": str(p_rec.get("name", "Player")), "words": [], "points": 0})
-	var b_words: Array = b_rec.get("words", [])
-	b_words.append(word_up)
-	b_rec["words"] = b_words
-	b_rec["points"] = int(b_rec.get("points", 0)) + pts
-	b_rec["name"] = str(p_rec.get("name", "Player"))
-	_sprint_board_stats[sender] = b_rec
-	_sync_player_to_roster(sender)
-
-	var scores := {}
-	for pid: int in players.keys():
-		scores[pid] = int(players[pid].get("score", 0))
-	_broadcast_game_event({
-		"kind": "grid_claim",
-		"word": word_up,
-		"owner_id": sender,
-		"owner_name": str(p_rec.get("name", "Player")),
-		"points": pts,
-		"scores": scores,
-	})
+	if bool(res.get("persist_stats", false)):
+		_sync_player_to_roster(sender)
+	if res.has("broadcast_event") and res["broadcast_event"] is Dictionary:
+		_broadcast_game_event(res["broadcast_event"] as Dictionary)
 
 
 func _server_handle_skip(sender: int) -> void:
@@ -1312,13 +1144,11 @@ func _handle_client_packet(payload: Dictionary) -> void:
 
 
 func _handle_client_game_event(event: Dictionary) -> void:
-	if str(event.get("kind", "")) == "grid_claim":
-		var sc_raw: Variant = event.get("scores", {})
-		if sc_raw is Dictionary:
-			var sc := _normalize_int_map(sc_raw)
-			for pid: int in sc.keys():
-				if players.has(pid):
-					players[pid]["score"] = sc[pid]
+	if event.has("scores") and event["scores"] is Dictionary:
+		var sc := _normalize_int_map(event["scores"])
+		for pid: int in sc.keys():
+			if players.has(pid):
+				players[pid]["score"] = sc[pid]
 	game_event_received.emit(event)
 
 

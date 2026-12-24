@@ -177,16 +177,21 @@ func _update_progress_strip() -> void:
 	_progress_lbl.text = "  ".join(tokens)
 
 
-func _on_trigger_solo_hint() -> void:
+func can_use_solo_hint() -> bool:
+	return super.can_use_solo_hint() and not _is_watching
+
+
+func _on_trigger_solo_hint() -> bool:
 	if _is_watching or _taps.size() >= _expected.size():
-		_hint_used = false
-		return
+		return false
 	var next_pad := _expected[_taps.size()]
 	if next_pad >= 0 and next_pad < _pad_btns.size():
 		var pdef: Dictionary = PatternSparkLogic.PAD_DEFS[next_pad]
 		spawn_pulse_ring(_pad_btns[next_pad], Color(1.0, 0.88, 0.25))
 		sfx_requested.emit(pdef["sfx"] as StringName, 0.0)
 		banner_requested.emit("Hint step #%d: %s %s (%s)" % [_taps.size() + 1, str(pdef["symbol"]), str(pdef["name"]), str(pdef["note"])])
+		return true
+	return false
 
 
 func on_round_finished(_won: bool, _entry_data: Dictionary) -> void:

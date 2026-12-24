@@ -113,7 +113,8 @@ func _initialize() -> void:
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
 		ui._on_start_pressed()
 		await process_frame
-		ui._apply_wf_hint_tier(2)
+		if ui._active_board is WordForgeBoard:
+			(ui._active_board as WordForgeBoard).apply_hint_tier(2)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
 		ui._on_skip_pressed()

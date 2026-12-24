@@ -41,6 +41,7 @@ func _initialize() -> void:
 		"test_reconnect_and_deferred_save",
 		"test_match_transport_and_unified_session",
 		"test_profile_store_and_play_games_port",
+		"test_game_module_and_all_arcade_boards",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -220,14 +221,16 @@ func test_hint_quit_and_join_clear() -> bool:
 	assert_true(scene.quit_match_button.disabled, "Quit button disabled while timer is running")
 
 	# Keyboard typing selects even the 1st focused tile and removes its letter from tilebank
-	var first_tile_btn: Button = scene._tiles[0]["btn"] as Button
+	var ana_board := scene._active_board as AnagramBoard
+	assert_true(ana_board != null, "Word Anagram mounts AnagramBoard inside MiniGameMount")
+	var first_tile_btn: Button = ana_board.get_tile_state(0)["btn"] as Button
 	assert_true(first_tile_btn.has_focus(), "1st tile starts with focus")
-	var tile0_letter: String = str(scene._tiles[0]["letter"])
+	var tile0_letter: String = str(ana_board.get_tile_state(0)["letter"])
 	var tile0_ev := InputEventKey.new()
 	tile0_ev.pressed = true
 	tile0_ev.unicode = tile0_letter.unicode_at(0)
 	scene._unhandled_input(tile0_ev)
-	assert_true(bool(scene._tiles[0]["used"]), "Keyboard typing marks 1st tile used")
+	assert_true(bool(ana_board.get_tile_state(0)["used"]), "Keyboard typing marks 1st tile used")
 	assert_true(first_tile_btn.disabled, "1st tile disabled after keyboard select")
 	assert_eq(first_tile_btn.text, "", "1st tile letter removed from tilebank")
 	assert_true(not first_tile_btn.has_focus(), "Focus cleared from used 1st tile")
@@ -236,7 +239,7 @@ func test_hint_quit_and_join_clear() -> bool:
 	bs_ev.pressed = true
 	bs_ev.keycode = KEY_BACKSPACE
 	scene._unhandled_input(bs_ev)
-	assert_eq(scene._current_guess(), "", "Backspace removes last typed letter")
+	assert_eq(ana_board.get_submission_payload(), "", "Backspace removes last typed letter")
 	assert_eq(first_tile_btn.text, tile0_letter, "Backspace restores 1st tile letter to tilebank")
 
 	scene._unhandled_input(tile0_ev)
@@ -244,35 +247,35 @@ func test_hint_quit_and_join_clear() -> bool:
 	del_ev.pressed = true
 	del_ev.keycode = KEY_DELETE
 	scene._unhandled_input(del_ev)
-	assert_eq(scene._current_guess(), "", "Delete removes last typed letter")
+	assert_eq(ana_board.get_submission_payload(), "", "Delete removes last typed letter")
 
 	# 1st auto-assist reveals with circle animation; 2nd auto-assist does NOT animate; manual Hint DOES animate
 	var mp_s: Node = root.get_node("MatchSession")
 	mp_s.call("tick", 3.4)
-	assert_true(scene.hint_row.visible, "Hint row with 'Hint:' prefix shown on auto-assist")
-	assert_eq(scene._current_guess(), "", "Auto-assist does not insert letter into answer slots")
-	var rings_after_first := _count_hint_rings(scene.hint_letters_flow)
+	assert_true(ana_board.get_hint_row_visible(), "Hint row with 'Hint:' prefix shown on auto-assist")
+	assert_eq(ana_board.get_submission_payload(), "", "Auto-assist does not insert letter into answer slots")
+	var rings_after_first := ana_board.get_hint_ring_count()
 	assert_eq(rings_after_first, 1, "1st revealed letter spawns circle animation")
 
 	mp_s.call("tick", 3.4)
-	var rings_after_second := _count_hint_rings(scene.hint_letters_flow)
+	var rings_after_second := ana_board.get_hint_ring_count()
 	assert_eq(rings_after_second, 1, "2nd auto-assist letter does not spawn extra circle animation")
 
 	scene._on_hint_pressed()
-	var rings_after_manual := _count_hint_rings(scene.hint_letters_flow)
+	var rings_after_manual := ana_board.get_hint_ring_count()
 	assert_eq(rings_after_manual, 2, "Manual Hint click always spawns circle animation")
 
 	# Wrong check triggers 2.0s lockout; skipping enables Quit -> Setup; Endless Finish opens Summary
-	var target_w: String = scene._target_word
+	var target_w: String = str(scene._current_entry.get("word", "")).to_upper()
 	for k: int in range(target_w.length()):
 		var reverse_ch: String = target_w.substr(target_w.length() - 1 - k, 1)
-		var t_idx: int = scene._find_unused_tile_for(reverse_ch)
+		var t_idx: int = ana_board.find_unused_tile_for(reverse_ch)
 		if t_idx != -1:
-			scene._on_tile_clicked(t_idx)
-	if scene._current_guess() == target_w and scene._slots.size() >= 2:
-		scene._on_slot_clicked(0)
-		scene._on_tile_clicked(scene._find_unused_tile_for(target_w.substr(0, 1)))
-	if scene._current_guess() != target_w:
+			ana_board.click_tile(t_idx)
+	if ana_board.get_submission_payload() == target_w and ana_board.get_slot_count() >= 2:
+		ana_board.click_slot(0)
+		ana_board.click_tile(ana_board.find_unused_tile_for(target_w.substr(0, 1)))
+	if ana_board.get_submission_payload() != target_w:
 		scene._on_check_pressed()
 		assert_true(is_equal_approx(float(scene._lockout_left), 2.0), "Wrong check enforces 2.0s lockout")
 		assert_true(scene.check_button.disabled, "Check button disabled during 2.0s lockout")
@@ -324,14 +327,15 @@ func test_five_word_solo_loop() -> bool:
 
 	# Solve all 5 words by clicking matching tiles in order
 	for round_i: int in range(5):
-		var target: String = scene._target_word
+		var target: String = str(scene._current_entry.get("word", "")).to_upper()
+		var ana_b := scene._active_board as AnagramBoard
 		for k: int in range(target.length()):
 			var needed: String = target.substr(k, 1)
-			if str(scene._slots[k]["letter"]) == needed:
+			if ana_b.get_slot_letter(k) == needed:
 				continue
-			var tile_idx: int = scene._find_unused_tile_for(needed)
+			var tile_idx: int = ana_b.find_unused_tile_for(needed)
 			if tile_idx != -1:
-				scene._on_tile_clicked(tile_idx)
+				ana_b.click_tile(tile_idx)
 		scene._on_check_pressed()
 		assert_true(scene.feedback_side.visible, "Merged FeedbackSide in CluePanel visible after solving word %d" % (round_i + 1))
 		assert_true(scene.next_word_button.visible, "NextWordButton visible below tiles after solving word %d" % (round_i + 1))
@@ -560,7 +564,8 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(scene.hint_button.disabled, "Hint button disabled in multiplayer mode")
 	scene._on_hint_pressed()
 	assert_eq(int(mp_session.call("get_revealed_count")), 0, "Hint press ignored in multiplayer mode")
-	assert_true(not scene.hint_row.visible, "Hint row not triggered in multiplayer mode")
+	var mp_board := scene._active_board as AnagramBoard
+	assert_true(mp_board != null and not mp_board.get_hint_row_visible(), "Hint row not triggered in multiplayer mode")
 
 	mp_session.call("leave_room")
 	lb_ui.queue_free()
@@ -1137,7 +1142,7 @@ func test_word_formation_hub_mode() -> bool:
 	await process_frame
 	(scene._hub_play_buttons["word_formation"] as Button).pressed.emit()
 	await process_frame
-	assert_eq(scene._game_type, scene.GameType.WORD_FORMATION, "Word Forge hub card selects WORD_FORMATION")
+	assert_eq(scene._game_id, "word_formation", "Word Forge hub card selects word_formation module")
 	assert_true(not scene.auto_assist_cell.visible, "Word Forge hides Auto-Assist Letters setup filter")
 	assert_eq(scene._cefr_items, ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
 	assert_true(not scene.get_cefr_selection().has("A1"), "Switching to Word Forge strips A1 from selection")
@@ -1147,7 +1152,6 @@ func test_word_formation_hub_mode() -> bool:
 		wf_timer_ids.append(scene.timer_duration_option.get_item_id(i))
 	assert_eq(wf_timer_ids, [30, 45, 60], "Word Forge offers 30s, 45s, 60s timers")
 	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 45, "Word Forge defaults to 45s timer")
-	var match_script: Script = load("res://network/match_session.gd")
 	var wf_settings: Dictionary = scene._gather_settings()
 	assert_eq(str(wf_settings.get("game_type", "")), "word_formation", "Settings serialize game_type word_formation")
 	assert_true(mp_session.format_settings_summary(wf_settings).begins_with("Word Forge"), "Settings summary identifies Word Forge")
@@ -1155,35 +1159,36 @@ func test_word_formation_hub_mode() -> bool:
 	# 2. Start Solo Word Forge round: prominent cursor, yellow [STEM] beside ______, prompt text above box
 	scene._on_start_pressed()
 	await process_frame
-	assert_true(scene.word_forge_box.visible and not scene.tile_bank_frame.visible, "Word Forge shows typed box and hides tile bank")
-	assert_true(not scene.answer_slots_flow.visible and not scene.hint_row.visible, "Word Forge hides Anagram slot and hint letter rows")
-	assert_true(not scene.secondary_clue_label.visible and not scene.word_forge_hint_label.visible, "POS stays hidden initially before hint or 25% time")
+	var wf_board := scene._active_board as WordForgeBoard
+	assert_true(scene.mini_game_mount.visible and wf_board != null, "Word Forge mounts WordForgeBoard inside MiniGameMount")
+	var wf_input: LineEdit = wf_board.get_input_line_edit()
+	assert_true(not scene.secondary_clue_label.visible and not wf_board.is_hint_visible(), "POS stays hidden initially before hint or 25% time")
 	assert_true(scene.sentence_clue_rich.visible and not scene.definition_label.visible, "Word Forge renders sentence clue via RichTextLabel")
 	var cur_stem_up := str(scene._current_entry.get("stem", "")).to_upper()
 	assert_true(scene.sentence_clue_rich.text.contains("______ [b][color=#FFD166][%s][/color][/b]" % cur_stem_up), "Sentence shows uppercase yellow bracketed root word beside blank")
-	assert_eq(scene.word_forge_input.placeholder_text, "", "Typing box clears placeholder so blinking caret is immediately visible")
-	assert_true(scene.word_forge_input.caret_blink and scene.word_forge_input.caret_force_displayed, "Word Forge input enables prominent blinking cursor")
-	assert_true(scene.word_forge_input.custom_minimum_size.y >= 72.0, "Word Forge input uses larger hero minimum height")
-	assert_true(scene.word_forge_input.has_focus(), "Word Forge input grabs focus cleanly at turn start")
+	assert_eq(wf_input.placeholder_text, "", "Typing box clears placeholder so blinking caret is immediately visible")
+	assert_true(wf_input.caret_blink and wf_input.caret_force_displayed, "Word Forge input enables prominent blinking cursor")
+	assert_true(wf_input.custom_minimum_size.y >= 72.0, "Word Forge input uses larger hero minimum height")
+	assert_true(wf_input.has_focus(), "Word Forge input grabs focus cleanly at turn start")
 
 	# 3. Solo Hint clickable ONCE for Part of Speech only; timed hints reveal Affix (50%) & Pattern (75%)
 	assert_true(not scene.hint_button.disabled, "Solo Hint starts enabled in Word Forge")
 	scene._on_hint_pressed()
 	assert_eq(int(mp_session.call("get_wf_hint_tier")), 1, "Single Solo Hint unlocks Tier 1 Part of Speech")
-	assert_true(scene.word_forge_hint_label.visible and scene.word_forge_hint_label.text.contains("Part of speech:"), "Tier 1 displays target Part of Speech")
+	assert_true(wf_board.is_hint_visible() and wf_board.get_hint_text().contains("Part of speech:"), "Tier 1 displays target Part of Speech")
 	assert_true(scene.hint_button.disabled, "Solo Hint disables immediately after showing Part of Speech (1 click max)")
 	scene._on_hint_pressed()
 	assert_eq(int(mp_session.call("get_wf_hint_tier")), 1, "Extra Solo Hint click ignored once POS is shown")
-	assert_true(scene.word_forge_input.has_focus(), "Focus returns to Word Forge input after clicking Hint")
+	assert_true(wf_input.has_focus(), "Focus returns to Word Forge input after clicking Hint")
 
 	var wf_total := float(mp_session.call("get_round_total_time"))
 	mp_session.call("tick", wf_total * 0.52)
 	assert_eq(int(mp_session.call("get_wf_hint_tier")), 2, "Crossing 50% elapsed auto-unlocks Tier 2 Affix hint")
-	assert_true(scene.word_forge_hint_label.text.contains("Affix:"), "Tier 2 displays Affix hint")
+	assert_true(wf_board.get_hint_text().contains("Affix:"), "Tier 2 displays Affix hint")
 
 	mp_session.call("tick", wf_total * 0.26)
 	assert_eq(int(mp_session.call("get_wf_hint_tier")), 3, "Crossing 75% elapsed auto-unlocks Tier 3 Pattern hint")
-	assert_true(scene.word_forge_hint_label.text.contains("Pattern:"), "Tier 3 displays Pattern hint")
+	assert_true(wf_board.get_hint_text().contains("Pattern:"), "Tier 3 displays Pattern hint")
 
 	# 4. Alias matching & wrong guess 2.0s lockout
 	var alias_entry := {
@@ -1201,12 +1206,14 @@ func test_word_formation_hub_mode() -> bool:
 		"ipa": "/ˈhjuːmərəs/",
 		"boss_eligible": false,
 	}
-	assert_true(match_script.is_word_formation_guess_correct(alias_entry, "  HUMOUROUS "), "Accepts case-insensitive accepted variant")
-	assert_true(not match_script.is_word_formation_guess_correct(alias_entry, "humor"), "Rejects unformed root stem")
+	assert_true(bool(GameRegistry.validate_submission("word_formation", alias_entry, "  HUMOUROUS ")["ok"]), "Accepts case-insensitive accepted variant")
+	assert_true(not bool(GameRegistry.validate_submission("word_formation", alias_entry, "humor")["ok"]), "Rejects unformed root stem")
 
 	var alias_q: Array[Dictionary] = [alias_entry]
 	mp_session.call("start_solo_match", alias_q, wf_settings)
-	scene.word_forge_input.text = "humorless"
+	wf_board = scene._active_board as WordForgeBoard
+	wf_input = wf_board.get_input_line_edit()
+	wf_input.text = "humorless"
 	scene._on_check_pressed()
 	assert_true(scene._lockout_left > 0.0 and scene.check_button.disabled, "Wrong Word Forge answer triggers 2s lockout")
 	# Lockout blocks premature submission cleanly inside MatchSession
@@ -1215,7 +1222,7 @@ func test_word_formation_hub_mode() -> bool:
 	mp_session.call("tick", 2.1)
 	scene._process(2.1)
 	assert_true(not scene.check_button.disabled, "Lockout clears automatically after 2.1s")
-	scene.word_forge_input.text = "Humourous"
+	wf_input.text = "Humourous"
 	scene._on_check_pressed()
 	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Correct Word Forge answer scores points and shows feedback")
 	assert_true(scene.example_rich_label.text.contains("Drop final inflection"), "Feedback shows grammar note")
@@ -1537,7 +1544,7 @@ func test_polish_kb_and_family_medley() -> bool:
 	scene.how_to_play_panel.close_btn.pressed.emit()
 
 	# 5. MP SparkGrid per-board summary with leaver & MP Medley per-round timer routing
-	var mp_sum: Dictionary = main_script.format_grid_board_summary({
+	var mp_sum: Dictionary = GridHuntModule.format_grid_board_summary({
 		"board_stats": {
 			1: {"name": "Alice", "words": ["STAR", "PLAN"], "points": 180},
 			2: {"name": "Bob", "words": ["CAT"], "points": 40},
@@ -1760,5 +1767,106 @@ func test_profile_store_and_play_games_port() -> bool:
 	assert_eq(str(fake.call_log[fake.call_log.size() - 1].get("op", "")), "show_leaderboards", "Pending action dispatches through PlayGamesPort")
 
 	bridge.queue_free()
+	await process_frame
+	return true
+
+
+func test_game_module_and_all_arcade_boards() -> bool:
+	var mod_script: Variant = load("res://games/game_module.gd")
+	var ana_board_script: Variant = load("res://games/anagram_board.gd")
+	var wf_board_script: Variant = load("res://games/word_forge_board.gd")
+	assert_true(mod_script != null, "GameModule script exists")
+	assert_true(ana_board_script != null, "AnagramBoard script exists")
+	assert_true(wf_board_script != null, "WordForgeBoard script exists")
+	if mod_script == null or ana_board_script == null or wf_board_script == null:
+		return false
+
+	# All 6 modes resolve polymorphic GameModule instances
+	var reg_script: Script = load("res://games/game_registry.gd")
+	for gid: String in ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"]:
+		var mod: Variant = reg_script.call("get_module", gid)
+		assert_true(mod != null and str(mod.get_id()) == gid, "GameRegistry returns GameModule for %s" % gid)
+
+	# Standalone AnagramBoard test (no main.tscn)
+	var ana_board: ArcadeBoardBase = (ana_board_script as Script).new()
+	root.add_child(ana_board)
+	await process_frame
+	var ana_entry := {
+		"id": "t_star",
+		"word": "STAR",
+		"cefr": "A1",
+		"topic": "Sky",
+		"definition": "Bright night light",
+		"example": "A bright star shines.",
+		"scrambled": ["R", "A", "T", "S"],
+	}
+	ana_board.setup_round(ana_entry, false, {"game_type": "anagram"})
+	var ev_s := InputEventKey.new()
+	ev_s.pressed = true
+	ev_s.unicode = "S".unicode_at(0)
+	assert_true(ana_board.handle_key_input(ev_s), "AnagramBoard accepts keyboard letter input")
+	ana_board.on_server_event({"kind": "reveal_letter", "slot_index": 2, "letter": "A", "animate": true})
+	assert_true(ana_board.get_hint_row_visible(), "AnagramBoard reveals hint row via on_server_event")
+	var bs := InputEventKey.new()
+	bs.pressed = true
+	bs.keycode = KEY_BACKSPACE
+	assert_true(ana_board.handle_key_input(bs), "AnagramBoard removes last slot via Backspace")
+	assert_eq(ana_board.get_submission_payload(), "", "Cleared slot produces empty payload")
+	ana_board.queue_free()
+
+	# Standalone WordForgeBoard test (no main.tscn)
+	var wf_board: ArcadeBoardBase = (wf_board_script as Script).new()
+	root.add_child(wf_board)
+	await process_frame
+	var wf_entry := {
+		"id": "t_wf_comfort",
+		"stem": "COMFORT",
+		"word": "comfortable",
+		"cefr": "B1",
+		"topic": "Home",
+		"target_pos": "adjective",
+		"prefix_hint": "",
+		"suffix_hint": "-able",
+		"sentence": "This chair is very ______.",
+		"grammar_note": "Add -able to form an adjective.",
+	}
+	wf_board.setup_round(wf_entry, false, {"game_type": "word_formation"})
+	wf_board.on_server_event({"kind": "hint_tier", "tier": 1})
+	assert_true(wf_board.get_hint_text().contains("Part of speech: adjective"), "WordForgeBoard displays tier 1 hint via on_server_event")
+	wf_board.get_input_line_edit().text = "comfortable"
+	assert_eq(wf_board.get_submission_payload(), "comfortable", "WordForgeBoard exposes trimmed submission payload")
+	wf_board.queue_free()
+
+	# Standalone module turn-rule & formatting verification (no main.tscn)
+	var ana_mod := GameRegistry.get_module("anagram")
+	var ana_hs := ana_mod.create_hint_state(ana_entry, true, 20.0, "random", true)
+	var rev1 := ana_mod.request_manual_hint(ana_hs, ana_entry, 0)
+	assert_true(bool(rev1["ok"]), "AnagramModule grants manual hint below 50% cap")
+	var wf_mod := GameRegistry.get_module("word_formation")
+	assert_true(wf_mod.format_summary_desc(wf_entry).contains("[COMFORT] Add -able"), "WordForgeModule formats non-Medley summary description cleanly")
+	var mf_mod := GameRegistry.get_module("math_forge")
+	assert_true(mf_mod.format_summary_desc({"target": 24, "numbers": [2, 3, 4, 6], "solution": "(6 - 2) * 3"}).contains("Solution:"), "MathForgeModule formats summary description cleanly")
+	var gh_mod := GameRegistry.get_module("grid_hunt")
+	var gh_entry := {"grid": ["S", "T", "A", "R", "P", "L", "E", "N", "C", "O", "I", "D", "B", "A", "G", "S"], "bonus_idx": 2}
+	var gh_players := {1: {"name": "Alice", "score": 0, "streak": 0, "best_streak": 0, "solved_words": []}}
+	var gh_state := gh_mod.create_round_state(gh_entry, gh_players, false)
+	var claim_ok := gh_mod.handle_peer_action(1, {"kind": "grid_claim", "payload": "0,1,2,3"}, gh_entry, gh_state, gh_players, false)
+	assert_true(bool(claim_ok.get("accepted", false)) and int(gh_players[1]["score"]) == 140, "GridHuntModule owns multi-claim validation & bonus scoring")
+	var claim_dup := gh_mod.handle_peer_action(1, {"kind": "grid_claim", "payload": "0,1,2,3"}, gh_entry, gh_state, gh_players, false)
+	assert_true(not bool(claim_dup.get("accepted", true)), "GridHuntModule rejects duplicate word claim")
+
+	# PatternSparkBoard never consumes hint while watching
+	var ps_board := PatternSparkBoard.new()
+	root.add_child(ps_board)
+	ps_board.setup_round({"sequence": [0, 1, 2, 3], "pad_count": 4, "watch_step_sec": 0.3}, false, {"game_type": "pattern_spark"})
+	assert_true(not ps_board.can_use_solo_hint() and not ps_board.trigger_solo_hint(), "PatternSparkBoard blocks solo hint during Watch phase")
+	ps_board.queue_free()
+
+	# Deleted shallow glue checks
+	var main_script: Script = load("res://main.gd")
+	var match_script: Script = load("res://network/match_session.gd")
+	assert_true(not ("GameType" in main_script.get_script_constant_map()), "enum GameType deleted from main.gd")
+	assert_true(not main_script.has_method("game_type_to_id"), "game_type_to_id deleted from main.gd")
+	assert_true(not match_script.has_method("is_word_formation_guess_correct"), "Duplicate is_word_formation_guess_correct deleted from MatchSession")
 	await process_frame
 	return true
