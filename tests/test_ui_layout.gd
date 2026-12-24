@@ -102,7 +102,7 @@ func _initialize() -> void:
 		await process_frame
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
-		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		ui._on_skip_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
 
@@ -115,7 +115,7 @@ func _initialize() -> void:
 		ui._apply_wf_hint_tier(2)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
-		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		ui._on_skip_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
@@ -137,7 +137,7 @@ func _initialize() -> void:
 				pboard._finish_watch_phase(pboard._watch_token)
 				await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
-			ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+			ui._on_skip_pressed()
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
@@ -151,6 +151,7 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SummaryView")
 
+		root.get_node("MatchSession").call("leave_room")
 		vp.queue_free()
 		await process_frame
 
