@@ -444,16 +444,43 @@ func test_word_book_and_settings_panels() -> bool:
 	root.add_child(scene)
 	await process_frame
 
-	# Open My Word Book (chunked pagination: 40 per page)
+	# Open Word Book (unified catalog across Word Anagram, Word Forge & Collocations; chunked pagination: 40 per page)
 	scene._on_word_book_pressed()
 	await process_frame
 	assert_true(scene.word_book_panel.visible, "WordBookPanel opens")
-	assert_true(scene.word_book_panel.count_label.text.find("500") != -1, "WordBookPanel reports 500 total words")
+	assert_true(scene.word_book_panel.count_label.text.find("1322") != -1, "WordBookPanel reports 1322 deduplicated words across all 3 rich games")
 	assert_eq(scene.word_book_panel.list_vbox.get_child_count(), 40, "WordBookPanel loads first 40 words initially")
 	assert_true(scene.word_book_panel.load_more_btn.visible, "WordBookPanel shows Load More button")
 	scene.word_book_panel.load_more_btn.pressed.emit()
 	await process_frame
 	assert_eq(scene.word_book_panel.list_vbox.get_child_count(), 80, "Load More appends next 40 words")
+
+	# Filter by game: Word Forge & Collocations
+	scene.word_book_panel.select_game_filter("word_formation")
+	await process_frame
+	assert_true(scene.word_book_panel.count_label.text.find("554 matching") != -1, "Word Forge filter reports 554 matching items")
+	scene.word_book_panel.select_game_filter("collocations")
+	await process_frame
+	assert_true(scene.word_book_panel.count_label.text.find("280 matching") != -1, "Collocations filter reports 280 matching partnerships")
+
+	# Search & merged multi-game card check (no mastery/status text)
+	scene.word_book_panel.search_edit.text = "make a mistake"
+	scene.word_book_panel.search_edit.text_changed.emit("make a mistake")
+	await process_frame
+	assert_eq(scene.word_book_panel.list_vbox.get_child_count(), 1, "Search narrows Collocations to 'make a mistake'")
+	var col_card_txt := _collect_label_text(scene.word_book_panel.list_vbox)
+	assert_true(col_card_txt.find("MAKE A MISTAKE") != -1, "Collocations card displays full phrase headword")
+	assert_true(col_card_txt.find("Solved") == -1, "Word Book card omits Solved/mastery counter")
+
+	scene.word_book_panel.select_game_filter("all")
+	scene.word_book_panel.search_edit.text = "resilience"
+	scene.word_book_panel.search_edit.text_changed.emit("resilience")
+	await process_frame
+	assert_eq(scene.word_book_panel.list_vbox.get_child_count(), 1, "Overlapping word 'resilience' deduplicated into 1 merged card")
+	var merged_txt := _collect_label_text(scene.word_book_panel.list_vbox)
+	assert_true(merged_txt.find("Word Anagram") != -1 and merged_txt.find("Word Forge") != -1, "Merged card shows both Word Anagram and Word Forge badges")
+	assert_true(merged_txt.find("[RESILIENT]") != -1, "Merged card includes Word Forge stem details")
+
 	scene.word_book_panel.close_btn.pressed.emit()
 	await process_frame
 	assert_true(not scene.word_book_panel.visible, "WordBookPanel closes")
@@ -1897,11 +1924,20 @@ func test_word_bank_and_modal_focus() -> bool:
 	assert_true((bank.get_recent_ids() as Array).size() == 5, "WordBank tracks recent selected word IDs")
 	assert_true((bank.get_topics() as Array).has("Review Missed"), "WordBank builds topic list with Review Missed")
 
-	# Nested modal focus restoration + WordBank WordBook filtering
+	# Nested modal focus restoration + WordBank unified WordBook filtering
 	var book_bank := WordBank.new()
 	book_bank.load_default_banks()
-	assert_true(book_bank.filter_word_book_entries("B1", 0, {}).size() > 0, "WordBank filters WordBook entries by CEFR")
-	assert_eq(book_bank.filter_word_book_entries("All", 1, {str(book_bank.get_anagram_bank()[0]["id"]): {"seen": 1, "solved": 1, "missed": 0}}).size(), 1, "WordBank filters WordBook mastered entries")
+	assert_eq(book_bank.get_word_book_total_count(), 1322, "WordBank deduplicates 500 Anagram + 554 Word Forge + 280 Collocations into 1322 entries")
+	assert_eq(book_bank.filter_word_book_entries("All", "anagram", "").size(), 500, "WordBank filters WordBook entries for Word Anagram (500)")
+	assert_eq(book_bank.filter_word_book_entries("All", "word_formation", "").size(), 554, "WordBank filters WordBook entries for Word Forge (554)")
+	assert_eq(book_bank.filter_word_book_entries("All", "collocations", "").size(), 280, "WordBank filters WordBook entries for Collocations (280)")
+	assert_true(book_bank.filter_word_book_entries("B1", "all", "").size() > 0, "WordBank filters WordBook entries by CEFR")
+	var wf_eloquent := book_bank.filter_word_book_entries("B1", "word_formation", "eloquent")
+	assert_eq(wf_eloquent.size(), 2, "WordBank returns eloquent and eloquently for B1 Word Forge search 'eloquent'")
+	assert_true(wf_eloquent.any(func(e: Dictionary) -> bool: return str(e.get("key", "")) == "eloquent"), "WordBank includes merged 'eloquent' under Word Forge B1")
+	assert_eq(book_bank.filter_word_book_entries("B1", "anagram", "eloquent").size(), 0, "WordBank checks Word Anagram CEFR (C2, not B1) for merged word 'eloquent'")
+	assert_eq(book_bank.filter_word_book_entries("C2", "anagram", "eloquent").size(), 1, "WordBank matches merged 'eloquent' under Word Anagram C2")
+	assert_eq(book_bank.filter_word_book_entries("All", "all", "make a mistake").size(), 1, "WordBank searches Collocations by full phrase")
 
 	var bg := Control.new()
 	var opener_a := Button.new()
@@ -2116,3 +2152,12 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
+
+func _collect_label_text(root_node: Node) -> String:
+	var parts: PackedStringArray = []
+	for child: Node in root_node.find_children("*", "Label", true, false):
+		var lbl := child as Label
+		if lbl != null:
+			parts.append(lbl.text)
+	return "\n".join(parts)
