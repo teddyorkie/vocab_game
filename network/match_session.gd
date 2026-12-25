@@ -269,7 +269,7 @@ func get_local_peer_id() -> int:
 func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PORT, mode: TransportMode = TransportMode.LAN_ENET, custom_relay_url: String = "") -> Error:
 	transport_mode = mode
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
+		relay_url = RelayWakeHelper.normalize_relay_url(custom_relay_url)
 	var transport: MatchTransport = _ws_transport if mode == TransportMode.ONLINE_RELAY else _enet_transport
 	return host_with_transport(transport, player_name, settings, "", {"port": port, "relay_url": relay_url})
 
@@ -300,7 +300,7 @@ func host_with_transport(transport: MatchTransport, player_name: String, setting
 func join_room(player_name: String, code_or_address: String, mode: TransportMode = TransportMode.LAN_ENET, custom_relay_url: String = "") -> Error:
 	transport_mode = mode
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
+		relay_url = RelayWakeHelper.normalize_relay_url(custom_relay_url)
 	var transport: MatchTransport = _ws_transport if mode == TransportMode.ONLINE_RELAY else _enet_transport
 	return join_with_transport(transport, player_name, code_or_address, {"relay_url": relay_url})
 
@@ -355,9 +355,16 @@ func leave_room() -> void:
 			_enet_transport.leave_gracefully()
 
 
+func set_relay_socket_factory(factory: Callable) -> void:
+	if _relay_directory != null:
+		_relay_directory.set_socket_factory(factory)
+	if _ws_transport != null:
+		_ws_transport.set_socket_factory(factory)
+
+
 func check_relay_availability(custom_relay_url: String = "") -> Error:
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
+		relay_url = RelayWakeHelper.normalize_relay_url(custom_relay_url)
 	var err := _relay_directory.probe_relay(relay_url)
 	if err != OK:
 		relay_availability_checked.emit(false, "Relay server not available. Can only play Solo mode.")
@@ -366,7 +373,7 @@ func check_relay_availability(custom_relay_url: String = "") -> Error:
 
 func query_room_info(code: String, custom_relay_url: String = "") -> Error:
 	if not custom_relay_url.strip_edges().is_empty():
-		relay_url = WsRelayTransport.normalize_relay_url(custom_relay_url)
+		relay_url = RelayWakeHelper.normalize_relay_url(custom_relay_url)
 	var clean_code := code.strip_edges().to_upper()
 	var err := _relay_directory.query_room_info(relay_url, clean_code)
 	if err != OK:

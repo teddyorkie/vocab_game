@@ -106,6 +106,7 @@ func _run_relay_host(mp_session: Node, relay_url: String, code_file: String) -> 
 
 	var ok := bool(state["done"]) and int(state["round_wins"]) == 2 and r1_winner != 1 and r2_winner == 1
 	print("RELAY HOST summary: wins=%d r1_winner=%d r2_winner=%d done=%s" % [int(state["round_wins"]), r1_winner, r2_winner, str(state["done"])])
+	await create_timer(0.2).timeout
 	mp_session.call("leave_room")
 	await create_timer(0.1).timeout
 	quit(0 if ok else 1)

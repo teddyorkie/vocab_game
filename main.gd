@@ -968,10 +968,10 @@ func _prepare_host_lobby() -> void:
 		_relay_available = false
 		create_room_btn.disabled = true
 		room_code_label.text = "Code: Not created"
-		var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+		var norm := RelayWakeHelper.normalize_relay_url(relay_url_edit.text)
 		if not norm.is_empty():
 			relay_url_edit.text = norm
-		if not WsRelayTransport.is_local_url(relay_url_edit.text):
+		if not RelayWakeHelper.is_local_url(relay_url_edit.text):
 			lobby_status_label.text = "Connecting to cloud relay (may take up to 30s if waking)..."
 		else:
 			lobby_status_label.text = "Checking relay server..."
@@ -1308,7 +1308,7 @@ func _on_reset_relay_url_pressed() -> void:
 
 
 func _on_relay_url_submitted(_text: String) -> void:
-	var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+	var norm := RelayWakeHelper.normalize_relay_url(relay_url_edit.text)
 	if not norm.is_empty():
 		relay_url_edit.text = norm
 	Platform.profile.set_saved_relay_url(relay_url_edit.text)
@@ -1320,7 +1320,7 @@ func _on_relay_url_submitted(_text: String) -> void:
 
 
 func _on_relay_url_focus_exited() -> void:
-	var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+	var norm := RelayWakeHelper.normalize_relay_url(relay_url_edit.text)
 	if not norm.is_empty():
 		relay_url_edit.text = norm
 	Platform.profile.set_saved_relay_url(relay_url_edit.text)
@@ -1334,10 +1334,10 @@ func _refresh_transport_ui() -> void:
 	reset_relay_url_btn.visible = is_relay
 	check_room_btn.visible = is_relay
 	if is_relay:
-		var norm := WsRelayTransport.normalize_relay_url(relay_url_edit.text)
+		var norm := RelayWakeHelper.normalize_relay_url(relay_url_edit.text)
 		if norm == MatchSession.DEFAULT_RELAY_URL or norm.is_empty():
 			server_summary_label.text = "Server: Cloud Relay (Online)"
-		elif WsRelayTransport.is_local_url(norm):
+		elif RelayWakeHelper.is_local_url(norm):
 			server_summary_label.text = "Server: Local Relay"
 		else:
 			server_summary_label.text = "Server: Custom Relay"

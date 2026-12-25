@@ -525,12 +525,11 @@ func test_mp_ui_constraints() -> bool:
 	await process_frame
 
 	# 0. Relay URL normalization, legacy localhost save migration, & collapsible Advanced UI
-	var ws_cls: Script = load("res://network/ws_relay_transport.gd")
-	assert_eq(str(ws_cls.normalize_relay_url("https://vocab-game-relay-server.onrender.com/")), "wss://vocab-game-relay-server.onrender.com", "Normalizes https Render URL to wss without trailing slash")
-	assert_eq(str(ws_cls.normalize_relay_url("http://127.0.0.1:8765/")), "ws://127.0.0.1:8765", "Normalizes http localhost URL to ws")
-	assert_eq(str(ws_cls.to_http_health_url("wss://vocab-game-relay-server.onrender.com")), "https://vocab-game-relay-server.onrender.com/", "Builds Render HTTP health-check URL cleanly")
-	assert_true(bool(ws_cls.is_local_url("ws://127.0.0.1:59999")), "Detects local relay URLs")
-	assert_true(not bool(ws_cls.is_local_url("wss://vocab-game-relay-server.onrender.com")), "Detects remote Render URL as non-local")
+	assert_eq(RelayWakeHelper.normalize_relay_url("https://vocab-game-relay-server.onrender.com/"), "wss://vocab-game-relay-server.onrender.com", "Normalizes https Render URL to wss without trailing slash")
+	assert_eq(RelayWakeHelper.normalize_relay_url("http://127.0.0.1:8765/"), "ws://127.0.0.1:8765", "Normalizes http localhost URL to ws")
+	assert_eq(RelayWakeHelper.to_http_health_url("wss://vocab-game-relay-server.onrender.com"), "https://vocab-game-relay-server.onrender.com/", "Builds Render HTTP health-check URL cleanly")
+	assert_true(RelayWakeHelper.is_local_url("ws://127.0.0.1:59999"), "Detects local relay URLs")
+	assert_true(not RelayWakeHelper.is_local_url("wss://vocab-game-relay-server.onrender.com"), "Detects remote Render URL as non-local")
 
 	var migrated_legacy: Dictionary = ProfileStore.migrate_save_data({"version": 2, "settings": {"relay_url": "ws://127.0.0.1:8765"}})
 	assert_eq(str((migrated_legacy.get("settings", {}) as Dictionary).get("relay_url", "")), "wss://vocab-game-relay-server.onrender.com", "Upgrades legacy localhost relay default to Render")
@@ -555,14 +554,64 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(scene.get_node_or_null("%EmailInviteBtn") == null, "EmailInviteBtn removed")
 	assert_true(scene.create_room_btn.visible and scene.create_room_btn.text == "Create Room", "Create Room button visible with label 'Create Room'")
 
-	# 2. Entering Host Match probes relay server without auto-creating a room
+	# 2. In-process FakeRelaySocket adapter exercises RelayDirectory availability, room_info, and cold-start waking
+	var dir_events := {"avail_ok": false, "avail_msg": "", "room_info": {}, "woke_msg": ""}
+	var on_avail := func(ok: bool, msg: String) -> void:
+		dir_events["avail_ok"] = ok
+		dir_events["avail_msg"] = msg
+	var on_rinfo := func(info: Dictionary) -> void:
+		dir_events["room_info"] = info
+	var on_conn_status := func(msg: String, _is_conn: bool) -> void:
+		if msg.contains("waking up"):
+			dir_events["woke_msg"] = msg
+	mp_session.relay_availability_checked.connect(on_avail)
+	mp_session.room_info_received.connect(on_rinfo)
+	mp_session.connection_status_changed.connect(on_conn_status)
+
+	var fake_mode := {"behavior": "found"}
+	mp_session.set_relay_socket_factory(func() -> Variant:
+		return FakeRelayDirectorySocket.new(fake_mode)
+	)
+	mp_session.check_relay_availability("ws://127.0.0.1:8765")
+	await process_frame
+	await process_frame
+	assert_true(bool(dir_events["avail_ok"]), "FakeRelaySocket verifies relay availability without live port")
+
+	mp_session.query_room_info("K9X4M2", "ws://127.0.0.1:8765")
+	await process_frame
+	await process_frame
+	assert_true(bool((dir_events["room_info"] as Dictionary).get("found", false)), "FakeRelaySocket verifies room_info found")
+	assert_eq(str((dir_events["room_info"] as Dictionary).get("host_name", "")), "Dad", "FakeRelaySocket returns host metadata")
+
+	fake_mode["behavior"] = "not_found"
+	dir_events["room_info"] = {}
+	mp_session.query_room_info("ZZZZ99", "ws://127.0.0.1:8765")
+	await process_frame
+	await process_frame
+	assert_true(not bool((dir_events["room_info"] as Dictionary).get("found", true)), "FakeRelaySocket verifies room_info not found")
+
+	fake_mode["behavior"] = "closed_immediate"
+	dir_events["avail_ok"] = true
+	mp_session.check_relay_availability("wss://coldstart.example.com")
+	await process_frame
+	assert_true(str(dir_events["woke_msg"]).contains("waking up"), "Remote cold-start failure emits waking status")
+
+	mp_session.leave_room()
+	mp_session.relay_availability_checked.disconnect(on_avail)
+	mp_session.room_info_received.disconnect(on_rinfo)
+	mp_session.connection_status_changed.disconnect(on_conn_status)
+	mp_session.set_relay_socket_factory(Callable())
+
+	# Entering Host Match probes relay server without auto-creating a room (immediate connect failure / closed)
+	mp_session.set_relay_socket_factory(func() -> Variant:
+		return FakeRelayDirectorySocket.new({"behavior": "closed_immediate"})
+	)
 	scene.relay_url_edit.text = "ws://127.0.0.1:59999"
 	scene._set_play_mode(scene.PlayMode.HOST_MP)
 	assert_true(scene.filters_grid.visible, "Filter grid stays visible in Host Match")
-	var elapsed := 0.0
-	while scene.room_code_label.text == "Code: Not created" and elapsed < 4.0:
-		await create_timer(0.1).timeout
-		elapsed += 0.1
+	await process_frame
+	await process_frame
+	mp_session.set_relay_socket_factory(Callable())
 	assert_true(not bool(mp_session.get("is_mp_active")), "Host probe does not start active session on failure")
 	assert_eq(scene.room_code_label.text, "Code: Unavailable", "Host room code marks Unavailable on failure")
 	assert_true(scene.create_room_btn.disabled, "Create Room disabled when relay is unavailable")
@@ -2174,3 +2223,66 @@ func _collect_label_text(root_node: Node) -> String:
 		if lbl != null:
 			parts.append(lbl.text)
 	return "\n".join(parts)
+
+
+class FakeRelayDirectorySocket:
+	extends RefCounted
+	var _cfg: Dictionary
+	var _state := WebSocketPeer.STATE_CLOSED
+	var _inbox: Array[String] = []
+
+	func _init(cfg: Dictionary) -> void:
+		_cfg = cfg
+
+	func connect_to_url(_url: String) -> Error:
+		var beh := str(_cfg.get("behavior", "found"))
+		_state = WebSocketPeer.STATE_CLOSED if beh == "closed_immediate" else WebSocketPeer.STATE_OPEN
+		return OK
+
+	func poll() -> void:
+		pass
+
+	func get_ready_state() -> int:
+		return _state
+
+	func send_text(raw: String) -> void:
+		var parsed: Variant = JSON.parse_string(raw)
+		if not (parsed is Dictionary):
+			return
+		var msg := parsed as Dictionary
+		if str(msg.get("type", "")) == "room_info":
+			var beh := str(_cfg.get("behavior", "found"))
+			var code := str(msg.get("code", ""))
+			if beh == "found":
+				_inbox.append(JSON.stringify({
+					"type": "room_info",
+					"found": true,
+					"code": code,
+					"host_name": "Dad",
+					"player_count": 1,
+					"max_players": 4,
+					"metadata": {"game_type": "anagram", "cefr": "All"},
+				}))
+			else:
+				_inbox.append(JSON.stringify({
+					"type": "room_info",
+					"found": false,
+					"code": code,
+					"message": "Room %s not found." % code,
+				}))
+
+	func get_available_packet_count() -> int:
+		return _inbox.size()
+
+	func get_packet() -> PackedByteArray:
+		var s: String = _inbox.pop_front()
+		return s.to_utf8_buffer()
+
+	func close() -> void:
+		_state = WebSocketPeer.STATE_CLOSED
+
+	func get_close_code() -> int:
+		return 1000
+
+	func get_close_reason() -> String:
+		return ""
