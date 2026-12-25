@@ -83,10 +83,44 @@ func record_recent_id(wid: String) -> void:
 
 func record_recent_entries(entries: Array[Dictionary]) -> void:
 	for entry: Dictionary in entries:
-		record_recent_id(str(entry.get("id", "")))
+		record_recent_id(str(entry.get("source_id", entry.get("id", ""))))
 
 
-func select_words(game_id: String, count: int, settings: Dictionary, mastery_map: Dictionary = {}, strict_filter: bool = false) -> Array[Dictionary]:
+static func is_entry_needs_review(mastery_map: Dictionary, wid: String) -> bool:
+	if wid.is_empty():
+		return false
+	var rec_v: Variant = mastery_map.get(wid, {})
+	if not (rec_v is Dictionary):
+		return false
+	var rec := rec_v as Dictionary
+	return int(rec.get("missed", 0)) > int(rec.get("solved", 0))
+
+
+func select_words(
+	game_id: String,
+	count: int,
+	settings: Dictionary,
+	mastery_map: Dictionary = {},
+	strict_filter: bool = false,
+	context: Dictionary = {}
+) -> Array[Dictionary]:
+	if game_id == "collocations":
+		if _collocations_bank.is_empty():
+			_collocations_bank = CollocationsLogic.load_from_file()
+		var round_offset := int(context.get("round_offset", 0))
+		var picked_col := CollocationsLogic.select_entries(
+			_collocations_bank,
+			count,
+			settings.get("cefr", "All"),
+			str(settings.get("difficulty", "all")),
+			mastery_map,
+			_recent_ids,
+			strict_filter,
+			round_offset
+		)
+		record_recent_entries(picked_col)
+		return picked_col
+
 	var bank: Array[Dictionary] = _word_formation_bank if game_id == "word_formation" else _anagram_bank
 	var picked := select_session_words(
 		bank,

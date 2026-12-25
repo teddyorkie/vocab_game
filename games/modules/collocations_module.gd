@@ -74,33 +74,27 @@ func preserves_hearts_on_penalty() -> bool:
 
 
 func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> Array[Dictionary]:
+	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 10)) == 0))
+	var mastery_map := context.get("mastery_map", {}) as Dictionary
 	var wb: Variant = context.get("word_bank")
-	var bank: Array[Dictionary] = []
-	var recent: Array[String] = []
 	if wb is WordBank:
-		bank = (wb as WordBank).get_collocations_bank()
-		recent = (wb as WordBank).get_recent_ids()
-	elif context.has("collocations_bank") and context["collocations_bank"] is Array:
+		return (wb as WordBank).select_words("collocations", count, settings, mastery_map, is_endless, context)
+	var bank: Array[Dictionary] = []
+	if context.has("collocations_bank") and context["collocations_bank"] is Array:
 		bank = WordBank.to_typed_entries(context["collocations_bank"] as Array)
 	if bank.is_empty():
 		bank = CollocationsLogic.load_from_file()
-	if context.has("recent_ids") and context["recent_ids"] is Array:
-		recent = WordBank.to_string_array(context["recent_ids"] as Array)
-	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 10)) == 0))
-	var round_offset := int(context.get("round_offset", 0))
-	var picked := CollocationsLogic.select_entries(
+	var recent: Array[String] = WordBank.to_string_array(context["recent_ids"] as Array) if (context.has("recent_ids") and context["recent_ids"] is Array) else ([] as Array[String])
+	return CollocationsLogic.select_entries(
 		bank,
 		count,
 		settings.get("cefr", "All"),
 		str(settings.get("difficulty", "all")),
-		context.get("mastery_map", {}) as Dictionary,
+		mastery_map,
 		recent,
 		is_endless,
-		round_offset
+		int(context.get("round_offset", 0))
 	)
-	if wb is WordBank:
-		(wb as WordBank).record_recent_entries(picked)
-	return picked
 
 
 func create_round_state(_entry: Dictionary, players: Dictionary, _is_boss: bool) -> Dictionary:

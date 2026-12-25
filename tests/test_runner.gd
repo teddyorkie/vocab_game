@@ -1924,6 +1924,19 @@ func test_word_bank_and_modal_focus() -> bool:
 	assert_true((bank.get_recent_ids() as Array).size() == 5, "WordBank tracks recent selected word IDs")
 	assert_true((bank.get_topics() as Array).has("Review Missed"), "WordBank builds topic list with Review Missed")
 
+	# Collocations selection uses WordBank seam + ProfileStore missed/solved mastery schema
+	var col_bank := WordBank.new()
+	col_bank.load_default_banks()
+	var target_col_id := str(col_bank.get_collocations_bank()[0].get("id", ""))
+	var tmp_profile := ProfileStore.new("user://test_col_mastery_seam.json")
+	tmp_profile.record_word_result(target_col_id, false)
+	var col_picked: Array[Dictionary] = col_bank.select_words("collocations", 1, {"cefr": "All", "difficulty": "all"}, tmp_profile.get_word_mastery_map(), false)
+	assert_eq(col_picked.size(), 1, "WordBank selects Collocations entry")
+	assert_eq(str(col_picked[0].get("id", "")), target_col_id, "WordBank prioritizes missed Collocations item via ProfileStore mastery schema")
+	assert_true(col_bank.get_recent_ids().has(target_col_id), "WordBank tracks recent Collocations IDs")
+	if FileAccess.file_exists("user://test_col_mastery_seam.json"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_col_mastery_seam.json"))
+
 	# Nested modal focus restoration + WordBank unified WordBook filtering
 	var book_bank := WordBank.new()
 	book_bank.load_default_banks()

@@ -2121,7 +2121,6 @@ func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Di
 		_solved_count = 0
 		_solved_boss = false
 		_solved_cefrs.clear()
-		_word_bank.record_recent_id(str(word_entry.get("id", "")))
 	_show_screen(&"game")
 	if is_mp:
 		mp_score_strip.show()
