@@ -25,6 +25,8 @@ store_assets/**/*.import
 .agent/
 .agents/*
 !.agents/environment.json
+!.agents/skills/
+!.agents/skills/**
 skills-lock.json
 .tmp/
 .venv/
