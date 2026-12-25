@@ -23,7 +23,8 @@ store_assets/**/*.import
 
 # OS & agent tooling metadata
 .agent/
-.agents/
+.agents/*
+!.agents/environment.json
 skills-lock.json
 .tmp/
 .venv/
