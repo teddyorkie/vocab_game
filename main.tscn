@@ -45,6 +45,7 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 follow_focus = true
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
 
 [node name="ScrollPad" type="MarginContainer" parent="SafeMargin/ScrollWrap" unique_id=1475991924]
 layout_mode = 2
@@ -68,11 +69,11 @@ size_flags_horizontal = 3
 
 [node name="HubVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView" unique_id=370338331]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 8
 
 [node name="HubHeaderHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338332]
 layout_mode = 2
-theme_override_constants/h_separation = 12
+theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 6
 
 [node name="HubTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=370338333]
@@ -80,7 +81,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 28
 text = "WordSpark Arcade"
 autowrap_mode = 3
 
@@ -135,9 +136,9 @@ autowrap_mode = 3
 [node name="GameCardsGrid" type="GridContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338335]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/h_separation = 14
-theme_override_constants/v_separation = 14
-columns = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+columns = 3
 
 [node name="HubJoinBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338336]
 unique_name_in_owner = true
@@ -681,95 +682,6 @@ theme_override_colors/default_color = Color(0.5, 0.96, 0.64, 1)
 bbcode_enabled = true
 text = "Example sentence goes here."
 fit_content = true
-
-[node name="HintRow" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=1751815457]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 10
-alignment = 1
-
-[node name="HintPrefixLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/HintRow" unique_id=1751815459]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.96, 0.68, 1)
-theme_override_font_sizes/font_size = 22
-text = "Hint:"
-
-[node name="HintLettersFlow" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/HintRow" unique_id=1751815458]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/h_separation = 6
-theme_override_constants/v_separation = 6
-alignment = 1
-
-[node name="AnswerSlotsFlow" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=1745220275]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 8
-alignment = 1
-
-[node name="TileBankFrame" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=2099183779]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-script = ExtResource("2_dotted")
-
-[node name="TileBankFlow" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/TileBankFrame" unique_id=544419094]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 8
-alignment = 1
-
-[node name="WordForgeBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=2099183780]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="StemRow" type="HBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183781]
-layout_mode = 2
-theme_override_constants/separation = 10
-alignment = 1
-
-[node name="StemTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox/StemRow" unique_id=2099183782]
-layout_mode = 2
-text = "Type exact word form..."
-
-[node name="StemBadgeLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox/StemRow" unique_id=2099183783]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_font_sizes/font_size = 26
-text = "EXPECT"
-
-[node name="WordForgeHintLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183784]
-unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(200, 0)
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.55, 0.96, 0.68, 1)
-text = "Hint appears here"
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="WordForgeInput" type="LineEdit" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/WordForgeBox" unique_id=2099183785]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(280, 76)
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/caret_width = 4
-theme_override_font_sizes/font_size = 28
-alignment = 1
-caret_blink = true
-caret_blink_interval = 0.55
-caret_force_displayed = true
-clear_button_enabled = true
 
 [node name="MiniGameMount" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=2099183790]
 unique_name_in_owner = true

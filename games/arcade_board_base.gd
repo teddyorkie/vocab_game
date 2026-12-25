@@ -5,8 +5,6 @@ extends VBoxContainer
 @warning_ignore("unused_signal")
 signal submit_requested(payload: String)
 @warning_ignore("unused_signal")
-signal claim_requested(payload: String)
-@warning_ignore("unused_signal")
 signal banner_requested(msg: String)
 @warning_ignore("unused_signal")
 signal sfx_requested(sfx_name: StringName, jitter: float)
@@ -22,6 +20,7 @@ var _hint_used := false
 var _round_finished := false
 var _tile_size := Vector2(64, 64)
 var _tile_font_size := 24
+var _scale_val := 1.18
 
 
 func setup_round(entry: Dictionary, is_boss: bool, settings: Dictionary) -> void:
@@ -45,15 +44,25 @@ func trigger_solo_hint() -> bool:
 	if not can_use_solo_hint():
 		return false
 	_hint_used = true
-	_on_trigger_solo_hint()
+	var ok := _on_trigger_solo_hint()
+	if not ok:
+		_hint_used = false
+	return ok
+
+
+func _on_trigger_solo_hint() -> bool:
 	return true
 
 
-func _on_trigger_solo_hint() -> void:
+func clear_input() -> void:
 	pass
 
 
-func clear_input() -> void:
+func focus_initial_control() -> void:
+	pass
+
+
+func focus_typing_control() -> void:
 	pass
 
 
@@ -73,7 +82,8 @@ func on_round_finished(_won: bool, _entry: Dictionary) -> void:
 	_round_finished = true
 
 
-func apply_responsive_scale(_scale_val: float, tile_sz: Vector2, font_sz: int) -> void:
+func apply_responsive_scale(scale_val: float, tile_sz: Vector2, font_sz: int) -> void:
+	_scale_val = scale_val
 	_tile_size = tile_sz
 	_tile_font_size = font_sz
 	_on_apply_responsive_scale()

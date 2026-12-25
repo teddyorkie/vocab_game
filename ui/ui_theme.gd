@@ -170,6 +170,10 @@ static func make_game_card_style(accent_border: Color) -> StyleBoxFlat:
 	return _make_chunky_box(Color(0.13, 0.25, 0.48), accent_border, 3, 6, 18, 16)
 
 
+static func make_compact_game_card_style(accent_border: Color) -> StyleBoxFlat:
+	return _make_chunky_box(Color(0.13, 0.25, 0.48), accent_border, 2, 4, 14, 8)
+
+
 static func make_pill_strip_style(border_col: Color = COL_PANEL_BORDER) -> StyleBoxFlat:
 	var sb := _make_box(Color(0.08, 0.16, 0.34), border_col, 2, 14, 10)
 	sb.content_margin_left = 16

@@ -25,28 +25,25 @@ func _initialize() -> void:
 	root.add_child(scene)
 	await process_frame
 
-	mp_session.transport_mode = mp_session.TransportMode.ONLINE_RELAY
-	mp_session._ws_transport.set("_is_host", true)
-	mp_session._ws_transport.set("_local_peer_id", 1)
-	mp_session.set("is_mp_active", true)
+	var lb := LoopbackMatchTransport.new()
+	lb.name = "StressLoopbackTransport"
+	root.add_child(lb)
 
 	var early_match_ms: Array[float] = []
 	var late_match_ms: Array[float] = []
 	var node_count_match5 := 0
 	var node_count_match25 := 0
-	var flush_start := int(platform.get("_save_flush_count"))
+	var flush_start := int(platform.profile.get_flush_count())
 	var failed := 0
+
+	var init_settings := {"game_type": "anagram", "cefr": "All", "topic": "All", "session_length": ROUNDS_PER_MATCH, "timer_enabled": true, "timer_seconds": 20, "auto_assist_mode": "random"}
+	mp_session.call("host_with_transport", lb, "HostDad", init_settings, "STRESS")
+	lb.simulate_peer_joined(2, "FastKid")
+	lb.simulate_peer_joined(3, "WeakWifiKid")
 
 	for m_idx: int in range(TOTAL_MATCHES):
 		var gid: String = GAME_TYPES[m_idx % GAME_TYPES.size()]
 		var t_match_start := Time.get_ticks_usec()
-
-		var players_map := {
-			1: mp_session.call("_make_player_record", "HostDad"),
-			2: mp_session.call("_make_player_record", "FastKid"),
-			3: mp_session.call("_make_player_record", "WeakWifiKid"),
-		}
-		mp_session.set("players", players_map)
 		var settings := {
 			"game_type": gid,
 			"cefr": ["B1", "B2"] if gid == "word_formation" else "All",
@@ -64,42 +61,42 @@ func _initialize() -> void:
 		for r_idx: int in range(ROUNDS_PER_MATCH):
 			# Simulate WeakWifiKid dropping during round 2 of every 6th match and reconnecting before round 3
 			if (m_idx % 6 == 5) and r_idx == 1:
-				mp_session.call("_on_ws_peer_reconnecting", 3, "WeakWifiKid")
+				lb.simulate_peer_reconnecting(3, "WeakWifiKid")
 				if not scene.mp_score_strip.text.contains("Reconnecting"):
 					failed += 1
 					push_error("FAIL mp_score_strip did not show Reconnecting tag during match %d" % m_idx)
 
-			var entry: Dictionary = mp_session.get("_active_word_entry")
+			var entry: Dictionary = mp_session.call("get_active_entry")
 			var sub_gid := GameRegistry.resolve_round_game_id(settings, entry)
 			match sub_gid:
 				"math_forge":
-					mp_session.call("_server_handle_submit_answer", 2, str(entry.get("solution", "")))
+					lb.inject_from_peer(2, {"op": "submit_answer", "guess": str(entry.get("solution", ""))})
 				"pattern_spark":
 					var pboard := scene._active_board as PatternSparkBoard
 					if pboard != null:
 						pboard._finish_watch_phase(pboard._watch_token)
-					mp_session.call("_server_handle_submit_answer", 2, str(entry.get("expected_csv", "")))
+					lb.inject_from_peer(2, {"op": "submit_answer", "guess": str(entry.get("expected_csv", ""))})
 				"grid_hunt":
-					mp_session.call("_server_handle_grid_claim", 1, "0,1,2,3")
-					mp_session.call("_server_handle_grid_claim", 2, "0,1,2,3")
-					mp_session.call("_resolve_round_timeout")
+					lb.inject_from_peer(1, {"op": "game_action", "action": {"kind": "grid_claim", "payload": "0,1,2,3"}})
+					lb.inject_from_peer(2, {"op": "game_action", "action": {"kind": "grid_claim", "payload": "0,1,2,3"}})
+					mp_session.call("tick", float(mp_session.call("get_round_total_time")) + 1.0)
 				_:
-					mp_session.call("_server_handle_submit_answer", 2, str(entry.get("word", "")))
+					lb.inject_from_peer(2, {"op": "submit_answer", "guess": str(entry.get("word", ""))})
 
 			await process_frame
 			if (m_idx % 6 == 5) and r_idx == 1:
-				mp_session.call("_on_ws_peer_rejoined", 3, "WeakWifiKid")
+				lb.simulate_peer_rejoined(3, "WeakWifiKid")
 			if r_idx < ROUNDS_PER_MATCH - 1:
-				mp_session.call("advance_to_next_round")
+				mp_session.call("request_next_round")
 				await process_frame
 
 		# Trigger match end + Host rematch invite -> accept flow
-		mp_session.call("advance_to_next_round")
+		mp_session.call("request_next_round")
 		await process_frame
 		if m_idx < TOTAL_MATCHES - 1:
 			mp_session.call("request_rematch", settings)
-			mp_session.call("_server_handle_rematch_reply", 2, true)
-			mp_session.call("_server_handle_rematch_reply", 3, true)
+			lb.inject_from_peer(2, {"op": "rematch_reply", "accepted": true})
+			lb.inject_from_peer(3, {"op": "rematch_reply", "accepted": true})
 
 		var elapsed_ms := float(Time.get_ticks_usec() - t_match_start) / 1000.0
 		if m_idx < 5:
@@ -107,20 +104,21 @@ func _initialize() -> void:
 		elif m_idx >= TOTAL_MATCHES - 5:
 			late_match_ms.append(elapsed_ms)
 
-		if m_idx == 4:
+		if m_idx == 6:
 			node_count_match5 = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 		elif m_idx == TOTAL_MATCHES - 1:
 			node_count_match25 = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 
-	var flushes_after := int(platform.get("_save_flush_count"))
+	var flushes_after := int(platform.profile.get_flush_count())
 	var flushes_delta := flushes_after - flush_start
 	if flushes_delta > TOTAL_MATCHES + 4:
 		failed += 1
 		push_error("FAIL Too many synchronous saves (%d flushes for %d matches)" % [flushes_delta, TOTAL_MATCHES])
 
-	if node_count_match25 > node_count_match5 + 15:
+	# Same mode (anagram) at m7 vs m25: allow <= 24 for word length / tile count delta, catching any per-match leak
+	if node_count_match25 > node_count_match5 + 24:
 		failed += 1
-		push_error("FAIL Node count grew unboundedly across 25 matches (%d -> %d)" % [node_count_match5, node_count_match25])
+		push_error("FAIL Node count grew unboundedly across matches 7->25 (%d -> %d)" % [node_count_match5, node_count_match25])
 
 	var early_avg := _avg(early_match_ms)
 	var late_avg := _avg(late_match_ms)
@@ -129,6 +127,7 @@ func _initialize() -> void:
 		push_error("FAIL Match duration degraded severely (early=%.2fms late=%.2fms)" % [early_avg, late_avg])
 
 	mp_session.call("leave_room")
+	lb.queue_free()
 	scene.queue_free()
 	await process_frame
 	await process_frame
@@ -139,7 +138,7 @@ func _initialize() -> void:
 		push_error("FAIL Leaked %d orphan nodes after 25-match MP soak" % orphans)
 
 	print(
-		"MP STRESS RESULTS: %d matches (%d rounds, all 6 games) | early=%.2fms late=%.2fms | nodes m5=%d m25=%d | flushes=%d | orphans=%d | failed=%d" % [
+		"MP STRESS RESULTS: %d matches (%d rounds, all 6 games) | early=%.2fms late=%.2fms | nodes m7=%d m25=%d | flushes=%d | orphans=%d | failed=%d" % [
 			TOTAL_MATCHES,
 			TOTAL_MATCHES * ROUNDS_PER_MATCH,
 			early_avg,

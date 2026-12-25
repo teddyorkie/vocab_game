@@ -106,6 +106,15 @@ func _on_setup_round() -> void:
 	_status_lbl.text = "Tap the natural partner word (or press 1-%d)" % _choices.size()
 
 
+func focus_initial_control() -> void:
+	if _round_finished or _eliminated or _lockout_left > 0.0:
+		return
+	for btn: Button in _buttons:
+		if is_instance_valid(btn) and not btn.disabled and btn.is_visible_in_tree():
+			btn.grab_focus()
+			return
+
+
 func _render_prompt_sentence(revealed: bool) -> void:
 	var tmpl := str(_entry.get("sentence", ""))
 	var target := str(_entry.get("word", ""))
@@ -232,7 +241,7 @@ func _count_active_wrong_choices() -> int:
 	return cnt
 
 
-func _on_trigger_solo_hint() -> void:
+func _on_trigger_solo_hint() -> bool:
 	var target_low := str(_entry.get("word", "")).to_lower()
 	var wrong_candidates: Array[String] = []
 	for c: String in _choices:
@@ -240,8 +249,7 @@ func _on_trigger_solo_hint() -> void:
 		if low != target_low and not _crossed.has(low) and not _eliminated_5050.has(low):
 			wrong_candidates.append(low)
 	if wrong_candidates.size() < 2:
-		_hint_used = false
-		return
+		return false
 
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
@@ -256,6 +264,7 @@ func _on_trigger_solo_hint() -> void:
 	_refresh_button_states()
 	sfx_requested.emit(&"hint", 0.0)
 	banner_requested.emit("50/50 Hint: 2 wrong options removed!")
+	return true
 
 
 func clear_input() -> void:
@@ -306,8 +315,8 @@ func on_round_finished(_won: bool, _entry_data: Dictionary) -> void:
 
 
 func _on_apply_responsive_scale() -> void:
-	_is_large_text = _tile_font_size >= 32
-	_is_mobile_layout = _tile_font_size >= 30 and (get_viewport_rect().size.x < 1000.0 if is_inside_tree() else false)
+	_is_large_text = _scale_val >= 1.40 or _tile_font_size >= 32
+	_is_mobile_layout = (_scale_val >= 1.32 or _tile_font_size >= 30) and (get_viewport_rect().size.x < 1000.0 if is_inside_tree() else false)
 	_update_grid_layout()
 
 

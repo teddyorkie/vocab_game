@@ -40,8 +40,16 @@ func _initialize() -> void:
 			quit(1)
 			return
 
-		# Check HubView & SetupView bounds & focus
+		if ui.scroll_wrap.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_RESERVE:
+			failed += 1
+			push_error("ScrollWrap must use SCROLL_MODE_RESERVE to prevent width-wrap oscillation at %s" % size)
+
+		# Check HubView & SetupView bounds, focus & zero vertical scrollbar on Hub
 		failed += _check_viewport_ui(vp, ui, size, "HubView")
+		var hub_vbar: VScrollBar = (ui.scroll_wrap as ScrollContainer).get_v_scroll_bar()
+		if hub_vbar != null and hub_vbar.max_value > hub_vbar.page + 2.0:
+			failed += 1
+			push_error("[HubView] needs scrolling at %s (max=%.1f > page=%.1f)" % [size, hub_vbar.max_value, hub_vbar.page])
 		ui._select_game_from_hub("anagram")
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
@@ -66,16 +74,17 @@ func _initialize() -> void:
 		await process_frame
 
 		# Open & verify SettingsPanel bounds & focus (including Android Play Games + Large Text Mode)
-		platform.call("set_gpgs_override", 1)
+		var fake_pgs := FakePlayGamesAdapter.new()
+		platform.gpgs.use_adapter(fake_pgs)
 		ui._on_settings_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
-		platform.call("update_settings", {"large_text": true})
+		platform.profile.update_settings({"large_text": true})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanelLarge")
-		platform.call("update_settings", {"large_text": false})
+		platform.profile.update_settings({"large_text": false})
 		ui.settings_panel.close_btn.pressed.emit()
-		platform.call("set_gpgs_override", -1)
+		platform.gpgs.reset_default_adapter()
 		await process_frame
 
 		# Open & verify WordBookPanel bounds & focus
@@ -102,7 +111,7 @@ func _initialize() -> void:
 		await process_frame
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
-		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		ui._on_skip_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
 
@@ -112,10 +121,11 @@ func _initialize() -> void:
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
 		ui._on_start_pressed()
 		await process_frame
-		ui._apply_wf_hint_tier(2)
+		if ui._active_board is WordForgeBoard:
+			(ui._active_board as WordForgeBoard).apply_hint_tier(2)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
-		ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+		ui._on_skip_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
@@ -143,7 +153,7 @@ func _initialize() -> void:
 				failed += _check_viewport_ui(vp, ui, size, "CollocationsRemediation")
 				ui._remediation_overlay.hide()
 				await process_frame
-			ui._finish_solo_turn(true, "Correct! +150 pts", 150)
+			ui._on_skip_pressed()
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
@@ -157,6 +167,7 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SummaryView")
 
+		root.get_node("MatchSession").call("leave_room")
 		vp.queue_free()
 		await process_frame
 

@@ -1,0 +1,419 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Architecture review for vocab_game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { border-style: dashed; }
+      .seam-stroke { stroke-dasharray: 5 4; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .mod-label { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans antialiased">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+      <header class="border-b border-stone-200 pb-6 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-widest text-stone-500 font-semibold">Architecture Deepening Review</p>
+            <h1 class="text-3xl font-serif font-bold tracking-tight text-slate-900 mt-1">vocab_game</h1>
+          </div>
+          <p class="text-sm font-mono text-stone-500">2026-12-24 · dev</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-5 text-xs text-slate-600 pt-1">
+          <span class="inline-flex items-center gap-2">
+            <span class="w-4 h-3 rounded-sm border border-slate-400 bg-white inline-block"></span>
+            Module
+          </span>
+          <span class="inline-flex items-center gap-2">
+            <span class="w-5 border-t-2 border-dashed border-emerald-600 inline-block"></span>
+            Seam
+          </span>
+          <span class="inline-flex items-center gap-2">
+            <span class="w-5 border-t-2 border-red-600 inline-block"></span>
+            Leakage across seam
+          </span>
+          <span class="inline-flex items-center gap-2">
+            <span class="w-4 h-3 rounded-sm deep border border-slate-900 inline-block"></span>
+            Deep module
+          </span>
+        </div>
+      </header>
+
+      <section id="candidates" class="space-y-10">
+
+        <!-- CANDIDATE 1: Call-graph collapse -->
+        <article id="candidate-1" class="rounded-xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">1. Unify Solo &amp; Multiplayer Round Engines</h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700 border border-stone-200">in-process</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-500">main.gd (3361 lines) · network/match_session.gd (1404 lines) · tests/test_runner.gd (1607 lines)</p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-red-700">Before · Duplicated Round Trees</p>
+              <div class="space-y-2.5 my-auto">
+                <div class="rounded border border-slate-300 bg-white p-2.5 space-y-1.5">
+                  <div class="mod-label text-slate-700">main.gd (Solo rules + UI)</div>
+                  <div class="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                    <div class="rounded bg-red-50 border border-red-200 px-2 py-1">_process() timer</div>
+                    <div class="rounded bg-red-50 border border-red-200 px-2 py-1">_handle_solo_timeout()</div>
+                    <div class="rounded bg-red-50 border border-red-200 px-2 py-1">_on_check_pressed()</div>
+                    <div class="rounded bg-red-50 border border-red-200 px-2 py-1">auto-assist + lockout</div>
+                  </div>
+                </div>
+                <div class="text-center text-[11px] font-mono text-red-600">↕ steals helpers + mirrors state</div>
+                <div class="rounded border border-slate-300 bg-white p-2.5 space-y-1.5">
+                  <div class="mod-label text-slate-700">MatchSession (MP rules + Net)</div>
+                  <div class="grid grid-cols-2 gap-1.5 text-[11px] font-mono">
+                    <div class="rounded bg-amber-50 border border-amber-200 px-2 py-1">_process() timer</div>
+                    <div class="rounded bg-amber-50 border border-amber-200 px-2 py-1">_resolve_round_timeout()</div>
+                    <div class="rounded bg-amber-50 border border-amber-200 px-2 py-1">_server_handle_submit()</div>
+                    <div class="rounded bg-amber-50 border border-amber-200 px-2 py-1">compute_turn_score()</div>
+                  </div>
+                </div>
+                <div class="text-[11px] font-mono text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
+                  test_runner.gd mutates _lockout_left, _wf_hint_tier, _round_active
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-emerald-700">After · Collapsed Round Module</p>
+              <div class="space-y-3 my-auto">
+                <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
+                  <div class="rounded border border-slate-300 bg-white px-3 py-1.5 text-slate-700">main.gd (view only)</div>
+                  <span class="text-emerald-700">──┐</span>
+                </div>
+                <div class="rounded-lg deep text-white p-3.5 border-2 border-slate-900 space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="mod-label text-emerald-300">MatchSession / MatchEngine</span>
+                    <span class="text-[10px] font-mono text-slate-300">Solo + MP</span>
+                  </div>
+                  <div class="rounded border seam border-emerald-400/70 bg-slate-800/80 px-2.5 py-1.5 text-[11px] font-mono text-emerald-200">
+                    Interface: start_session · submit_move · request_hint · next_round
+                  </div>
+                  <div class="grid grid-cols-2 gap-1.5 text-[11px] font-mono text-slate-400">
+                    <div class="rounded bg-slate-800/60 px-2 py-1">timer &amp; auto-assist</div>
+                    <div class="rounded bg-slate-800/60 px-2 py-1">lockout &amp; hints</div>
+                    <div class="rounded bg-slate-800/60 px-2 py-1">scoring &amp; boss rules</div>
+                    <div class="rounded bg-slate-800/60 px-2 py-1">claims &amp; tie-breaks</div>
+                  </div>
+                </div>
+                <div class="text-[11px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
+                  test_runner.gd tests solely through MatchEngine interface
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-sm text-slate-700">
+            <p><strong class="text-slate-900">Problem:</strong> Round timing, hint tiers, lockouts, and scoring are implemented twice in <span class="font-mono text-xs">main.gd</span> and <span class="font-mono text-xs">match_session.gd</span>, forcing tests to mutate private fields on both.</p>
+            <p><strong class="text-slate-900">Solution:</strong> Collapse Solo and Multiplayer rules behind one deep session module so <span class="font-mono text-xs">main.gd</span> only renders state and forwards player input.</p>
+          </div>
+
+          <ul class="grid sm:grid-cols-3 gap-2 text-xs text-slate-700 pt-1">
+            <li class="rounded bg-stone-100 px-3 py-2">Locality: rules change in one module</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Leverage: one interface serves Solo + MP</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Interface becomes the sole test surface</li>
+          </ul>
+        </article>
+
+        <!-- CANDIDATE 2: Mermaid graph -->
+        <article id="candidate-2" class="rounded-xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">2. Put a MatchTransport Seam Between Rules and Sockets</h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700 border border-stone-200">ports &amp; adapters</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-500">network/match_session.gd (1404 lines) · network/ws_relay_transport.gd (633 lines) · tests/test_mp_stress.gd (163 lines)</p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-stone-200 bg-white p-3 h-80 overflow-hidden flex flex-col">
+              <p class="mod-label text-red-700 mb-1">Before · 18 if/else Branches + 16 Duplicate RPCs</p>
+              <pre class="mermaid text-xs my-auto">
+flowchart TD
+  MS["MatchSession (Rules + Codec)"] -->|"16 @rpc methods"| EN["ENetPeer"]
+  MS -->|"18 if ONLINE_RELAY branches"| WS["WsRelayTransport"]
+  WS --- PR["_probe_ws + _ws mixed"]
+  TS["test_mp_stress / test_runner"] -.leak.-> WS
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class TS,WS leak
+              </pre>
+            </div>
+
+            <div class="rounded-lg border border-stone-200 bg-white p-3 h-80 overflow-hidden flex flex-col">
+              <p class="mod-label text-emerald-700 mb-1">After · MatchTransport Seam + 3 Adapters</p>
+              <pre class="mermaid text-xs my-auto">
+flowchart TD
+  MS["MatchSession (Deep: 1 Codec)"] -.seam.-> TP["MatchTransport"]
+  TP --> EN["ENetAdapter"]
+  TP --> WS["WsRelayAdapter"]
+  TP --> LB["LoopbackAdapter (Tests)"]
+  UI["Setup / Join"] --> RD["RelayDirectory"]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a,stroke-width:2px;
+  class MS deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-sm text-slate-700">
+            <p><strong class="text-slate-900">Problem:</strong> <span class="font-mono text-xs">MatchSession</span> duplicates every protocol operation across <span class="font-mono text-xs">@rpc</span> calls and JSON packets while <span class="font-mono text-xs">WsRelayTransport</span> mixes live match sockets with pre-lobby probing.</p>
+            <p><strong class="text-slate-900">Solution:</strong> Introduce a narrow <span class="font-mono text-xs">MatchTransport</span> seam fed by <span class="font-mono text-xs">ENetAdapter</span>, <span class="font-mono text-xs">WsRelayAdapter</span>, and a test <span class="font-mono text-xs">LoopbackAdapter</span>, and move probing into <span class="font-mono text-xs">RelayDirectory</span>.</p>
+          </div>
+
+          <ul class="grid sm:grid-cols-3 gap-2 text-xs text-slate-700 pt-1">
+            <li class="rounded bg-stone-100 px-3 py-2">Two real adapters justify the seam</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Locality: one op codec, zero dual paths</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Tests stop poking _ws_transport internals</li>
+          </ul>
+        </article>
+
+        <!-- CANDIDATE 3: Hand-built boxes-and-arrows SVG -->
+        <article id="candidate-3" class="rounded-xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">3. Complete the Game Seam Across Word &amp; Arcade Modes</h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700 border border-stone-200">in-process</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-500">games/game_registry.gd (428 lines) · games/arcade_board_base.gd (169 lines) · main.gd · network/match_session.gd · ui/how_to_play_panel.gd (598 lines)</p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 relative overflow-hidden">
+              <p class="mod-label text-red-700 mb-2">Before · Half-Built Seam &amp; ID Switches</p>
+              <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 420 300">
+                <defs>
+                  <marker id="arr-red" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#dc2626" />
+                  </marker>
+                </defs>
+                <line x1="130" y1="88" x2="220" y2="88" class="leak" stroke-width="2" marker-end="url(#arr-red)" />
+                <line x1="130" y1="145" x2="220" y2="145" class="leak" stroke-width="2" marker-end="url(#arr-red)" />
+                <line x1="130" y1="205" x2="220" y2="205" class="leak" stroke-width="2" marker-end="url(#arr-red)" />
+              </svg>
+              <div class="relative z-10 grid grid-cols-2 gap-4 pt-2 text-[11px] font-mono">
+                <div class="space-y-3">
+                  <div class="rounded border border-red-300 bg-white p-2">
+                    <div class="font-bold text-slate-800">main.gd</div>
+                    <div class="text-red-700">enum GameType + Anagram/WordForge UI inline</div>
+                  </div>
+                  <div class="rounded border border-red-300 bg-white p-2">
+                    <div class="font-bold text-slate-800">MatchSession</div>
+                    <div class="text-red-700">if gid == checks + dup WF validator</div>
+                  </div>
+                  <div class="rounded border border-red-300 bg-white p-2">
+                    <div class="font-bold text-slate-800">HowToPlayPanel</div>
+                    <div class="text-red-700">parallel 6-entry snapshot builders</div>
+                  </div>
+                </div>
+                <div class="space-y-2.5 pt-2">
+                  <div class="rounded border border-slate-300 bg-white p-2">MathForge / Pattern / Grid (ArcadeBoardBase)</div>
+                  <div class="rounded border border-red-300 bg-red-50 p-2">Anagram + WordForge (no board module)</div>
+                  <div class="rounded border border-amber-300 bg-amber-50 p-2">ArcadeBoardBase.claim_requested (unused)</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-emerald-700">After · Uniform GameModule Seam</p>
+              <div class="my-auto space-y-3">
+                <div class="flex justify-around text-[11px] font-mono">
+                  <span class="rounded border border-slate-300 bg-white px-2.5 py-1">main.gd</span>
+                  <span class="rounded border border-slate-300 bg-white px-2.5 py-1">MatchSession</span>
+                  <span class="rounded border border-slate-300 bg-white px-2.5 py-1">HowToPlayPanel</span>
+                </div>
+                <div class="border-t-2 seam border-emerald-600 relative text-center">
+                  <span class="bg-stone-50 px-2 text-[10px] font-mono text-emerald-700 relative -top-2.5">GameModule + ArcadeBoardBase seam</span>
+                </div>
+                <div class="rounded-lg deep text-white p-3.5 border-2 border-slate-900 space-y-2">
+                  <div class="mod-label text-emerald-300">GameRegistry + 5 Concrete GameModules + Medley</div>
+                  <div class="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-slate-200">
+                    <div class="rounded bg-slate-800/80 p-1.5 text-center">AnagramBoard</div>
+                    <div class="rounded bg-slate-800/80 p-1.5 text-center">WordForgeBoard</div>
+                    <div class="rounded bg-slate-800/80 p-1.5 text-center">MathForgeBoard</div>
+                    <div class="rounded bg-slate-800/80 p-1.5 text-center">PatternBoard</div>
+                    <div class="rounded bg-slate-800/80 p-1.5 text-center">GridHuntBoard</div>
+                    <div class="rounded bg-slate-800/80 p-1.5 text-center text-emerald-300">FamilyMedley</div>
+                  </div>
+                  <p class="text-[10px] font-mono text-slate-400">Each owns queue, validation, clues, feedback, guide spec</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-sm text-slate-700">
+            <p><strong class="text-slate-900">Problem:</strong> Only three games sit behind <span class="font-mono text-xs">ArcadeBoardBase</span>, leaving word modes inline in <span class="font-mono text-xs">main.gd</span> and leaking per-ID branches across <span class="font-mono text-xs">MatchSession</span> and <span class="font-mono text-xs">HowToPlayPanel</span>.</p>
+            <p><strong class="text-slate-900">Solution:</strong> Extract <span class="font-mono text-xs">AnagramBoard</span> and <span class="font-mono text-xs">WordForgeBoard</span> and place rules, queue setup, summary formatting, and guide metadata behind one uniform module interface.</p>
+          </div>
+
+          <ul class="grid sm:grid-cols-3 gap-2 text-xs text-slate-700 pt-1">
+            <li class="rounded bg-stone-100 px-3 py-2">Delete shallow GameType translation glue</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Locality: each game lives in one folder</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Test word rules without loading main.tscn</li>
+          </ul>
+        </article>
+
+        <!-- CANDIDATE 4: Mass diagram -->
+        <article id="candidate-4" class="rounded-xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">4. Split ProfileStore &amp; PlayGamesPort Out of Platform</h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700 border border-stone-200">local-substitutable + mock</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-500">platform/platform_service.gd (473 lines) · platform/gpgs_service.gd (418 lines) · platform/desktop_adapter.gd (7 lines)</p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-red-700">Before · Shallow Pass-Throughs &amp; Mixed Storage</p>
+              <div class="grid grid-cols-3 gap-2.5 my-auto items-end text-[10px] font-mono">
+                <div class="space-y-1">
+                  <div class="rounded-t bg-red-100 border border-red-400 p-1.5 h-24">
+                    <div class="font-bold text-red-900">Interface</div>
+                    <div>7 GPGS forwarders + OS + save + badges</div>
+                  </div>
+                  <div class="rounded-b bg-white border border-slate-300 p-1.5 h-24">
+                    <div class="font-bold text-slate-700">Platform</div>
+                    <div>Mixed OS + user:// JSON</div>
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <div class="rounded-t bg-red-100 border border-red-400 p-1.5 h-20">
+                    <div class="font-bold text-red-900">Interface</div>
+                    <div>sign_in + _override + mock_log</div>
+                  </div>
+                  <div class="rounded-b bg-white border border-slate-300 p-1.5 h-24">
+                    <div class="font-bold text-slate-700">GpgsBridge</div>
+                    <div>Inline test fakes + Android calls</div>
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <div class="rounded-t bg-red-200 border border-red-500 p-1.5 h-10">DesktopAdapter</div>
+                  <div class="rounded-b bg-white border border-slate-300 p-1.5 h-10 text-slate-500">Duplicates base</div>
+                </div>
+              </div>
+              <p class="text-[11px] font-mono text-red-700">Tests mutate _is_signed_in, _sign_in_attempt_id, _pending_action</p>
+            </div>
+
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-emerald-700">After · Compact Interfaces, Deep Implementations</p>
+              <div class="grid grid-cols-3 gap-2.5 my-auto items-end text-[10px] font-mono">
+                <div class="space-y-0.5">
+                  <div class="rounded-t bg-emerald-200 border border-emerald-600 p-1.5 h-10 font-bold text-emerald-950">ProfileStore (4 ops)</div>
+                  <div class="rounded-b deep text-white border border-slate-900 p-2 h-36">Atomic JSON, v1→v2 migration, mastery, badges</div>
+                </div>
+                <div class="space-y-0.5">
+                  <div class="rounded-t bg-emerald-200 border border-emerald-600 p-1.5 h-10 font-bold text-emerald-950">Platform (OS only)</div>
+                  <div class="rounded-b deep text-white border border-slate-900 p-2 h-36">Insets, audio buses, TTS, haptics (no Desktop pass-through)</div>
+                </div>
+                <div class="space-y-0.5">
+                  <div class="rounded-t bg-emerald-200 border border-emerald-600 p-1.5 h-10 font-bold text-emerald-950">PlayGamesPort</div>
+                  <div class="rounded-b deep text-white border border-slate-900 p-2 h-36">AndroidAdapter + FakeAdapter behind seam</div>
+                </div>
+              </div>
+              <p class="text-[11px] font-mono text-emerald-800">ProfileStore uses temp file adapter; GpgsBridge uses FakeAdapter</p>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-sm text-slate-700">
+            <p><strong class="text-slate-900">Problem:</strong> <span class="font-mono text-xs">Platform</span> mixes save persistence with 7 shallow GPGS pass-throughs, <span class="font-mono text-xs">DesktopAdapter</span> duplicates its parent class, and <span class="font-mono text-xs">GpgsBridge</span> hardwires <span class="font-mono text-xs">mock_log</span> into production methods.</p>
+            <p><strong class="text-slate-900">Solution:</strong> Extract a deep <span class="font-mono text-xs">ProfileStore</span>, delete <span class="font-mono text-xs">DesktopAdapter</span> and the 7 GPGS forwarders, and inject a mockable <span class="font-mono text-xs">PlayGamesPort</span> adapter at the external seam.</p>
+          </div>
+
+          <ul class="grid sm:grid-cols-3 gap-2 text-xs text-slate-700 pt-1">
+            <li class="rounded bg-stone-100 px-3 py-2">Delete 8 shallow pass-throughs</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Test ProfileStore on temp path adapter</li>
+            <li class="rounded bg-stone-100 px-3 py-2">GpgsBridge stops inspecting _override_available</li>
+          </ul>
+        </article>
+
+        <!-- CANDIDATE 5: Cross-section -->
+        <article id="candidate-5" class="rounded-xl border border-stone-200 bg-white p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="text-xl font-serif font-bold text-slate-900">5. Extract WordBank &amp; ModalFocus Out of main.gd</h2>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Worth exploring</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700 border border-stone-200">local-substitutable</span>
+            </div>
+          </div>
+
+          <p class="font-mono text-xs text-slate-500">main.gd (3361 lines) · ui/word_book_panel.gd (161 lines) · tests/test_multiplayer.gd (134 lines)</p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-red-700">Before · Interleaved Bands in main.gd</p>
+              <div class="space-y-2 my-auto text-xs font-mono">
+                <div class="h-10 border-l-4 border-red-500 bg-white px-3 flex items-center">tests/* load("res://main.gd") for static helpers</div>
+                <div class="h-10 border-l-4 border-red-500 bg-white px-3 flex items-center">JSON loading + _recent_word_ids inside Control</div>
+                <div class="h-10 border-l-4 border-amber-500 bg-white px-3 flex items-center">focus_behavior_recursive duplicated 7 times</div>
+                <div class="h-10 border-l-4 border-slate-400 bg-white px-3 flex items-center">Hub / Setup / Summary UI bindings</div>
+                <div class="h-10 border-l-4 border-red-500 bg-white px-3 flex items-center">Callable(self, "select_session_words") callback</div>
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-stone-200 bg-stone-50 p-4 h-80 flex flex-col justify-between">
+              <p class="mod-label text-emerald-700">After · Consolidated Deep Bands</p>
+              <div class="space-y-3 my-auto text-xs font-mono">
+                <div class="h-24 border-l-4 border-emerald-600 deep text-white px-4 flex flex-col justify-center rounded-r">
+                  <span class="font-bold text-emerald-300">WordBank (Deep Data Module)</span>
+                  <span class="text-slate-300 text-[11px]">load_words, CEFR/topic filter, Review Missed, anti-repeat queue</span>
+                </div>
+                <div class="h-16 border-l-4 border-emerald-600 bg-white border border-stone-200 px-4 flex flex-col justify-center rounded-r">
+                  <span class="font-bold text-slate-900">ModalFocus (1 push / pop interface)</span>
+                  <span class="text-slate-600 text-[11px]">Owns safe_margin lock stack &amp; focus restoration</span>
+                </div>
+                <div class="h-14 border-l-4 border-slate-700 bg-white border border-stone-200 px-4 flex flex-col justify-center rounded-r">
+                  <span class="font-bold text-slate-900">main.gd (Thin Screen Shell)</span>
+                  <span class="text-slate-600 text-[11px]">No longer imported by tests or GameRegistry</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2 text-sm text-slate-700">
+            <p><strong class="text-slate-900">Problem:</strong> Non-UI word filtering and 7 identical modal focus-lock blocks live inside <span class="font-mono text-xs">main.gd</span>, forcing tests and <span class="font-mono text-xs">GameRegistry</span> to depend on the root scene script.</p>
+            <p><strong class="text-slate-900">Solution:</strong> Move word loading, filtering, and anti-repeat queuing into <span class="font-mono text-xs">WordBank</span> and replace the 7 lock/unlock blocks with one <span class="font-mono text-xs">ModalFocus</span> stack.</p>
+          </div>
+
+          <ul class="grid sm:grid-cols-3 gap-2 text-xs text-slate-700 pt-1">
+            <li class="rounded bg-stone-100 px-3 py-2">Locality: focus lock lives in one place</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Tests query WordBank without scene UI</li>
+            <li class="rounded bg-stone-100 px-3 py-2">Deletes Callable back-channel from GameRegistry</li>
+          </ul>
+        </article>
+
+      </section>
+
+      <section id="top-recommendation" class="rounded-2xl deep text-white p-8 space-y-3 border border-slate-900 shadow-lg">
+        <p class="mod-label text-emerald-300">Top Recommendation</p>
+        <h2 class="text-2xl font-serif font-bold">Start with Candidate 1 (Unified Session Engine), paired with Candidate 2 (MatchTransport Seam)</h2>
+        <p class="text-sm text-slate-200 max-w-3xl">Collapsing Solo and Multiplayer round mechanics into one deep session module behind an injected transport seam eliminates the repo's highest-churn duplication across <span class="font-mono text-emerald-200">main.gd</span> and <span class="font-mono text-emerald-200">match_session.gd</span> and lets headless tests stop mutating private underscore state.</p>
+        <div class="pt-2">
+          <a href="#candidate-1" class="inline-block rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-slate-950 hover:bg-emerald-400">Jump to Candidate 1 →</a>
+        </div>
+      </section>
+
+    </main>
+  </body>
+</html>

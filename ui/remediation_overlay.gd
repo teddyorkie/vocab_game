@@ -266,6 +266,10 @@ func is_active() -> bool:
 	return visible
 
 
+func get_action_button() -> Button:
+	return _action_btn
+
+
 static func _make_backdrop_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.04, 0.08, 0.16, 0.86)
