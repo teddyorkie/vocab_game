@@ -78,6 +78,10 @@ func on_server_event(_event: Dictionary) -> void:
 	pass
 
 
+func on_penalty(_event: Dictionary) -> void:
+	pass
+
+
 func on_round_finished(_won: bool, _entry: Dictionary) -> void:
 	_round_finished = true
 

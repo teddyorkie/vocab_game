@@ -34,7 +34,7 @@ func _initialize() -> void:
 		vp.add_child(ui)
 		await process_frame
 		await process_frame
-		if not ui.has_method("_select_game_from_hub"):
+		if not ui.has_method("select_game"):
 			push_error("main.gd script failed to load on main.tscn")
 			vp.queue_free()
 			quit(1)
@@ -50,13 +50,13 @@ func _initialize() -> void:
 		if hub_vbar != null and hub_vbar.max_value > hub_vbar.page + 2.0:
 			failed += 1
 			push_error("[HubView] needs scrolling at %s (max=%.1f > page=%.1f)" % [size, hub_vbar.max_value, hub_vbar.page])
-		ui._select_game_from_hub("anagram")
+		ui.select_game("anagram")
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
 
 		# Check JoinRoom layout with room preview label visible
-		ui._set_play_mode(ui.PlayMode.JOIN_MP)
-		ui._on_mp_room_info_received({
+		ui.set_play_mode(ui.PlayMode.JOIN_MP)
+		root.get_node("MatchSession").room_info_received.emit({
 			"found": true,
 			"code": "K9X4M2",
 			"host_name": "HostPlayer",
@@ -70,13 +70,13 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "JoinRoomAdvancedView")
 		ui.advanced_server_btn.button_pressed = false
-		ui._set_play_mode(ui.PlayMode.SOLO)
+		ui.set_play_mode(ui.PlayMode.SOLO)
 		await process_frame
 
 		# Open & verify SettingsPanel bounds & focus (including Android Play Games + Large Text Mode)
 		var fake_pgs := FakePlayGamesAdapter.new()
 		platform.gpgs.use_adapter(fake_pgs)
-		ui._on_settings_pressed()
+		ui.settings_btn.pressed.emit()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
 		platform.profile.update_settings({"large_text": true})
@@ -88,7 +88,7 @@ func _initialize() -> void:
 		await process_frame
 
 		# Open & verify WordBookPanel bounds & focus across default, Word Forge & Collocations cards
-		ui._on_word_book_pressed()
+		ui.word_book_btn.pressed.emit()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordBookPanel")
 		ui.word_book_panel.select_game_filter("word_formation")
@@ -101,65 +101,69 @@ func _initialize() -> void:
 		await process_frame
 
 		# Open & verify DRY 1-page HowToPlayPanel for Word Anagram and Word Forge
-		ui._on_help_pressed(ui.setup_help_btn, "anagram")
+		ui.setup_help_btn.pressed.emit()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "HowToPlayAnagram")
 		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
-		ui._on_help_pressed(ui.setup_help_btn, "word_formation")
+		ui.select_game("word_formation")
+		await process_frame
+		ui.setup_help_btn.pressed.emit()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "HowToPlayWordForge")
 		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
+		ui.select_game("anagram")
+		await process_frame
 
 		# Switch to GameView (mid-round and merged CluePanel post-round feedback)
-		ui._on_start_pressed()
+		ui.start_session()
 		await process_frame
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
-		ui._on_skip_pressed()
+		ui.skip_round()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
 
 		# Switch to Word Forge hub mode & check active round + feedback bounds
-		ui._select_game_from_hub("word_formation")
+		ui.select_game("word_formation")
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
-		ui._on_start_pressed()
+		ui.start_session()
 		await process_frame
-		if ui._active_board is WordForgeBoard:
-			(ui._active_board as WordForgeBoard).apply_hint_tier(2)
+		if ui.get_active_board() is WordForgeBoard:
+			(ui.get_active_board() as WordForgeBoard).apply_hint_tier(2)
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
-		ui._on_skip_pressed()
+		ui.skip_round()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
 		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, Collocations, and Family Medley across Setup, Board, Feedback, and 1-page Guides
 		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]:
-			ui._on_back_to_hub_pressed()
-			ui._select_game_from_hub(gid)
+			ui.back_to_hub_btn.pressed.emit()
+			ui.select_game(gid)
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sSetup" % gid)
-			ui._on_help_pressed(ui.setup_help_btn, gid)
+			ui.setup_help_btn.pressed.emit()
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sGuide" % gid)
 			ui.how_to_play_panel.close_btn.pressed.emit()
 			await process_frame
-			ui._on_start_pressed()
+			ui.start_session()
 			await process_frame
-			if ui._active_board is PatternSparkBoard:
-				var pboard := ui._active_board as PatternSparkBoard
+			if ui.get_active_board() is PatternSparkBoard:
+				var pboard := ui.get_active_board() as PatternSparkBoard
 				pboard._finish_watch_phase(pboard._watch_token)
 				await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
-			if gid == "collocations" and ui._active_board is CollocationsBoard:
-				ui._remediation_overlay.show_single_remediation(ui._current_entry, "wrong", 3.0)
+			if gid == "collocations" and ui.get_active_board() is CollocationsBoard:
+				ui.get_remediation_overlay().show_single_remediation(ui.get_current_entry(), "wrong", 3.0)
 				await process_frame
 				failed += _check_viewport_ui(vp, ui, size, "CollocationsRemediation")
-				ui._remediation_overlay.hide()
+				ui.get_remediation_overlay().hide()
 				await process_frame
-			ui._on_skip_pressed()
+			ui.skip_round()
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
@@ -168,8 +172,7 @@ func _initialize() -> void:
 			{"word": "RESILIENT", "definition": "Able to recover quickly from difficulties.", "cefr": "B2", "solved": false, "points": 0, "winner_name": ""},
 			{"word": "APPLE", "definition": "A crisp sweet fruit.", "cefr": "A1", "solved": true, "points": 90, "winner_name": ""},
 		]
-		ui._session_history = sample_hist
-		ui._show_solo_summary()
+		ui.show_summary({"history": sample_hist, "commit_profile": false, "solved_count": 1, "played_count": 2})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SummaryView")
 

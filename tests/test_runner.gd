@@ -183,9 +183,9 @@ func test_hint_quit_and_join_clear() -> bool:
 	await process_frame
 
 	# Join Room should clear any leftover code after Host mode
-	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	scene.set_play_mode(scene.PlayMode.HOST_MP)
 	scene.join_code_edit.text = "7F000001-1B58"
-	scene._set_play_mode(scene.PlayMode.JOIN_MP)
+	scene.set_play_mode(scene.PlayMode.JOIN_MP)
 	assert_eq(scene.join_code_edit.text, "", "Join Room clears room code input")
 
 	# Timed game disables Quit button while timer is running; Clue/Penalty/Countdown/Diamond controls removed
@@ -195,21 +195,21 @@ func test_hint_quit_and_join_clear() -> bool:
 	assert_true(scene.get_node_or_null("%LivesHBox") == null, "LivesHBox / Diamonds removed")
 	assert_eq((scene.get_node("%TimerDurationLabel") as Label).text, "Game Mode", "TimerDurationLabel renamed to Game Mode")
 
-	scene._set_play_mode(scene.PlayMode.SOLO)
+	scene.set_play_mode(scene.PlayMode.SOLO)
 	scene.set_cefr_selection("B2")
 	scene.timer_duration_option.select(0)  # 10s
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 	# Ensure a >=7-letter word so 2 auto-assists + 1 manual hint stays < 50%
 	var long_entry: Dictionary = {}
-	for w: Dictionary in scene._word_bank.get_anagram_bank():
+	for w: Dictionary in scene.get_word_bank().get_anagram_bank():
 		if str(w.get("word", "")).length() >= 7:
 			long_entry = w
 			break
 	if not long_entry.is_empty():
 		var mp_session: Node = root.get_node("MatchSession")
 		var long_q: Array[Dictionary] = [long_entry, long_entry, long_entry, long_entry, long_entry]
-		mp_session.call("start_solo_match", long_q, scene._gather_settings())
+		mp_session.call("start_solo_match", long_q, scene.gather_settings())
 		await process_frame
 
 	assert_eq(scene.timer_duration_option.get_item_id(0), 10, "timer option 0 is 10s")
@@ -221,7 +221,7 @@ func test_hint_quit_and_join_clear() -> bool:
 	assert_true(scene.quit_match_button.disabled, "Quit button disabled while timer is running")
 
 	# Keyboard typing selects even the 1st focused tile and removes its letter from tilebank
-	var ana_board := scene._active_board as AnagramBoard
+	var ana_board := scene.get_active_board() as AnagramBoard
 	assert_true(ana_board != null, "Word Anagram mounts AnagramBoard inside MiniGameMount")
 	var first_tile_btn: Button = ana_board.get_tile_state(0)["btn"] as Button
 	assert_true(first_tile_btn.has_focus(), "1st tile starts with focus")
@@ -261,12 +261,12 @@ func test_hint_quit_and_join_clear() -> bool:
 	var rings_after_second := ana_board.get_hint_ring_count()
 	assert_eq(rings_after_second, 1, "2nd auto-assist letter does not spawn extra circle animation")
 
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	var rings_after_manual := ana_board.get_hint_ring_count()
 	assert_eq(rings_after_manual, 2, "Manual Hint click always spawns circle animation")
 
 	# Wrong check triggers 2.0s lockout; skipping enables Quit -> Setup; Endless Finish opens Summary
-	var target_w: String = str(scene._current_entry.get("word", "")).to_upper()
+	var target_w: String = str(scene.get_current_entry().get("word", "")).to_upper()
 	for k: int in range(target_w.length()):
 		var reverse_ch: String = target_w.substr(target_w.length() - 1 - k, 1)
 		var t_idx: int = ana_board.find_unused_tile_for(reverse_ch)
@@ -276,28 +276,28 @@ func test_hint_quit_and_join_clear() -> bool:
 		ana_board.click_slot(0)
 		ana_board.click_tile(ana_board.find_unused_tile_for(target_w.substr(0, 1)))
 	if ana_board.get_submission_payload() != target_w:
-		scene._on_check_pressed()
-		assert_true(is_equal_approx(float(scene._lockout_left), 2.0), "Wrong check enforces 2.0s lockout")
+		scene.submit_answer()
+		assert_true(is_equal_approx(scene.get_lockout_left(), 2.0), "Wrong check enforces 2.0s lockout")
 		assert_true(scene.check_button.disabled, "Check button disabled during 2.0s lockout")
 
-	scene._on_skip_pressed()
+	scene.skip_round()
 	await process_frame
 	assert_true(not scene.quit_match_button.disabled, "Quit button enabled after turn ends")
-	scene._on_quit_match_pressed()
+	scene.quit_match_button.pressed.emit()
 	assert_true(scene.quit_confirm_overlay.visible, "Quit confirmation dialog opens")
-	scene._on_confirm_quit_pressed()
+	scene.confirm_quit_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.setup_view.visible, "Confirming quit returns to SetupView")
 
-	scene._select_option_by_id(scene.length_option, 0)  # Endless
-	scene._on_start_pressed()
+	scene.select_session_length(0)  # Endless
+	scene.start_session()
 	await process_frame
 	assert_eq(scene.progress_label.text, "Word 1 (Endless)", "Endless mode displays Endless progress label")
 	assert_true(not scene.quit_match_button.disabled, "Endless Finish button stays enabled while timer runs")
-	scene._on_skip_pressed()
+	scene.skip_round()
 	await process_frame
-	scene._on_quit_match_pressed()
-	scene._on_confirm_quit_pressed()
+	scene.quit_match_button.pressed.emit()
+	scene.confirm_quit_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.summary_view.visible, "Confirming Finish in Endless opens SummaryView")
 	assert_eq(scene.summary_title_label.text, "Endless Run Complete!", "Endless summary shows Endless Run Complete!")
@@ -310,6 +310,7 @@ func test_hint_quit_and_join_clear() -> bool:
 
 func test_five_word_solo_loop() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
+	var mp_s: Node = root.get_node("MatchSession")
 	root.add_child(scene)
 	await process_frame
 
@@ -317,7 +318,7 @@ func test_five_word_solo_loop() -> bool:
 	scene.timer_duration_option.select(0)  # 10 Seconds
 	scene.length_option.select(0)          # 5 Words (Test)
 	assert_true(scene.music_player.playing, "Chill BGM plays in Setup/Settings scene")
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 
 	assert_true(not scene.music_player.playing, "Setup BGM stops when entering GameView")
@@ -327,8 +328,8 @@ func test_five_word_solo_loop() -> bool:
 
 	# Solve all 5 words by clicking matching tiles in order
 	for round_i: int in range(5):
-		var target: String = str(scene._current_entry.get("word", "")).to_upper()
-		var ana_b := scene._active_board as AnagramBoard
+		var target: String = str(scene.get_current_entry().get("word", "")).to_upper()
+		var ana_b := scene.get_active_board() as AnagramBoard
 		for k: int in range(target.length()):
 			var needed: String = target.substr(k, 1)
 			if ana_b.get_slot_letter(k) == needed:
@@ -336,7 +337,7 @@ func test_five_word_solo_loop() -> bool:
 			var tile_idx: int = ana_b.find_unused_tile_for(needed)
 			if tile_idx != -1:
 				ana_b.click_tile(tile_idx)
-		scene._on_check_pressed()
+		scene.submit_answer()
 		assert_true(scene.feedback_side.visible, "Merged FeedbackSide in CluePanel visible after solving word %d" % (round_i + 1))
 		assert_true(scene.next_word_button.visible, "NextWordButton visible below tiles after solving word %d" % (round_i + 1))
 		assert_eq(scene.next_word_button.get_parent(), scene.game_view, "NextWordButton placed directly under GameView below tile bank")
@@ -344,15 +345,15 @@ func test_five_word_solo_loop() -> bool:
 		assert_true(scene.fireworks_layer.get_child_count() >= 1, "Fireworks burst spawned on solve %d" % (round_i + 1))
 		var ex_col: Color = scene.example_rich_label.get_theme_color("default_color")
 		assert_true(ex_col.g > ex_col.r and ex_col.g > ex_col.b, "Example sentence uses green color")
-		scene._on_audio_pressed()
+		scene.feedback_audio_button.pressed.emit()
 		assert_true(scene.get_node_or_null("%AudioButton") == null, "Top AudioButton removed")
 		assert_true(scene.get_node_or_null("%AudioStatusLabel") == null, "AudioStatusLabel removed")
-		scene._on_next_word_pressed()
+		scene.next_word_button.pressed.emit()
 		await process_frame
 
 	assert_true(scene.summary_view.visible, "SummaryView shown after 5 words")
 	assert_eq(scene.summary_words_vbox.get_child_count(), 5, "SummaryView lists all 5 words played")
-	assert_true(scene._score > 0, "Final score > 0 after solving 5 words")
+	assert_true(int(mp_s.call("get_local_score")) > 0, "Final score > 0 after solving 5 words")
 	scene.queue_free()
 	await process_frame
 	return true
@@ -445,7 +446,7 @@ func test_word_book_and_settings_panels() -> bool:
 	await process_frame
 
 	# Open Word Book (unified catalog across Word Anagram, Word Forge & Collocations; chunked pagination: 40 per page)
-	scene._on_word_book_pressed()
+	scene.word_book_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.word_book_panel.visible, "WordBookPanel opens")
 	assert_true(scene.word_book_panel.count_label.text.find("1322") != -1, "WordBookPanel reports 1322 deduplicated words across all 3 rich games")
@@ -486,7 +487,7 @@ func test_word_book_and_settings_panels() -> bool:
 	assert_true(not scene.word_book_panel.visible, "WordBookPanel closes")
 
 	# Open Settings, toggle sliders & accessibility
-	scene._on_settings_pressed()
+	scene.settings_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.settings_panel.visible, "SettingsPanel opens")
 	var exp_ver := "v%s (Build %d)" % [str(ProjectSettings.get_setting("application/config/version", "1.0.0")), int(ProjectSettings.get_setting("application/config/build_number", 1))]
@@ -496,7 +497,7 @@ func test_word_book_and_settings_panels() -> bool:
 	scene.settings_panel.large_text_check.button_pressed = true
 	await process_frame
 	assert_true(AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Music")), "Music bus mutes at slider 0")
-	assert_true(bool(scene._reduce_motion), "Reduce Motion flag propagates to main")
+	assert_true(scene.is_reduce_motion_enabled(), "Reduce Motion flag propagates to main")
 	scene.settings_panel.close_btn.pressed.emit()
 	await process_frame
 	assert_true(not scene.settings_panel.visible, "SettingsPanel closes")
@@ -510,9 +511,15 @@ func test_word_book_and_settings_panels() -> bool:
 
 func test_deep_link_parser() -> bool:
 	var platform: Node = root.get_node("Platform")
+	var mp_s: Node = root.get_node("MatchSession")
 	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://join?code=k9x4m2")), "K9X4M2", "parses basic deep link code")
 	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://join?mode=relay&code=ab12cd&v=2")), "AB12CD", "parses deep link code with multiple params")
 	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://home")), "", "empty when deep link lacks code")
+	var dl_parsed: Dictionary = mp_s.call("parse_join_target", "vocabgame://join?code=k9x4m2")
+	assert_true(bool(dl_parsed.get("was_deep_link", false)) and bool(dl_parsed.get("is_relay_code", false)), "parse_join_target detects deep-linked relay code")
+	assert_eq(str(dl_parsed.get("target", "")), "K9X4M2", "parse_join_target extracts uppercase target code")
+	var lan_parsed: Dictionary = mp_s.call("parse_join_target", "192.168.1.50:7000")
+	assert_true(not bool(lan_parsed.get("is_relay_code", true)) and bool(lan_parsed.get("is_lan_target", false)), "parse_join_target distinguishes LAN IP:port from relay code")
 	return true
 
 
@@ -525,12 +532,11 @@ func test_mp_ui_constraints() -> bool:
 	await process_frame
 
 	# 0. Relay URL normalization, legacy localhost save migration, & collapsible Advanced UI
-	var ws_cls: Script = load("res://network/ws_relay_transport.gd")
-	assert_eq(str(ws_cls.normalize_relay_url("https://vocab-game-relay-server.onrender.com/")), "wss://vocab-game-relay-server.onrender.com", "Normalizes https Render URL to wss without trailing slash")
-	assert_eq(str(ws_cls.normalize_relay_url("http://127.0.0.1:8765/")), "ws://127.0.0.1:8765", "Normalizes http localhost URL to ws")
-	assert_eq(str(ws_cls.to_http_health_url("wss://vocab-game-relay-server.onrender.com")), "https://vocab-game-relay-server.onrender.com/", "Builds Render HTTP health-check URL cleanly")
-	assert_true(bool(ws_cls.is_local_url("ws://127.0.0.1:59999")), "Detects local relay URLs")
-	assert_true(not bool(ws_cls.is_local_url("wss://vocab-game-relay-server.onrender.com")), "Detects remote Render URL as non-local")
+	assert_eq(RelayWakeHelper.normalize_relay_url("https://vocab-game-relay-server.onrender.com/"), "wss://vocab-game-relay-server.onrender.com", "Normalizes https Render URL to wss without trailing slash")
+	assert_eq(RelayWakeHelper.normalize_relay_url("http://127.0.0.1:8765/"), "ws://127.0.0.1:8765", "Normalizes http localhost URL to ws")
+	assert_eq(RelayWakeHelper.to_http_health_url("wss://vocab-game-relay-server.onrender.com"), "https://vocab-game-relay-server.onrender.com/", "Builds Render HTTP health-check URL cleanly")
+	assert_true(RelayWakeHelper.is_local_url("ws://127.0.0.1:59999"), "Detects local relay URLs")
+	assert_true(not RelayWakeHelper.is_local_url("wss://vocab-game-relay-server.onrender.com"), "Detects remote Render URL as non-local")
 
 	var migrated_legacy: Dictionary = ProfileStore.migrate_save_data({"version": 2, "settings": {"relay_url": "ws://127.0.0.1:8765"}})
 	assert_eq(str((migrated_legacy.get("settings", {}) as Dictionary).get("relay_url", "")), "wss://vocab-game-relay-server.onrender.com", "Upgrades legacy localhost relay default to Render")
@@ -546,7 +552,7 @@ func test_mp_ui_constraints() -> bool:
 	scene.advanced_server_btn.button_pressed = true
 	await process_frame
 	assert_true(scene.advanced_server_box.visible, "Advanced Server panel expands on toggle")
-	scene._on_reset_relay_url_pressed()
+	scene.reset_relay_url_btn.pressed.emit()
 	assert_eq(scene.relay_url_edit.text, "wss://vocab-game-relay-server.onrender.com", "Reset restores Render default relay URL")
 	platform.profile.update_settings(prev_settings)
 
@@ -555,14 +561,64 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(scene.get_node_or_null("%EmailInviteBtn") == null, "EmailInviteBtn removed")
 	assert_true(scene.create_room_btn.visible and scene.create_room_btn.text == "Create Room", "Create Room button visible with label 'Create Room'")
 
-	# 2. Entering Host Match probes relay server without auto-creating a room
+	# 2. In-process FakeRelaySocket adapter exercises RelayDirectory availability, room_info, and cold-start waking
+	var dir_events := {"avail_ok": false, "avail_msg": "", "room_info": {}, "woke_msg": ""}
+	var on_avail := func(ok: bool, msg: String) -> void:
+		dir_events["avail_ok"] = ok
+		dir_events["avail_msg"] = msg
+	var on_rinfo := func(info: Dictionary) -> void:
+		dir_events["room_info"] = info
+	var on_conn_status := func(msg: String, _is_conn: bool) -> void:
+		if msg.contains("waking up"):
+			dir_events["woke_msg"] = msg
+	mp_session.relay_availability_checked.connect(on_avail)
+	mp_session.room_info_received.connect(on_rinfo)
+	mp_session.connection_status_changed.connect(on_conn_status)
+
+	var fake_mode := {"behavior": "found"}
+	mp_session.set_relay_socket_factory(func() -> Variant:
+		return FakeRelayDirectorySocket.new(fake_mode)
+	)
+	mp_session.check_relay_availability("ws://127.0.0.1:8765")
+	await process_frame
+	await process_frame
+	assert_true(bool(dir_events["avail_ok"]), "FakeRelaySocket verifies relay availability without live port")
+
+	mp_session.query_room_info("K9X4M2", "ws://127.0.0.1:8765")
+	await process_frame
+	await process_frame
+	assert_true(bool((dir_events["room_info"] as Dictionary).get("found", false)), "FakeRelaySocket verifies room_info found")
+	assert_eq(str((dir_events["room_info"] as Dictionary).get("host_name", "")), "Dad", "FakeRelaySocket returns host metadata")
+
+	fake_mode["behavior"] = "not_found"
+	dir_events["room_info"] = {}
+	mp_session.query_room_info("ZZZZ99", "ws://127.0.0.1:8765")
+	await process_frame
+	await process_frame
+	assert_true(not bool((dir_events["room_info"] as Dictionary).get("found", true)), "FakeRelaySocket verifies room_info not found")
+
+	fake_mode["behavior"] = "closed_immediate"
+	dir_events["avail_ok"] = true
+	mp_session.check_relay_availability("wss://coldstart.example.com")
+	await process_frame
+	assert_true(str(dir_events["woke_msg"]).contains("waking up"), "Remote cold-start failure emits waking status")
+
+	mp_session.leave_room()
+	mp_session.relay_availability_checked.disconnect(on_avail)
+	mp_session.room_info_received.disconnect(on_rinfo)
+	mp_session.connection_status_changed.disconnect(on_conn_status)
+	mp_session.set_relay_socket_factory(Callable())
+
+	# Entering Host Match probes relay server without auto-creating a room (immediate connect failure / closed)
+	mp_session.set_relay_socket_factory(func() -> Variant:
+		return FakeRelayDirectorySocket.new({"behavior": "closed_immediate"})
+	)
 	scene.relay_url_edit.text = "ws://127.0.0.1:59999"
-	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	scene.set_play_mode(scene.PlayMode.HOST_MP)
 	assert_true(scene.filters_grid.visible, "Filter grid stays visible in Host Match")
-	var elapsed := 0.0
-	while scene.room_code_label.text == "Code: Not created" and elapsed < 4.0:
-		await create_timer(0.1).timeout
-		elapsed += 0.1
+	await process_frame
+	await process_frame
+	mp_session.set_relay_socket_factory(Callable())
 	assert_true(not bool(mp_session.get("is_mp_active")), "Host probe does not start active session on failure")
 	assert_eq(scene.room_code_label.text, "Code: Unavailable", "Host room code marks Unavailable on failure")
 	assert_true(scene.create_room_btn.disabled, "Create Room disabled when relay is unavailable")
@@ -571,7 +627,7 @@ func test_mp_ui_constraints() -> bool:
 	assert_true(scene.lobby_status_label.text.find("Relay server not available") != -1, "Lobby status warns relay server not available")
 
 	# 3. Join Room hides Filter Grid and shows Multiplayer Panel + multi-value format_settings_summary
-	scene._set_play_mode(scene.PlayMode.JOIN_MP)
+	scene.set_play_mode(scene.PlayMode.JOIN_MP)
 	assert_true(not scene.filters_grid.visible, "Filter grid hidden in Join Room")
 	assert_true(scene.mp_lobby_panel.visible, "Multiplayer panel shown in Join Room")
 	var summary_text: String = mp_session.call("format_settings_summary", {
@@ -585,16 +641,16 @@ func test_mp_ui_constraints() -> bool:
 	# 4. Hint button is disabled in multiplayer turns
 	var lb_ui := LoopbackMatchTransport.new()
 	root.add_child(lb_ui)
-	var sample_entry: Dictionary = scene._word_bank.get_anagram_bank()[0]
-	var ui_settings: Dictionary = scene._gather_settings()
+	var sample_entry: Dictionary = scene.get_word_bank().get_anagram_bank()[0]
+	var ui_settings: Dictionary = scene.gather_settings()
 	mp_session.call("host_with_transport", lb_ui, "Host", ui_settings, "UIHINT")
 	var sample_q: Array[Dictionary] = [sample_entry]
 	mp_session.call("start_match", sample_q, ui_settings)
 	await process_frame
 	assert_true(scene.hint_button.disabled, "Hint button disabled in multiplayer mode")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(int(mp_session.call("get_revealed_count")), 0, "Hint press ignored in multiplayer mode")
-	var mp_board := scene._active_board as AnagramBoard
+	var mp_board := scene.get_active_board() as AnagramBoard
 	assert_true(mp_board != null and not mp_board.get_hint_row_visible(), "Hint row not triggered in multiplayer mode")
 
 	mp_session.call("leave_room")
@@ -635,11 +691,10 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	assert_true(float(main_script.get_font_scale_for(true, true)) > 1.35, "Mobile Large Text Mode is even bigger than mobile default (1.55)")
 	platform.profile.update_settings({"large_text": true})
 	await process_frame
-	assert_true(float(scene._last_font_scale) > 1.35, "Large Text Mode is bigger than 1.35")
+	assert_true(scene.get_effective_font_scale_value() > 1.35, "Large Text Mode is bigger than 1.35")
 
 	# 3. Unsolved summary word card uses red color & MP preserves leaving player's score + solved words
-	scene._session_history = sample_history.duplicate(true)
-	scene._populate_summary_words()
+	scene.show_summary({"history": sample_history.duplicate(true), "commit_profile": false})
 	await process_frame
 	assert_eq(scene.summary_words_vbox.get_child_count(), 4, "Summary words VBox renders all 4 entries")
 	var first_card := scene.summary_words_vbox.get_child(0) as PanelContainer
@@ -653,7 +708,7 @@ func test_summary_order_filters_font_and_mp_leaver() -> bool:
 	}
 	var lb_sum := LoopbackMatchTransport.new()
 	root.add_child(lb_sum)
-	mp_session.call("host_with_transport", lb_sum, "Alice", scene._gather_settings(), "SUM001")
+	mp_session.call("host_with_transport", lb_sum, "Alice", scene.gather_settings(), "SUM001")
 	lb_sum.simulate_peer_joined(2, "Bob")
 	lb_sum.broadcast_from_host({
 		"op": "match_ended",
@@ -709,7 +764,7 @@ func test_how_to_play_modal() -> bool:
 
 	# 1. Opens on HubView; selecting Word Anagram navigates to SetupView with ? left of TitleLabel
 	assert_true(scene.hub_view.visible and not scene.setup_view.visible, "App starts on initial Game Select HubView")
-	scene._select_game_from_hub("anagram")
+	scene.select_game("anagram")
 	await process_frame
 	assert_true(scene.get_node_or_null("%GlobalTopBar") == null, "Standalone GlobalTopBar removed")
 	assert_true(scene.setup_help_btn.is_visible_in_tree() and scene.setup_help_btn.text == "?", "SetupHelpBtn visible on SetupView")
@@ -741,10 +796,10 @@ func test_how_to_play_modal() -> bool:
 	assert_true(not panel.visible, "HowToPlayPanel closes cleanly")
 
 	# 3. Switching to Word Forge shows matching 1-page annotated Word Forge guide
-	scene._on_back_to_hub_pressed()
+	scene.back_to_hub_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.hub_view.visible, "Back to Games returns cleanly to HubView")
-	scene._select_game_from_hub("word_formation")
+	scene.select_game("word_formation")
 	await process_frame
 	scene.setup_help_btn.pressed.emit()
 	await process_frame
@@ -760,7 +815,7 @@ func test_how_to_play_modal() -> bool:
 	await process_frame
 
 	# 4. GameHelpBtn inside GameView reuses the same 1-page guide; verify all 5 registered games
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 	assert_true(scene.game_help_btn.is_visible_in_tree() and scene.game_help_btn.text == "?", "GameHelpBtn visible in GameView")
 	scene.game_help_btn.pressed.emit()
@@ -793,12 +848,12 @@ func test_multi_filters_lengths_and_rng() -> bool:
 	for i: int in range(scene.length_option.item_count):
 		length_ids.append(scene.length_option.get_item_id(i))
 	assert_eq(length_ids, [5, 10, 25, 40, 0], "Solo session lengths include 5, 10, 25, 40, and Endless (0)")
-	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	scene.set_play_mode(scene.PlayMode.HOST_MP)
 	var mp_length_ids: Array[int] = []
 	for i: int in range(scene.length_option.item_count):
 		mp_length_ids.append(scene.length_option.get_item_id(i))
 	assert_eq(mp_length_ids, [5, 10, 25, 40], "Host MP session lengths exclude Endless")
-	scene._set_play_mode(scene.PlayMode.SOLO)
+	scene.set_play_mode(scene.PlayMode.SOLO)
 
 	# 2. Multi-select CEFR displays all selected levels & mutual exclusion with All
 	assert_eq(scene.get_cefr_selection(), ["All"], "CEFR starts at All")
@@ -821,7 +876,7 @@ func test_multi_filters_lengths_and_rng() -> bool:
 	assert_eq(scene.get_topic_selection(), ["All"], "All unchecks Review Missed")
 
 	# 3. select_session_words supports multi-CEFR/Topic & prioritizes non-recent words
-	var ana_bank: Array[Dictionary] = scene._word_bank.get_anagram_bank()
+	var ana_bank: Array[Dictionary] = scene.get_word_bank().get_anagram_bank()
 	var sub_q: Array[Dictionary] = WordBank.select_session_words(ana_bank, ["B1", "B2"], ["Food", "Technology"], 10)
 	assert_eq(sub_q.size(), 10, "Multi-filter selects 10 words cleanly")
 	for item: Dictionary in sub_q:
@@ -852,21 +907,21 @@ func test_solo_hint_fifty_percent_cap() -> bool:
 	# 4-letter word -> capped after 2 reveals (2/4 == 50%)
 	var w4 := {"id": "test_four", "word": "quiz", "cefr": "B1", "topic": "School", "definition": "Short test", "synonym_hint": "test", "example": "Pop quiz!", "distractors": ["r", "n"], "boss_eligible": false}
 	var q4: Array[Dictionary] = [w4]
-	mp_session.call("start_solo_match", q4, scene._gather_settings())
+	mp_session.call("start_solo_match", q4, scene.gather_settings())
 	assert_true(not scene.hint_button.disabled, "4-letter word starts with Hint enabled")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(int(mp_session.call("get_revealed_count")), 1, "1st Hint reveals 1 letter (1/4)")
 	assert_true(not scene.hint_button.disabled, "Still < 50% (1/4) keeps Hint enabled")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(int(mp_session.call("get_revealed_count")), 2, "2nd Hint reveals 2nd letter (2/4)")
 	assert_true(scene.hint_button.disabled, "Hint disabled once 50% (2/4) revealed")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(int(mp_session.call("get_revealed_count")), 2, "Extra Hint click ignored when capped")
 
 	# 5-letter word with auto-assist -> disables Hint automatically at 3/5 (>= 50%)
 	var w5 := {"id": "test_five", "word": "apple", "cefr": "A1", "topic": "Food", "definition": "Crisp fruit", "synonym_hint": "fruit", "example": "Red apple", "distractors": ["m", "t"], "boss_eligible": false}
 	var q5: Array[Dictionary] = [w5]
-	mp_session.call("start_solo_match", q5, scene._gather_settings())
+	mp_session.call("start_solo_match", q5, scene.gather_settings())
 	mp_session.call("tick", 4.1)
 	mp_session.call("tick", 4.1)
 	assert_true(not scene.hint_button.disabled, "2/5 revealed (<50%) still allows 1 Hint")
@@ -889,22 +944,20 @@ func test_mobile_keyboard_and_rematch_flow() -> bool:
 
 	# 1. Mobile keyboard lift expands SafeMargin bottom padding & collapses back to 20
 	assert_eq(int(scene.safe_margin.get_theme_constant("margin_bottom")), 20, "Baseline bottom safe margin is 20px")
-	scene._set_play_mode(scene.PlayMode.JOIN_MP)
+	scene.set_play_mode(scene.PlayMode.JOIN_MP)
 	scene.join_code_edit.grab_focus()
-	scene._virtual_keyboard_override_px = 300
-	scene._poll_virtual_keyboard()
+	scene.set_virtual_keyboard_height_px(300)
 	await process_frame
 	assert_true(int(scene.safe_margin.get_theme_constant("margin_bottom")) >= 320, "Virtual keyboard adds dynamic bottom inset to SafeMargin")
-	scene._virtual_keyboard_override_px = 0
-	scene._poll_virtual_keyboard()
+	scene.set_virtual_keyboard_height_px(0)
 	await process_frame
 	assert_eq(int(scene.safe_margin.get_theme_constant("margin_bottom")), 20, "Bottom safe margin resets when keyboard closes")
-	scene._virtual_keyboard_override_px = -1
+	scene.set_virtual_keyboard_height_px(-1)
 
 	# 2. Rematch protocol: partial decline continues with remaining players
 	var lb_rem := LoopbackMatchTransport.new()
 	root.add_child(lb_rem)
-	mp_session.call("host_with_transport", lb_rem, "Host", scene._gather_settings(), "REMATC")
+	mp_session.call("host_with_transport", lb_rem, "Host", scene.gather_settings(), "REMATC")
 	lb_rem.simulate_peer_joined(2, "Alice")
 	lb_rem.simulate_peer_joined(3, "Bob")
 	var notice_holder := {"declined": PackedStringArray(), "remaining": -1, "ready_count": 0, "cancelled": ""}
@@ -933,9 +986,9 @@ func test_mobile_keyboard_and_rematch_flow() -> bool:
 	mp_session.call("request_rematch", {})
 	lb_rem.inject_from_peer(2, {"op": "rematch_reply", "accepted": false})
 	assert_true(str(notice_holder["cancelled"]).find("Alice") != -1, "All-declined triggers rematch_cancelled")
-	scene._on_mp_rematch_cancelled(str(notice_holder["cancelled"]))
+	mp_session.rematch_cancelled.emit(str(notice_holder["cancelled"]))
 	assert_true(scene.rematch_notice_overlay.visible, "Host sees RematchNoticeOverlay on full decline")
-	scene._on_rematch_notice_ok_pressed()
+	scene.rematch_notice_ok_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.setup_view.visible and not scene.rematch_notice_overlay.visible, "Confirming rematch notice returns Host to Setup")
 
@@ -1011,7 +1064,7 @@ func test_gpgs_integration() -> bool:
 	bridge.use_adapter(fake, {"app_id": "12345678901"})
 	await process_frame
 	assert_true(scene.achievements_btn.visible and scene.leaderboards_btn.visible, "Setup Play Games buttons visible when PlayGamesPort available")
-	scene._on_settings_pressed()
+	scene.settings_btn.pressed.emit()
 	await process_frame
 	assert_true(scene.settings_panel.pgs_section.visible, "Settings PgsSection visible when PlayGamesPort available")
 	assert_true(not scene.settings_panel.pgs_sign_in_btn.disabled, "Sign In enabled before authentication")
@@ -1142,7 +1195,7 @@ func test_word_formation_hub_mode() -> bool:
 	var platform: Node = root.get_node("Platform")
 	var prev_saved_name: String = str(platform.profile.get_saved_player_name())
 	scene.player_name_edit.text = "DadChamp"
-	scene._on_player_name_focus_exited()
+	scene.player_name_edit.focus_exited.emit()
 	assert_eq(platform.profile.get_saved_player_name(), "DadChamp", "Player name saved cleanly on focus exit")
 	var reloaded_scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(reloaded_scene)
@@ -1157,23 +1210,23 @@ func test_word_formation_hub_mode() -> bool:
 	assert_true(scene.hub_view.visible and scene.game_cards_grid.get_child_count() == GameRegistry.SPECS.size(), "HubView renders all game cards from GameRegistry")
 	scene.hub_join_btn.pressed.emit()
 	await process_frame
-	assert_true(scene.setup_view.visible and scene._play_mode == scene.PlayMode.JOIN_MP, "Hub Join button opens SetupView in JOIN_MP")
+	assert_true(scene.setup_view.visible and scene.get_play_mode() == scene.PlayMode.JOIN_MP, "Hub Join button opens SetupView in JOIN_MP")
 	scene.back_to_hub_btn.pressed.emit()
 	await process_frame
-	assert_true(scene.hub_view.visible and scene._play_mode == scene.PlayMode.SOLO, "Back button returns to HubView and resets to Solo")
+	assert_true(scene.hub_view.visible and scene.get_play_mode() == scene.PlayMode.SOLO, "Back button returns to HubView and resets to Solo")
 
-	(scene._hub_play_buttons["anagram"] as Button).pressed.emit()
+	scene.get_hub_play_button("anagram").pressed.emit()
 	await process_frame
 	assert_true(scene.auto_assist_cell.visible, "Anagram keeps Auto-Assist Letters filter visible")
 	scene.toggle_filter_option(scene.cefr_option, 1)  # select A1 in Anagram first
 	assert_true(scene.get_cefr_selection().has("A1"), "Anagram starts allowing A1")
 	scene.back_to_hub_btn.pressed.emit()
 	await process_frame
-	(scene._hub_play_buttons["word_formation"] as Button).pressed.emit()
+	scene.get_hub_play_button("word_formation").pressed.emit()
 	await process_frame
-	assert_eq(scene._game_id, "word_formation", "Word Forge hub card selects word_formation module")
+	assert_eq(scene.get_active_game_id(), "word_formation", "Word Forge hub card selects word_formation module")
 	assert_true(not scene.auto_assist_cell.visible, "Word Forge hides Auto-Assist Letters setup filter")
-	assert_eq(scene._cefr_items, ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
+	assert_eq(scene.get_cefr_items(), ["All", "B1", "B2", "C1", "C2"], "Word Forge CEFR menu excludes A1/A2")
 	assert_true(not scene.get_cefr_selection().has("A1"), "Switching to Word Forge strips A1 from selection")
 
 	var wf_timer_ids: Array[int] = []
@@ -1181,19 +1234,19 @@ func test_word_formation_hub_mode() -> bool:
 		wf_timer_ids.append(scene.timer_duration_option.get_item_id(i))
 	assert_eq(wf_timer_ids, [30, 45, 60], "Word Forge offers 30s, 45s, 60s timers")
 	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 45, "Word Forge defaults to 45s timer")
-	var wf_settings: Dictionary = scene._gather_settings()
+	var wf_settings: Dictionary = scene.gather_settings()
 	assert_eq(str(wf_settings.get("game_type", "")), "word_formation", "Settings serialize game_type word_formation")
 	assert_true(mp_session.format_settings_summary(wf_settings).begins_with("Word Forge"), "Settings summary identifies Word Forge")
 
 	# 2. Start Solo Word Forge round: prominent cursor, yellow [STEM] beside ______, prompt text above box
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
-	var wf_board := scene._active_board as WordForgeBoard
+	var wf_board := scene.get_active_board() as WordForgeBoard
 	assert_true(scene.mini_game_mount.visible and wf_board != null, "Word Forge mounts WordForgeBoard inside MiniGameMount")
 	var wf_input: LineEdit = wf_board.get_input_line_edit()
 	assert_true(not scene.secondary_clue_label.visible and not wf_board.is_hint_visible(), "POS stays hidden initially before hint or 25% time")
 	assert_true(scene.sentence_clue_rich.visible and not scene.definition_label.visible, "Word Forge renders sentence clue via RichTextLabel")
-	var cur_stem_up := str(scene._current_entry.get("stem", "")).to_upper()
+	var cur_stem_up := str(scene.get_current_entry().get("stem", "")).to_upper()
 	assert_true(scene.sentence_clue_rich.text.contains("______ [b][color=#FFD166][%s][/color][/b]" % cur_stem_up), "Sentence shows uppercase yellow bracketed root word beside blank")
 	assert_eq(wf_input.placeholder_text, "", "Typing box clears placeholder so blinking caret is immediately visible")
 	assert_true(wf_input.caret_blink and wf_input.caret_force_displayed, "Word Forge input enables prominent blinking cursor")
@@ -1202,11 +1255,11 @@ func test_word_formation_hub_mode() -> bool:
 
 	# 3. Solo Hint clickable ONCE for Part of Speech only; timed hints reveal Affix (50%) & Pattern (75%)
 	assert_true(not scene.hint_button.disabled, "Solo Hint starts enabled in Word Forge")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(int(mp_session.call("get_wf_hint_tier")), 1, "Single Solo Hint unlocks Tier 1 Part of Speech")
 	assert_true(wf_board.is_hint_visible() and wf_board.get_hint_text().contains("Part of speech:"), "Tier 1 displays target Part of Speech")
 	assert_true(scene.hint_button.disabled, "Solo Hint disables immediately after showing Part of Speech (1 click max)")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(int(mp_session.call("get_wf_hint_tier")), 1, "Extra Solo Hint click ignored once POS is shown")
 	assert_true(wf_input.has_focus(), "Focus returns to Word Forge input after clicking Hint")
 
@@ -1240,11 +1293,11 @@ func test_word_formation_hub_mode() -> bool:
 
 	var alias_q: Array[Dictionary] = [alias_entry]
 	mp_session.call("start_solo_match", alias_q, wf_settings)
-	wf_board = scene._active_board as WordForgeBoard
+	wf_board = scene.get_active_board() as WordForgeBoard
 	wf_input = wf_board.get_input_line_edit()
 	wf_input.text = "humorless"
-	scene._on_check_pressed()
-	assert_true(scene._lockout_left > 0.0 and scene.check_button.disabled, "Wrong Word Forge answer triggers 2s lockout")
+	scene.submit_answer()
+	assert_true(scene.get_lockout_left() > 0.0 and scene.check_button.disabled, "Wrong Word Forge answer triggers 2s lockout")
 	# Lockout blocks premature submission cleanly inside MatchSession
 	mp_session.call("submit_guess", "Humourous")
 	assert_true(bool(mp_session.call("is_round_active")), "MatchSession rejects submission during active lockout")
@@ -1252,8 +1305,8 @@ func test_word_formation_hub_mode() -> bool:
 	scene._process(2.1)
 	assert_true(not scene.check_button.disabled, "Lockout clears automatically after 2.1s")
 	wf_input.text = "Humourous"
-	scene._on_check_pressed()
-	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Correct Word Forge answer scores points and shows feedback")
+	scene.submit_answer()
+	assert_true(not scene.is_round_active() and int(mp_session.call("get_local_score")) > 0 and scene.feedback_side.visible, "Correct Word Forge answer scores points and shows feedback")
 	assert_true(scene.example_rich_label.text.contains("Drop final inflection"), "Feedback shows grammar note")
 
 	# 5. MatchSession server validation supports Word Forge variant guesses
@@ -1339,17 +1392,17 @@ func test_math_forge_solver_and_game() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	(scene._hub_play_buttons["math_forge"] as Button).pressed.emit()
+	scene.get_hub_play_button("math_forge").pressed.emit()
 	await process_frame
 	assert_true(scene.difficulty_cell.visible and not scene.cefr_cell.visible and not scene.auto_assist_cell.visible, "Math Forge setup shows Difficulty and hides CEFR/Topic/AutoAssist")
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
-	assert_true(scene.mini_game_mount.visible and scene._active_board is MathForgeBoard, "Math Forge mounts MathForgeBoard inside MiniGameMount")
+	assert_true(scene.mini_game_mount.visible and scene.get_active_board() is MathForgeBoard, "Math Forge mounts MathForgeBoard inside MiniGameMount")
 
 	var mf_q: Array[Dictionary] = [cd_entry]
 	var mp_session_mf: Node = root.get_node("MatchSession")
-	mp_session_mf.call("start_solo_match", mf_q, scene._gather_settings())
-	var board := scene._active_board as MathForgeBoard
+	mp_session_mf.call("start_solo_match", mf_q, scene.gather_settings())
+	var board := scene.get_active_board() as MathForgeBoard
 	assert_eq(board._num_tiles.size(), 5, "MathForgeBoard renders all 5 number chips")
 	board._on_number_tile_pressed(0) # 25
 	board._on_op_pressed("*", "×")
@@ -1357,10 +1410,10 @@ func test_math_forge_solver_and_game() -> bool:
 	board._on_op_pressed("*", "×")
 	board._on_number_tile_pressed(3) # 3
 	assert_eq(board.get_submission_payload(), "25 * 4 * 3", "MathForgeBoard builds exact spaced expression")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_true(scene.hint_button.disabled and scene.status_banner_label.visible, "Math Forge 1-click Solo Hint shows opening step and disables Hint")
-	scene._on_check_pressed()
-	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Correct Math Forge submission scores points and displays solution")
+	scene.submit_answer()
+	assert_true(not scene.is_round_active() and int(mp_session_mf.call("get_local_score")) > 0 and scene.feedback_side.visible, "Correct Math Forge submission scores points and displays solution")
 
 	scene.queue_free()
 	await process_frame
@@ -1381,25 +1434,25 @@ func test_pattern_spark_sequence_and_game() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	(scene._hub_play_buttons["pattern_spark"] as Button).pressed.emit()
+	scene.get_hub_play_button("pattern_spark").pressed.emit()
 	await process_frame
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
-	assert_true(scene.mini_game_mount.visible and scene._active_board is PatternSparkBoard, "Pattern Spark mounts PatternSparkBoard")
+	assert_true(scene.mini_game_mount.visible and scene.get_active_board() is PatternSparkBoard, "Pattern Spark mounts PatternSparkBoard")
 
 	var ps_q: Array[Dictionary] = [boss_ps]
 	var mp_session_ps: Node = root.get_node("MatchSession")
-	mp_session_ps.call("start_solo_match", ps_q, scene._gather_settings())
-	var pboard := scene._active_board as PatternSparkBoard
+	mp_session_ps.call("start_solo_match", ps_q, scene.gather_settings())
+	var pboard := scene.get_active_board() as PatternSparkBoard
 	pboard._finish_watch_phase(pboard._watch_token)
 	var t_before_ps := float(mp_session_ps.call("get_round_time_left"))
 	mp_session_ps.call("tick", 0.5)
 	assert_true(float(mp_session_ps.call("get_round_time_left")) < t_before_ps, "Finishing watch phase unpauses sprint countdown")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_true(scene.hint_button.disabled and scene.status_banner_label.text.contains("★"), "Pattern Spark Solo Hint highlights first expected Boss reverse pad (★)")
 	for pad_i: int in [3, 1, 2, 0]:
 		pboard._on_pad_pressed(pad_i)
-	assert_true(not scene._round_active and scene._score > 0 and scene.feedback_side.visible, "Completing Pattern Spark taps auto-submits and scores Boss 2x")
+	assert_true(not scene.is_round_active() and int(mp_session_ps.call("get_local_score")) > 0 and scene.feedback_side.visible, "Completing Pattern Spark taps auto-submits and scores Boss 2x")
 
 	scene.queue_free()
 	await process_frame
@@ -1488,12 +1541,12 @@ func test_polish_kb_and_family_medley() -> bool:
 
 	# Math Forge keyboard entry with ambiguous 2 vs 25 buffer
 	var mp_s: Node = root.get_node("MatchSession")
-	scene._select_game_from_hub("math_forge")
+	scene.select_game("math_forge")
 	await process_frame
 	var mf_entry := {"target": 100, "numbers": [2, 25, 4, 8], "difficulty": "countdown_pro", "allow_closest": true, "allow_square": false, "min_tiles": 2, "solution": "25 * 4"}
 	var mf_pol_q: Array[Dictionary] = [mf_entry, mf_entry]
 	mp_s.call("start_solo_match", mf_pol_q, {"game_type": "math_forge", "session_length": 5, "timer_seconds": 45})
-	var mboard := scene._active_board as MathForgeBoard
+	var mboard := scene.get_active_board() as MathForgeBoard
 	for kev_info: Array in [[KEY_2, 50], [KEY_5, 53], [KEY_KP_MULTIPLY, 42], [KEY_4, 52]]:
 		var ke := InputEventKey.new()
 		ke.pressed = true
@@ -1502,16 +1555,16 @@ func test_polish_kb_and_family_medley() -> bool:
 		assert_true(mboard.handle_key_input(ke), "MathForgeBoard handles keycode %d" % kev_info[0])
 	assert_eq(mboard.get_submission_payload(), "25 * 4", "MathForge keyboard prefix buffer resolves 2 + 5 -> 25 * 4")
 	assert_true(not mboard._preview_lbl.text.contains("Ready to Check"), "Math Forge preview no longer shows Ready to Check")
-	scene._on_check_pressed()
+	scene.submit_answer()
 	assert_eq(scene.next_word_button.text, "Next Target →", "Math Forge feedback button says Next Target")
 
 	# Pattern Spark black ink, BBCode selected dots & colored sequence feedback
-	scene._select_game_from_hub("pattern_spark")
+	scene.select_game("pattern_spark")
 	await process_frame
 	var ps_entry := PatternSparkLogic.generate_round(4, "quick", true)
 	var ps_pol_q: Array[Dictionary] = [ps_entry, ps_entry]
 	mp_s.call("start_solo_match", ps_pol_q, {"game_type": "pattern_spark", "session_length": 5, "timer_seconds": 15})
-	var pboard := scene._active_board as PatternSparkBoard
+	var pboard := scene.get_active_board() as PatternSparkBoard
 	pboard._finish_watch_phase(pboard._watch_token)
 	var exp_ps := PatternSparkLogic.expected_sequence(ps_entry)
 	assert_eq(pboard._pad_btns[0].get_theme_color("font_color"), PatternSparkLogic.PAD_INK, "Pattern pads use crisp dark ink")
@@ -1523,13 +1576,13 @@ func test_polish_kb_and_family_medley() -> bool:
 	assert_eq(scene.next_word_button.text, "Next Pattern →", "Pattern Spark feedback button says Next Pattern")
 
 	# SparkGrid keyboard A-Z + Backspace + per-board Summary
-	scene._select_game_from_hub("grid_hunt")
+	scene.select_game("grid_hunt")
 	await process_frame
 	var gh_grid := ["S", "T", "A", "R", "P", "L", "E", "N", "C", "O", "I", "D", "B", "A", "G", "S"]
 	var gh_entry := {"id": "gh_kb", "grid": gh_grid, "bonus_idx": 2, "word": "STAR", "sample_solutions": ["STAR", "PLAN"], "cefr": "B1", "definition": "Claim words!"}
 	var gh_pol_q: Array[Dictionary] = [gh_entry]
 	mp_s.call("start_solo_match", gh_pol_q, {"game_type": "grid_hunt", "session_length": 1, "timer_seconds": 45})
-	var gboard := scene._active_board as GridHuntBoard
+	var gboard := scene.get_active_board() as GridHuntBoard
 	for letter_kc: Key in [KEY_S, KEY_T, KEY_A, KEY_R]:
 		var gke := InputEventKey.new()
 		gke.pressed = true
@@ -1545,8 +1598,8 @@ func test_polish_kb_and_family_medley() -> bool:
 	r_key.pressed = true
 	r_key.keycode = KEY_R
 	gboard.handle_key_input(r_key)
-	scene._on_check_pressed()
-	assert_true(scene._score == 140, "Claiming STAR via KB awards 2x points (140)")
+	scene.submit_answer()
+	assert_true(int(mp_s.call("get_local_score")) == 140, "Claiming STAR via KB awards 2x points (140)")
 	mp_s.call("tick", 46.0)
 	assert_eq(scene.next_word_button.text, "See Summary →", "SparkGrid single-board final round button says See Summary")
 	mp_s.call("request_next_round")
@@ -1555,10 +1608,10 @@ func test_polish_kb_and_family_medley() -> bool:
 	assert_true(card_header_txt.contains("Board 1") and card_header_txt.contains("140 pts"), "SparkGrid Summary card lists Board 1 count & points")
 
 	# 4. Family Medley Queue, Per-Round Timer Routing & How-To Guide
-	scene._select_game_from_hub("family_medley")
+	scene.select_game("family_medley")
 	await process_frame
 	assert_true(scene.difficulty_cell.visible and not scene.timer_duration_cell.visible, "Family Medley shows Mix Filter and hides manual Timer")
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 	var medley_words: Array[Dictionary] = mp_s.call("get_word_queue")
 	assert_eq(medley_words.size(), 5, "Family Medley builds 5-round playlist")
@@ -1567,12 +1620,13 @@ func test_polish_kb_and_family_medley() -> bool:
 		seen_medley_gids[str(m_item.get("round_game_id", ""))] = true
 		assert_true(int(m_item.get("round_timer", 0)) in [10, 15, 20, 45], "Medley round stamps auto per-game timer")
 	assert_eq(seen_medley_gids.size(), 5, "5-round Medley rotates across distinct sub-games")
-	var medley_six := GameRegistry.generate_medley_queue(6, "all_games", scene._word_bank.get_anagram_bank(), scene._word_bank.get_word_formation_bank(), {}, [], false, 0, scene._word_bank.get_collocations_bank())
+	var wb_inst: WordBank = scene.get_word_bank()
+	var medley_six := GameRegistry.generate_medley_queue(6, "all_games", wb_inst.get_anagram_bank(), wb_inst.get_word_formation_bank(), {}, [], false, 0, wb_inst.get_collocations_bank())
 	var seen_six := {}
 	for m6: Dictionary in medley_six:
 		seen_six[str(m6.get("round_game_id", ""))] = true
 	assert_eq(seen_six.size(), 6, "All 6 Games Medley covers all 6 sub-games including Collocations")
-	scene._on_help_pressed(scene.setup_help_btn, "family_medley")
+	scene.setup_help_btn.pressed.emit()
 	await process_frame
 	assert_eq(scene.how_to_play_panel.get_active_game_id(), "family_medley", "HowToPlayPanel renders Family Medley 1-page guide")
 	scene.how_to_play_panel.close_btn.pressed.emit()
@@ -1924,6 +1978,19 @@ func test_word_bank_and_modal_focus() -> bool:
 	assert_true((bank.get_recent_ids() as Array).size() == 5, "WordBank tracks recent selected word IDs")
 	assert_true((bank.get_topics() as Array).has("Review Missed"), "WordBank builds topic list with Review Missed")
 
+	# Collocations selection uses WordBank seam + ProfileStore missed/solved mastery schema
+	var col_bank := WordBank.new()
+	col_bank.load_default_banks()
+	var target_col_id := str(col_bank.get_collocations_bank()[0].get("id", ""))
+	var tmp_profile := ProfileStore.new("user://test_col_mastery_seam.json")
+	tmp_profile.record_word_result(target_col_id, false)
+	var col_picked: Array[Dictionary] = col_bank.select_words("collocations", 1, {"cefr": "All", "difficulty": "all"}, tmp_profile.get_word_mastery_map(), false)
+	assert_eq(col_picked.size(), 1, "WordBank selects Collocations entry")
+	assert_eq(str(col_picked[0].get("id", "")), target_col_id, "WordBank prioritizes missed Collocations item via ProfileStore mastery schema")
+	assert_true(col_bank.get_recent_ids().has(target_col_id), "WordBank tracks recent Collocations IDs")
+	if FileAccess.file_exists("user://test_col_mastery_seam.json"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_col_mastery_seam.json"))
+
 	# Nested modal focus restoration + WordBank unified WordBook filtering
 	var book_bank := WordBank.new()
 	book_bank.load_default_banks()
@@ -2022,57 +2089,71 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 		assert_true(help_btn.text.begins_with("?"), "Hub card #%d keeps ? help button" % card_idx)
 
 	# 3. Unified MatchSession Solo flow + 50/50 Hint + 3s Remediation Pause + 2nd attempt
-	scene._select_game_from_hub("collocations")
+	scene.select_game("collocations")
 	await process_frame
 	assert_true(scene.cefr_cell.visible and not scene.topic_cell.visible and not scene.auto_assist_cell.visible, "Collocations setup shows CEFR & Partnership Type")
 	var diff_lbl := scene.difficulty_cell.get_node_or_null("DifficultyLabel") as Label
 	assert_eq(diff_lbl.text, "Partnership Type", "Difficulty dropdown labeled Partnership Type")
 	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 10, "Default Collocations timer is 10s")
 
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 	assert_true(not scene.check_button.visible and not scene.clear_button.visible, "Collocations hides Check & Clear in GameView")
 	assert_true(scene.hint_button.visible and scene.hint_button.text.contains("50/50"), "Collocations displays 50/50 Hint in Solo")
-	assert_true(scene._active_board is CollocationsBoard, "Mounts CollocationsBoard")
+	assert_true(scene.get_active_board() is CollocationsBoard, "Mounts CollocationsBoard")
 
-	var board := scene._active_board as CollocationsBoard
+	var board := scene.get_active_board() as CollocationsBoard
 	var mp_s: Node = root.get_node("MatchSession")
-	var target_w := str(scene._current_entry.get("word", ""))
-	var wrong_c := ""
-	for c_opt: String in board.get_choice_texts():
-		if c_opt.to_lower() != target_w.to_lower():
-			wrong_c = c_opt
-			break
-	assert_true(not wrong_c.is_empty(), "Finds wrong choice on CollocationsBoard")
-
+	var target_w := str(scene.get_current_entry().get("word", ""))
 	assert_eq(board.get_active_choice_count(), 4, "Starts with 4 choices")
-	scene._on_hint_pressed()
+	scene.trigger_hint()
 	assert_eq(board.get_active_choice_count(), 2, "Solo 50/50 Hint removes 2 wrong choices")
 	assert_true(scene.hint_button.disabled, "50/50 Hint disabled once used")
 
-	board._selected_choice = wrong_c
-	board.submit_requested.emit(wrong_c)
+	var choices_1 := board.get_choice_texts()
+	var right_idx := -1
+	for ci: int in range(choices_1.size()):
+		if choices_1[ci].to_lower() == target_w.to_lower():
+			right_idx = ci
+			break
+	assert_true(right_idx >= 0, "Finds correct choice after 50/50 hint")
+	board.get_choice_buttons()[right_idx].pressed.emit()
+	await process_frame
+	scene.next_word_button.pressed.emit()
+	await process_frame
+
+	var target_w2 := str(scene.get_current_entry().get("word", ""))
+	var choices_2 := board.get_choice_texts()
+	var wrong_idx := -1
+	for ci: int in range(choices_2.size()):
+		if choices_2[ci].to_lower() != target_w2.to_lower():
+			wrong_idx = ci
+			break
+	assert_true(wrong_idx >= 0, "Finds wrong choice on CollocationsBoard")
+	board.get_choice_buttons()[wrong_idx].pressed.emit()
 	await process_frame
 	assert_true(bool(mp_s.call("is_round_active")), "Solo Miss #1 keeps MatchSession round active")
-	assert_true(bool(mp_s.get("_solo_paused")), "Solo Miss #1 pauses MatchSession clock")
-	assert_true(scene._remediation_overlay.visible and scene._remediation_overlay.get_cooldown_left() > 0.0, "Solo Miss #1 opens 3s Remediation Dialog")
-	assert_true(bool(scene._modal_focus.is_locked()), "ModalFocus locks background during Remediation Dialog")
+	assert_true(bool(mp_s.call("is_solo_paused")), "Solo Miss #1 pauses MatchSession clock")
+	var rem_overlay: RemediationOverlay = scene.get_remediation_overlay()
+	assert_true(rem_overlay.visible and rem_overlay.get_cooldown_left() > 0.0, "Solo Miss #1 opens 3s Remediation Dialog")
+	assert_true(scene.is_modal_focus_locked(), "ModalFocus locks background during Remediation Dialog")
 
-	scene._remediation_overlay.skip_cooldown_for_test()
-	scene._remediation_overlay.get_action_button().pressed.emit()
+	rem_overlay.skip_cooldown_for_test()
+	rem_overlay.get_action_button().pressed.emit()
 	await process_frame
-	assert_true(not scene._remediation_overlay.visible and not bool(mp_s.get("_solo_paused")), "Dismissing Remediation resumes Solo clock")
+	assert_true(not rem_overlay.visible and not bool(mp_s.call("is_solo_paused")), "Dismissing Remediation resumes Solo clock")
 
 	# Miss #2 -> ends round cleanly into feedback with hidden audio button
-	var wrong_c2 := wrong_c
-	for c_opt: String in board.get_choice_texts():
-		if c_opt.to_lower() != target_w.to_lower() and not board._crossed.has(c_opt.to_lower()) and not board._eliminated_5050.has(c_opt.to_lower()):
-			wrong_c2 = c_opt
+	var wrong_idx2 := -1
+	for ci: int in range(choices_2.size()):
+		var c_opt := choices_2[ci]
+		if c_opt.to_lower() != target_w2.to_lower() and not board.is_choice_crossed(c_opt) and not board.is_choice_eliminated_5050(c_opt):
+			wrong_idx2 = ci
 			break
-	board._selected_choice = wrong_c2
-	board.submit_requested.emit(wrong_c2)
+	assert_true(wrong_idx2 >= 0, "Finds second wrong choice on CollocationsBoard")
+	board.get_choice_buttons()[wrong_idx2].pressed.emit()
 	await process_frame
-	assert_true(not scene._round_active and scene.feedback_side.visible, "Solo Miss #2 ends round into Feedback")
+	assert_true(not bool(mp_s.call("is_round_active")) and scene.feedback_side.visible, "Solo Miss #2 ends round into Feedback")
 	assert_true(not scene.feedback_audio_button.visible, "Collocations feedback hides audio button")
 
 	# 4. MP LoopbackMatchTransport: 2-attempt elimination, 6.5s hold & Repeat Spotlight
@@ -2080,9 +2161,7 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	root.add_child(lb)
 	var col_settings := {"game_type": "collocations", "difficulty": "all", "session_length": 5, "timer_enabled": true, "timer_seconds": 10}
 	mp_s.call("host_with_transport", lb, "Dad", col_settings, "COL123")
-	var p_map := mp_s.get("players") as Dictionary
-	p_map[2] = mp_s.call("_make_player_record", "Kid")
-	mp_s.set("players", p_map)
+	lb.simulate_peer_joined(2, "Kid")
 	var mp_q := col_mod.build_queue(5, col_settings, {"word_bank": wb})
 	mp_s.call("start_match", mp_q, col_settings)
 	await process_frame
@@ -2099,15 +2178,15 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 		if str(c_opt).to_lower() != str(r0.get("word", "")).to_lower():
 			r0_wrong = str(c_opt)
 			break
-	mp_s.call("_server_handle_submit_answer", 2, r0_wrong)
+	lb.inject_from_peer(2, {"op": "submit_answer", "guess": r0_wrong})
 	assert_eq(int(mp_s.call("get_peer_attempts_left", 2)), 1, "MP miss #1 drops Kid to 1 attempt")
 	assert_true(bool(mp_s.call("is_round_active")), "MP round stays active")
 	mp_s.call("tick", 2.1)
-	mp_s.call("_server_handle_submit_answer", 2, r0_wrong)
+	lb.inject_from_peer(2, {"op": "submit_answer", "guess": r0_wrong})
 	assert_eq(int(mp_s.call("get_peer_attempts_left", 2)), 0, "MP miss #2 eliminates Kid")
-	mp_s.call("_server_handle_submit_answer", 1, r0_wrong)
+	mp_s.call("submit_guess", r0_wrong)
 	mp_s.call("tick", 2.1)
-	mp_s.call("_server_handle_submit_answer", 1, r0_wrong)
+	mp_s.call("submit_guess", r0_wrong)
 	assert_true(not bool(mp_s.call("is_round_active")), "All players missing twice resolves round")
 	assert_eq(str(last_rf.get("reason", "")), "all_missed", "Reason is all_missed")
 	assert_true(is_equal_approx(float(last_rf.get("entry", {}).get("feedback_hold_sec", 0.0)), 6.5), "Unsolved MP Collocations broadcasts 6.5s hold")
@@ -2117,34 +2196,37 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	assert_true(bool(q_after[4].get("is_repeat_spotlight", false)), "Repeat Spotlight inserted 3 rounds ahead")
 	assert_eq(str(q_after[4].get("sentence", "")), str(r0.get("second_example", "")), "Repeat Spotlight uses Second Example sentence")
 
-	# Solved round where 1 player missed -> NO Repeat Spotlight
+	# Solved round where local Host (1) missed and Kid (2) solved -> NO Repeat Spotlight, tracked as personal miss
 	mp_s.call("advance_to_next_round")
-	var r1 := (mp_s.call("get_word_queue") as Array)[1] as Dictionary
+	var r1 := q_after[1] as Dictionary
 	var r1_right := str(r1.get("word", ""))
 	var r1_wrong := ""
 	for c_opt: Variant in r1.get("round_choices", []):
 		if str(c_opt).to_lower() != r1_right.to_lower():
 			r1_wrong = str(c_opt)
 			break
-	mp_s.call("_server_handle_submit_answer", 2, r1_wrong)
-	mp_s.call("_server_handle_submit_answer", 1, r1_right)
+	mp_s.call("submit_guess", r1_wrong)
+	lb.inject_from_peer(2, {"op": "submit_answer", "guess": r1_right})
 	assert_true(not bool(last_rf.get("entry", {}).get("repeat_scheduled", false)), "Solved round never schedules Repeat Spotlight")
 	mp_s.round_finished.disconnect(rf_cb)
 
-	# 5. Post-Match Personal Remediation (10s delay) & Queued Rematch
-	scene._mp_personal_missed.assign([r1])
-	scene._on_session_match_ended({1: 150, 2: 0}, {1: 1, 2: 0}, {1: 3, 2: 3}, {1: {"name": "Dad", "score": 150, "best_streak": 1, "solved_words": [r1_right]}, 2: {"name": "Kid", "score": 0, "best_streak": 0, "solved_words": []}}, "Session complete!")
+	# 5. Complete remaining rounds so MatchSession dispatches authoritative personal_missed -> Post-Match Personal Remediation (10s delay) & Queued Rematch
+	for ri: int in range(2, q_after.size()):
+		mp_s.call("advance_to_next_round")
+		lb.inject_from_peer(2, {"op": "submit_answer", "guess": str((q_after[ri] as Dictionary).get("word", ""))})
+	mp_s.call("advance_to_next_round")
 	await process_frame
-	assert_true(scene._remediation_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
+	assert_eq((mp_s.call("get_local_personal_missed") as Array).size(), 1, "MatchSession records Host personal miss across solved round")
+	assert_true(rem_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
 	assert_true(not scene.summary_view.visible, "Summary waits for Post-Match Remediation")
-	assert_true(scene._remediation_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
-	scene._on_mp_rematch_requested("Dad", col_settings)
+	assert_true(rem_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
+	mp_s.rematch_requested.emit("Dad", col_settings)
 	await process_frame
 	assert_true(not scene.rematch_confirm_overlay.visible, "Rematch invite queued while reading Post-Match Remediation")
-	scene._remediation_overlay.skip_cooldown_for_test()
-	scene._remediation_overlay.get_action_button().pressed.emit()
+	rem_overlay.skip_cooldown_for_test()
+	rem_overlay.get_action_button().pressed.emit()
 	await process_frame
-	assert_true(not scene._remediation_overlay.visible and scene.summary_view.visible, "Summary opens after Post-Match Remediation")
+	assert_true(not rem_overlay.visible and scene.summary_view.visible, "Summary opens after Post-Match Remediation")
 	assert_true(scene.rematch_confirm_overlay.visible, "Queued rematch popup appears cleanly after Post-Match Remediation")
 
 	mp_s.call("leave_room")
@@ -2161,3 +2243,66 @@ func _collect_label_text(root_node: Node) -> String:
 		if lbl != null:
 			parts.append(lbl.text)
 	return "\n".join(parts)
+
+
+class FakeRelayDirectorySocket:
+	extends RefCounted
+	var _cfg: Dictionary
+	var _state := WebSocketPeer.STATE_CLOSED
+	var _inbox: Array[String] = []
+
+	func _init(cfg: Dictionary) -> void:
+		_cfg = cfg
+
+	func connect_to_url(_url: String) -> Error:
+		var beh := str(_cfg.get("behavior", "found"))
+		_state = WebSocketPeer.STATE_CLOSED if beh == "closed_immediate" else WebSocketPeer.STATE_OPEN
+		return OK
+
+	func poll() -> void:
+		pass
+
+	func get_ready_state() -> int:
+		return _state
+
+	func send_text(raw: String) -> void:
+		var parsed: Variant = JSON.parse_string(raw)
+		if not (parsed is Dictionary):
+			return
+		var msg := parsed as Dictionary
+		if str(msg.get("type", "")) == "room_info":
+			var beh := str(_cfg.get("behavior", "found"))
+			var code := str(msg.get("code", ""))
+			if beh == "found":
+				_inbox.append(JSON.stringify({
+					"type": "room_info",
+					"found": true,
+					"code": code,
+					"host_name": "Dad",
+					"player_count": 1,
+					"max_players": 4,
+					"metadata": {"game_type": "anagram", "cefr": "All"},
+				}))
+			else:
+				_inbox.append(JSON.stringify({
+					"type": "room_info",
+					"found": false,
+					"code": code,
+					"message": "Room %s not found." % code,
+				}))
+
+	func get_available_packet_count() -> int:
+		return _inbox.size()
+
+	func get_packet() -> PackedByteArray:
+		var s: String = _inbox.pop_front()
+		return s.to_utf8_buffer()
+
+	func close() -> void:
+		_state = WebSocketPeer.STATE_CLOSED
+
+	func get_close_code() -> int:
+		return 1000
+
+	func get_close_reason() -> String:
+		return ""

@@ -58,11 +58,25 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 5)) == 0))
 	var round_offset := int(context.get("round_offset", 0))
 	var wb: Variant = context.get("word_bank")
-	var ana_bank: Array = (wb as WordBank).get_anagram_bank() if wb is WordBank else (context.get("anagram_bank", []) as Array)
-	var wf_bank: Array = (wb as WordBank).get_word_formation_bank() if wb is WordBank else (context.get("word_formation_bank", []) as Array)
-	var col_bank: Array = (wb as WordBank).get_collocations_bank() if wb is WordBank else (context.get("collocations_bank", []) as Array)
-	var recent: Array = (wb as WordBank).get_recent_ids() if wb is WordBank else (context.get("recent_ids", []) as Array)
-	var queue := generate_medley_queue(
+	if wb is WordBank:
+		var bank := wb as WordBank
+		return generate_medley_queue(
+			count,
+			mix_id,
+			bank.get_anagram_bank(),
+			bank.get_word_formation_bank(),
+			context.get("mastery_map", {}) as Dictionary,
+			bank.get_recent_ids(),
+			is_endless,
+			round_offset,
+			bank.get_collocations_bank(),
+			bank
+		)
+	var ana_bank: Array = context.get("anagram_bank", []) as Array
+	var wf_bank: Array = context.get("word_formation_bank", []) as Array
+	var col_bank: Array = context.get("collocations_bank", []) as Array
+	var recent: Array = context.get("recent_ids", []) as Array
+	return generate_medley_queue(
 		count,
 		mix_id,
 		ana_bank,
@@ -73,9 +87,6 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 		round_offset,
 		col_bank
 	)
-	if wb is WordBank:
-		(wb as WordBank).record_recent_entries(queue)
-	return queue
 
 
 static func get_medley_subgames(mix_id: String) -> Array[String]:
@@ -87,21 +98,6 @@ static func get_medley_subgames(mix_id: String) -> Array[String]:
 	return ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations"]
 
 
-static func _build_sub_modules() -> Dictionary:
-	var mods: Array[GameModule] = [
-		AnagramModule.new(),
-		WordForgeModule.new(),
-		MathForgeModule.new(),
-		PatternSparkModule.new(),
-		GridHuntModule.new(),
-		CollocationsModule.new(),
-	]
-	var map := {}
-	for m: GameModule in mods:
-		map[m.get_id()] = m
-	return map
-
-
 static func generate_medley_queue(
 	count: int,
 	mix_id: String,
@@ -111,7 +107,8 @@ static func generate_medley_queue(
 	recent_ids: Array,
 	is_endless: bool = false,
 	round_offset: int = 0,
-	collocations_bank: Array = []
+	collocations_bank: Array = [],
+	word_bank: WordBank = null
 ) -> Array[Dictionary]:
 	var n := maxi(1, count)
 	var pool := get_medley_subgames(mix_id)
@@ -132,44 +129,54 @@ static func generate_medley_queue(
 		slots.append_array(chunk)
 	slots.resize(n)
 
-	var sub_modules := _build_sub_modules()
-	var word_banks := {"anagram": anagram_bank, "word_formation": wf_bank}
+	var selector_bank := word_bank
+	if selector_bank == null:
+		selector_bank = WordBank.new()
+		selector_bank.set_anagram_bank(WordBank.to_typed_entries(anagram_bank))
+		selector_bank.set_word_formation_bank(WordBank.to_typed_entries(wf_bank))
+		selector_bank.set_collocations_bank(WordBank.to_typed_entries(collocations_bank) if not collocations_bank.is_empty() else CollocationsLogic.load_from_file())
+		for rid: Variant in recent_ids:
+			selector_bank.record_recent_id(str(rid))
+
+	var word_counts := {}
+	for sg: String in slots:
+		if sg in ["anagram", "word_formation", "collocations"]:
+			word_counts[sg] = int(word_counts.get(sg, 0)) + 1
+
 	var word_pools := {}
 	var word_cursors := {}
-	var word_cefrs := {"anagram": "All", "word_formation": ["B1", "B2", "C1", "C2"]}
-	var col_needed := 0
-	for sg: String in slots:
-		if word_banks.has(sg):
-			word_cursors[sg] = int(word_cursors.get(sg, 0)) + 1
-		elif sg == "collocations":
-			col_needed += 1
-	for sg_w: Variant in word_cursors.keys():
+	var word_settings := {
+		"anagram": {"cefr": "All", "topic": "All"},
+		"word_formation": {"cefr": ["B1", "B2", "C1", "C2"], "topic": "All"},
+		"collocations": {"cefr": "All", "difficulty": "all"},
+	}
+	for sg_w: Variant in word_counts.keys():
 		var w_id := str(sg_w)
-		var needed := int(word_cursors[w_id])
-		var bank_arr: Array = word_banks[w_id] as Array
-		if needed > 0 and not bank_arr.is_empty():
-			var typed_arr := WordBank.to_typed_entries(bank_arr)
-			var recent_str := WordBank.to_string_array(recent_ids)
-			word_pools[w_id] = WordBank.select_session_words(typed_arr, word_cefrs[w_id], "All", maxi(needed * 2, needed), mastery_map, recent_str)
+		var needed := int(word_counts[w_id])
+		if needed > 0:
+			word_pools[w_id] = selector_bank.select_words(
+				w_id,
+				maxi(needed * 2, needed),
+				word_settings[w_id] as Dictionary,
+				mastery_map,
+				is_endless,
+				{"round_offset": round_offset}
+			)
 		word_cursors[w_id] = 0
-	var col_pool: Array[Dictionary] = []
-	var col_idx := 0
-	if col_needed > 0:
-		var typed_col := WordBank.to_typed_entries(collocations_bank) if not collocations_bank.is_empty() else CollocationsLogic.load_from_file()
-		var recent_col := WordBank.to_string_array(recent_ids)
-		col_pool = CollocationsLogic.select_entries(typed_col, maxi(col_needed * 2, col_needed), "All", "all", mastery_map, recent_col, is_endless, round_offset)
 
 	var queue: Array[Dictionary] = []
 	for i: int in range(n):
 		var global_idx := round_offset + i
 		var is_boss := ((global_idx + 1) % 5 == 0) if is_endless else ((i == n - 1) or (n >= 10 and i == 4))
 		var sg: String = slots[i]
-		var sub_mod := sub_modules[sg] as GameModule
+		var sub_mod := GameRegistry.get_module(sg)
 		var entry: Dictionary = {}
 		if sg == "collocations":
+			var col_pool: Array = word_pools.get("collocations", []) as Array
 			if not col_pool.is_empty():
-				entry = CollocationsLogic.prepare_round_entry(col_pool[col_idx % col_pool.size()], is_boss, false, rng)
-				col_idx += 1
+				var col_idx := int(word_cursors.get("collocations", 0))
+				entry = CollocationsLogic.prepare_round_entry(col_pool[col_idx % col_pool.size()] as Dictionary, is_boss, false, rng)
+				word_cursors["collocations"] = col_idx + 1
 		elif sub_mod.is_word_game():
 			var idx_pos := int(word_cursors.get(sg, 0))
 			entry = _pick_word_entry(word_pools.get(sg, []) as Array, idx_pos, is_boss)

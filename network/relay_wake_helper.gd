@@ -12,6 +12,18 @@ var _wake_http: HTTPRequest
 var _wake_in_flight := false
 var _on_awake := Callable()
 
+var _socket_factory: Callable = Callable()
+var _ws: Variant = null
+var _active := false
+var _connected := false
+var _url := ""
+var _is_remote := false
+var _waking_prefix := "Cloud relay"
+var _connect_elapsed := 0.0
+var _total_elapsed := 0.0
+var _retry_wait := 0.0
+var _wake_sent := false
+
 
 static func normalize_relay_url(raw: String) -> String:
 	var s := raw.strip_edges()
@@ -46,10 +58,184 @@ static func is_local_url(ws_url: String) -> bool:
 	return lower.contains("://127.0.0.1") or lower.contains("://localhost") or lower.contains("://[::1]")
 
 
-static func configure_ws_buffers(ws: WebSocketPeer) -> void:
-	if ws != null:
-		ws.inbound_buffer_size = WS_BUFFER_BYTES
-		ws.outbound_buffer_size = WS_BUFFER_BYTES
+static func configure_ws_buffers(ws: Variant) -> void:
+	if ws is WebSocketPeer:
+		var peer := ws as WebSocketPeer
+		peer.inbound_buffer_size = WS_BUFFER_BYTES
+		peer.outbound_buffer_size = WS_BUFFER_BYTES
+
+
+func set_socket_factory(factory: Callable) -> void:
+	_socket_factory = factory
+
+
+func _create_socket() -> Variant:
+	var sock: Variant = _socket_factory.call() if _socket_factory.is_valid() else WebSocketPeer.new()
+	configure_ws_buffers(sock)
+	return sock
+
+
+func begin_connect(host_node: Node, ws_url: String, waking_prefix: String = "Cloud relay") -> Error:
+	close()
+	var clean_url := normalize_relay_url(ws_url)
+	var sock: Variant = _create_socket()
+	if sock == null:
+		return ERR_CANT_CREATE
+	var err: Error = sock.connect_to_url(clean_url)
+	if err != OK:
+		return err
+	_ws = sock
+	_active = true
+	_connected = false
+	_url = clean_url
+	_is_remote = not is_local_url(clean_url)
+	_waking_prefix = waking_prefix
+	_connect_elapsed = 0.0
+	_total_elapsed = 0.0
+	_retry_wait = 0.0
+	_wake_sent = false
+	_host_node = host_node
+	return OK
+
+
+func open_direct_socket(ws_url: String) -> Error:
+	close()
+	var clean_url := normalize_relay_url(ws_url)
+	var sock: Variant = _create_socket()
+	if sock == null:
+		return ERR_CANT_CREATE
+	var err: Error = sock.connect_to_url(clean_url)
+	if err != OK:
+		return err
+	_ws = sock
+	_active = true
+	_connected = false
+	_url = clean_url
+	_is_remote = not is_local_url(clean_url)
+	_connect_elapsed = 0.0
+	return OK
+
+
+func is_active() -> bool:
+	return _active
+
+
+func is_connected_open() -> bool:
+	return _connected
+
+
+func get_url() -> String:
+	return _url
+
+
+func is_remote() -> bool:
+	return _is_remote
+
+
+func poll(delta: float, allow_wake_retry: bool = true) -> Dictionary:
+	if not _active:
+		return {"event": "idle"}
+
+	if not _connected and _retry_wait > 0.0:
+		_total_elapsed += delta
+		_retry_wait -= delta
+		if _retry_wait <= 0.0:
+			if _total_elapsed >= REMOTE_WAKE_WINDOW_SEC:
+				close()
+				return {"event": "unreachable", "message": "Relay server not available. Can only play Solo mode."}
+			var next_sock: Variant = _create_socket()
+			var r_err: Error = next_sock.connect_to_url(_url) if next_sock != null else ERR_CANT_CREATE
+			if r_err != OK:
+				_ws = null
+				_retry_wait = REMOTE_RETRY_INTERVAL_SEC
+			else:
+				_ws = next_sock
+				_connect_elapsed = 0.0
+		return {"event": "connecting"}
+
+	if _ws == null:
+		return {"event": "idle"}
+
+	_ws.poll()
+	if _ws == null:
+		return {"event": "idle"}
+
+	var state: int = _ws.get_ready_state()
+	if state == WebSocketPeer.STATE_OPEN:
+		_connect_elapsed = 0.0
+		_retry_wait = 0.0
+		var just_opened := not _connected
+		_connected = true
+		var packets: Array[String] = []
+		while _active and _ws != null and _ws.get_available_packet_count() > 0:
+			packets.append(_ws.get_packet().get_string_from_utf8())
+		return {"event": "open", "just_opened": just_opened, "packets": packets}
+
+	if state == WebSocketPeer.STATE_CLOSED:
+		var was_connected := _connected
+		var close_code: int = _ws.get_close_code()
+		var close_reason: String = str(_ws.get_close_reason())
+		if was_connected:
+			return {"event": "closed", "was_connected": true, "close_code": close_code, "close_reason": close_reason}
+		if allow_wake_retry and _is_remote and _total_elapsed < REMOTE_WAKE_WINDOW_SEC - 1.0:
+			return _schedule_wake_retry()
+		close()
+		return {"event": "unreachable", "message": "Relay server not available. Can only play Solo mode."}
+
+	if not _connected:
+		_connect_elapsed += delta
+		_total_elapsed += delta
+		var try_limit := REMOTE_INITIAL_TRY_SEC if (_is_remote and allow_wake_retry) else CONNECT_TIMEOUT_SEC
+		if _connect_elapsed >= try_limit:
+			if allow_wake_retry and _is_remote and _total_elapsed < REMOTE_WAKE_WINDOW_SEC - 1.0:
+				return _schedule_wake_retry()
+			if not allow_wake_retry:
+				return {"event": "connect_timeout"}
+			close()
+			return {"event": "unreachable", "message": "Relay server not available. Can only play Solo mode."}
+
+	return {"event": "connecting"}
+
+
+func send_json(data: Dictionary) -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(data))
+
+
+func close() -> void:
+	cancel()
+	if _ws != null and _ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			_ws.poll()
+		_ws.close()
+	_ws = null
+	_active = false
+	_connected = false
+	_url = ""
+	_is_remote = false
+	_connect_elapsed = 0.0
+	_total_elapsed = 0.0
+	_retry_wait = 0.0
+	_wake_sent = false
+
+
+var _host_node: Node = null
+
+
+func _schedule_wake_retry() -> Dictionary:
+	if _ws != null and _ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		_ws.close()
+	_ws = null
+	_connect_elapsed = 0.0
+	_retry_wait = REMOTE_RETRY_INTERVAL_SEC
+	if not _wake_sent:
+		_wake_sent = true
+		trigger_wakeup(_host_node, _url, func() -> void:
+			if _active and not _connected and _retry_wait > 0.0:
+				_retry_wait = 0.01
+		)
+	var secs_left := maxi(1, ceili(REMOTE_WAKE_WINDOW_SEC - _total_elapsed))
+	return {"event": "waking", "message": "%s is waking up — please wait up to 30s... (%ds)" % [_waking_prefix, secs_left]}
 
 
 func trigger_wakeup(parent: Node, ws_url: String, on_awake: Callable) -> void:
