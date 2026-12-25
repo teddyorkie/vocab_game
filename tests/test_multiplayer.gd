@@ -46,9 +46,8 @@ func _run_host(mp_session: Node) -> void:
 		quit(1)
 		return
 
-	var main_script: Script = load("res://main.gd")
-	var words: Array[Dictionary] = main_script.load_words_from_file("res://data/words.json")
-	var queue: Array[Dictionary] = main_script.select_session_words(words, "All", "All", 2)
+	var words: Array[Dictionary] = WordBank.load_words_from_file("res://data/words.json")
+	var queue: Array[Dictionary] = WordBank.select_session_words(words, "All", "All", 2)
 
 	var state := {"round_wins": 0, "last_winner": 0, "done": false}
 	mp_session.round_finished.connect(func(winner_id: int, _wname: String, pts: int, _reason: String, _scores: Dictionary, _streaks: Dictionary, _hearts: Dictionary, _entry: Dictionary) -> void:

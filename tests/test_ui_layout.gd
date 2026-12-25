@@ -18,9 +18,10 @@ func _initialize() -> void:
 
 	for size: Vector2i in SIZES:
 		var is_portrait := size.y > size.x
-		if is_portrait:
+		var is_phone_sim := is_portrait or size == Vector2i(1536, 648)
+		if is_phone_sim:
 			platform.call("set_touch_override", 1)
-			platform.call("set_simulated_safe_area", {"left": 0, "top": 44, "right": 0, "bottom": 34})
+			platform.call("set_simulated_safe_area", {"left": 0, "top": 44, "right": 0, "bottom": 34} if is_portrait else {})
 		else:
 			platform.call("set_touch_override", 0)
 			platform.call("set_simulated_safe_area", {})
@@ -33,8 +34,24 @@ func _initialize() -> void:
 		vp.add_child(ui)
 		await process_frame
 		await process_frame
+		if not ui.has_method("_select_game_from_hub"):
+			push_error("main.gd script failed to load on main.tscn")
+			vp.queue_free()
+			quit(1)
+			return
 
-		# Check SetupView bounds & focus
+		if ui.scroll_wrap.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_RESERVE:
+			failed += 1
+			push_error("ScrollWrap must use SCROLL_MODE_RESERVE to prevent width-wrap oscillation at %s" % size)
+
+		# Check HubView & SetupView bounds, focus & zero vertical scrollbar on Hub
+		failed += _check_viewport_ui(vp, ui, size, "HubView")
+		var hub_vbar: VScrollBar = (ui.scroll_wrap as ScrollContainer).get_v_scroll_bar()
+		if hub_vbar != null and hub_vbar.max_value > hub_vbar.page + 2.0:
+			failed += 1
+			push_error("[HubView] needs scrolling at %s (max=%.1f > page=%.1f)" % [size, hub_vbar.max_value, hub_vbar.page])
+		ui._select_game_from_hub("anagram")
+		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
 
 		# Check JoinRoom layout with room preview label visible
@@ -45,7 +62,7 @@ func _initialize() -> void:
 			"host_name": "HostPlayer",
 			"player_count": 1,
 			"max_players": 4,
-			"metadata": {"cefr": "B1", "topic": "Technology", "session_length": 10, "timer_enabled": true, "timer_seconds": 20, "clue_mode": 2, "wrong_penalty": "heart"},
+			"metadata": {"cefr": "B1", "topic": "Technology", "session_length": 10, "timer_seconds": 20},
 		})
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "JoinRoomView")
@@ -56,13 +73,18 @@ func _initialize() -> void:
 		ui._set_play_mode(ui.PlayMode.SOLO)
 		await process_frame
 
-		# Open & verify SettingsPanel bounds & focus (including Android Play Games section)
-		platform.call("set_gpgs_override", 1)
+		# Open & verify SettingsPanel bounds & focus (including Android Play Games + Large Text Mode)
+		var fake_pgs := FakePlayGamesAdapter.new()
+		platform.gpgs.use_adapter(fake_pgs)
 		ui._on_settings_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SettingsPanel")
+		platform.profile.update_settings({"large_text": true})
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "SettingsPanelLarge")
+		platform.profile.update_settings({"large_text": false})
 		ui.settings_panel.close_btn.pressed.emit()
-		platform.call("set_gpgs_override", -1)
+		platform.gpgs.reset_default_adapter()
 		await process_frame
 
 		# Open & verify WordBookPanel bounds & focus
@@ -72,24 +94,68 @@ func _initialize() -> void:
 		ui.word_book_panel.close_btn.pressed.emit()
 		await process_frame
 
-		# Open & verify HowToPlayPanel across all 3 pages (opened from SetupHelpBtn)
-		ui._on_help_pressed(ui.setup_help_btn)
+		# Open & verify DRY 1-page HowToPlayPanel for Word Anagram and Word Forge
+		ui._on_help_pressed(ui.setup_help_btn, "anagram")
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP1")
-		ui.how_to_play_panel.next_btn.pressed.emit()
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayAnagram")
+		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP2")
-		ui.how_to_play_panel.next_btn.pressed.emit()
+		ui._on_help_pressed(ui.setup_help_btn, "word_formation")
 		await process_frame
-		failed += _check_viewport_ui(vp, ui, size, "HowToPlayP3")
+		failed += _check_viewport_ui(vp, ui, size, "HowToPlayWordForge")
 		ui.how_to_play_panel.close_btn.pressed.emit()
 		await process_frame
 
-		# Switch to GameView (5-word session)
+		# Switch to GameView (mid-round and merged CluePanel post-round feedback)
 		ui._on_start_pressed()
 		await process_frame
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "GameView")
+		ui._on_skip_pressed()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "GameViewFeedback")
+
+		# Switch to Word Forge hub mode & check active round + feedback bounds
+		ui._select_game_from_hub("word_formation")
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordForgeSetup")
+		ui._on_start_pressed()
+		await process_frame
+		if ui._active_board is WordForgeBoard:
+			(ui._active_board as WordForgeBoard).apply_hint_tier(2)
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordForgeView")
+		ui._on_skip_pressed()
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
+
+		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, Collocations, and Family Medley across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]:
+			ui._on_back_to_hub_pressed()
+			ui._select_game_from_hub(gid)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sSetup" % gid)
+			ui._on_help_pressed(ui.setup_help_btn, gid)
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sGuide" % gid)
+			ui.how_to_play_panel.close_btn.pressed.emit()
+			await process_frame
+			ui._on_start_pressed()
+			await process_frame
+			if ui._active_board is PatternSparkBoard:
+				var pboard := ui._active_board as PatternSparkBoard
+				pboard._finish_watch_phase(pboard._watch_token)
+				await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
+			if gid == "collocations" and ui._active_board is CollocationsBoard:
+				ui._remediation_overlay.show_single_remediation(ui._current_entry, "wrong", 3.0)
+				await process_frame
+				failed += _check_viewport_ui(vp, ui, size, "CollocationsRemediation")
+				ui._remediation_overlay.hide()
+				await process_frame
+			ui._on_skip_pressed()
+			await process_frame
+			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
 		# Verify SummaryView with mixed solved/unsolved session words
 		var sample_hist: Array[Dictionary] = [
@@ -101,11 +167,17 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SummaryView")
 
+		root.get_node("MatchSession").call("leave_room")
 		vp.queue_free()
 		await process_frame
 
 	platform.call("set_touch_override", -1)
 	platform.call("set_simulated_safe_area", {})
+	await process_frame
+	await process_frame
+	if int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)) > 0:
+		failed += 1
+		push_error("UI Layout leaked orphan nodes: %d" % int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)))
 	print("UI Layout Results: %d failed" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -128,7 +200,7 @@ func _check_viewport_ui(vp: SubViewport, ui: Control, size: Vector2i, stage: Str
 				errors += 1
 				push_error("[%s] %s off-screen at %s: %s" % [stage, ui.get_path_to(c), size, rect])
 
-	if stage in ["SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayP1"] and vp.gui_get_focus_owner() == null:
+	if stage in ["HubView", "SetupView", "SettingsPanel", "WordBookPanel", "HowToPlayAnagram", "HowToPlayWordForge"] and vp.gui_get_focus_owner() == null:
 		errors += 1
 		push_error("[%s] nothing has focus at %s" % [stage, size])
 	return errors

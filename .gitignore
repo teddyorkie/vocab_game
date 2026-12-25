@@ -4,6 +4,7 @@
 /addons/GodotPlayGameServices/
 /ios/
 export_credentials.cfg
+store_assets/**/*.import
 
 # Exported builds and logs
 /build/
@@ -24,6 +25,8 @@ export_credentials.cfg
 .agent/
 .agents/*
 !.agents/environment.json
+skills-lock.json
+.tmp/
 .venv/
 __pycache__/
 *.pyc
