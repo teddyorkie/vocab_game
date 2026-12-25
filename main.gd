@@ -188,10 +188,7 @@ var _decline_exit_timer: Timer
 var _is_mp_reconnecting := false
 var _showing_conn_banner := false
 var _remediation_overlay: RemediationOverlay
-var _pending_collocation_choice := ""
 var _round_had_miss := false
-var _mp_round_missed_choice := ""
-var _mp_personal_missed: Array[Dictionary] = []
 var _queued_rematch_invite: Dictionary = {}
 
 
@@ -1546,8 +1543,7 @@ func _mount_board_for_game(gid: String) -> void:
 	mini_game_mount.visible = is_instance_valid(_active_board)
 
 
-func _on_board_submit_requested(payload: String) -> void:
-	_pending_collocation_choice = payload.strip_edges()
+func _on_board_submit_requested(_payload: String) -> void:
 	_on_check_pressed()
 
 
@@ -1577,7 +1573,6 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_is_boss_round = is_boss
 	_round_active = true
 	_showing_conn_banner = false
-	_pending_collocation_choice = ""
 	_round_had_miss = false
 	if is_instance_valid(_remediation_overlay):
 		_remediation_overlay.hide()
@@ -1701,8 +1696,6 @@ func _on_check_pressed() -> void:
 		if is_instance_valid(_active_board):
 			_active_board.clear_input()
 		return
-	if mod.get_id() == "collocations":
-		_pending_collocation_choice = guess
 	MatchSession.submit_guess(guess)
 
 
@@ -2101,7 +2094,6 @@ func _on_change_filters_pressed() -> void:
 
 func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
 	var is_mp := MatchSession.is_mp_active
-	_mp_round_missed_choice = ""
 	if is_mp:
 		_is_endless_mode = false
 	else:
@@ -2110,7 +2102,6 @@ func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Di
 		_solo_grid_total_words = 0
 		_is_mp_reconnecting = false
 		_session_history.clear()
-		_mp_personal_missed.clear()
 		_queued_rematch_invite.clear()
 		if is_instance_valid(_remediation_overlay):
 			_remediation_overlay.hide()
@@ -2162,54 +2153,49 @@ func _on_session_manual_hint_revealed(slot_index: int, letter: String) -> void:
 	_update_hint_button_state()
 
 
-func _on_session_player_penalized(peer_id: int, attempts_or_hearts: int, lockout_sec: float) -> void:
+func _on_session_player_penalized(peer_id: int, _attempts_or_hearts: int, lockout_sec: float) -> void:
 	var my_id := MatchSession.get_local_peer_id()
 	if peer_id == my_id:
 		_streak = 0
 		_refresh_hud_counters()
 		Platform.trigger_haptic(&"error")
 		_play_sfx(&"wrong")
-		var gid := _get_current_game_id()
-		if gid == "collocations" and is_instance_valid(_active_board) and _active_board is CollocationsBoard:
+		var pen_ev := MatchSession.get_last_penalty_event()
+		if is_instance_valid(_active_board):
+			_active_board.on_penalty(pen_ev)
+		if bool(pen_ev.get("track_personal_miss", false)) or bool(pen_ev.get("remediate_solo", false)) or bool(pen_ev.get("eliminated", false)):
 			_round_had_miss = true
-			var cb := _active_board as CollocationsBoard
-			var wrong_pick := _pending_collocation_choice if not _pending_collocation_choice.is_empty() else cb.get_submission_payload()
-			_pending_collocation_choice = ""
-			if not wrong_pick.is_empty():
-				cb.mark_wrong_choice(wrong_pick)
-			if MatchSession.is_solo_active():
-				if attempts_or_hearts > 0:
-					MatchSession.set_solo_paused(true)
-					if is_instance_valid(_remediation_overlay):
-						_remediation_overlay.show_single_remediation(_current_entry, wrong_pick, SOLO_REMEDIATION_COOLDOWN_SEC)
-						_modal_focus.push(&"remediation", _remediation_overlay.get_action_button())
-					_update_hint_button_state()
-					return
-				cb.set_eliminated()
-				return
-			if not wrong_pick.is_empty():
-				_mp_round_missed_choice = wrong_pick
+		if bool(pen_ev.get("remediate_solo", false)):
+			MatchSession.set_solo_paused(true)
+			if is_instance_valid(_remediation_overlay):
+				_remediation_overlay.show_single_remediation(_current_entry, str(pen_ev.get("wrong_choice", "")), SOLO_REMEDIATION_COOLDOWN_SEC)
+				_modal_focus.push(&"remediation", _remediation_overlay.get_action_button())
+			_update_hint_button_state()
+			return
+		if bool(pen_ev.get("eliminated", false)):
 			_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
-			if attempts_or_hearts <= 0:
-				cb.set_eliminated()
-				status_banner_label.text = "Wrong twice — watching others finish this round!"
-			else:
-				cb.set_locked_out(_lockout_left)
-				status_banner_label.text = "Wrong! Locked %.1fs (1 try left)" % _lockout_left
-			status_banner_label.show()
+			var elim_msg := str(pen_ev.get("banner_msg", ""))
+			if not elim_msg.is_empty():
+				status_banner_label.text = elim_msg
+				status_banner_label.show()
+			return
+
+		_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
+		check_button.disabled = true
+		var mod := _get_current_module()
+		if mod.clears_input_on_penalty() and is_instance_valid(_active_board):
+			_active_board.clear_input()
+		var custom_banner := str(pen_ev.get("banner_msg", ""))
+		if not custom_banner.is_empty():
+			status_banner_label.text = custom_banner
 		else:
-			_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
-			check_button.disabled = true
-			var mod := _get_current_module()
-			if mod.clears_input_on_penalty() and is_instance_valid(_active_board):
-				_active_board.clear_input()
 			var reason_txt := MatchSession.get_last_penalty_reason()
 			if reason_txt.is_empty():
 				reason_txt = "Wrong!"
 			status_banner_label.text = "%s Wait %.1fs..." % [reason_txt, _lockout_left]
-			status_banner_label.show()
-			if is_instance_valid(_active_board) and not _has_open_modal():
-				_active_board.focus_typing_control()
+		status_banner_label.show()
+		if is_instance_valid(_active_board) and not _has_open_modal():
+			_active_board.focus_typing_control()
 	if MatchSession.is_mp_active:
 		_refresh_mp_strip()
 
@@ -2264,12 +2250,6 @@ func _on_session_round_finished(winner_id: int, winner_name: String, points_awar
 	_best_streak = maxi(_best_streak, _streak)
 	Platform.profile.record_word_result(str(word_entry.get("id", "")), i_won and not _round_had_miss)
 	var rgid := _get_current_game_id({}, word_entry)
-	if is_mp and rgid == "collocations" and not _mp_round_missed_choice.is_empty() and winner_id > 0 and not i_won and not bool(word_entry.get("repeat_scheduled", false)):
-		var miss_copy := word_entry.duplicate(true)
-		miss_copy["chosen_wrong"] = _mp_round_missed_choice
-		_mp_personal_missed.append(miss_copy)
-	_mp_round_missed_choice = ""
-	_pending_collocation_choice = ""
 	var rmod := GameRegistry.get_module(rgid)
 	var b_stats: Variant = word_entry.get("board_stats", {})
 	var my_board_words: Array[String] = []
@@ -2419,8 +2399,9 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	rewards_label.hide()
 	_populate_summary_words(final_players)
 	play_again_button.visible = MatchSession.is_authority_host()
-	if not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
-		_remediation_overlay.show_post_match_queue(_mp_personal_missed, MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC)
+	var personal_missed := MatchSession.get_local_personal_missed()
+	if not personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+		_remediation_overlay.show_post_match_queue(personal_missed, MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC)
 		_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
 		return
 	_show_screen(&"summary")
@@ -2429,7 +2410,7 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 func _on_mp_remediation_queue_finished() -> void:
 	if _modal_focus != null:
 		_modal_focus.pop(&"post_match_remediation", null, false)
-	_mp_personal_missed.clear()
+	MatchSession.clear_local_personal_missed()
 	_show_screen(&"summary")
 	if not _queued_rematch_invite.is_empty():
 		var inv := _queued_rematch_invite.duplicate(true)
@@ -2454,7 +2435,7 @@ func _on_mp_session_aborted(reason: String) -> void:
 		word_book_panel.hide()
 	if is_instance_valid(_remediation_overlay):
 		_remediation_overlay.hide()
-	_mp_personal_missed.clear()
+	MatchSession.clear_local_personal_missed()
 	_queued_rematch_invite.clear()
 	if _modal_focus != null:
 		_modal_focus.clear_all()

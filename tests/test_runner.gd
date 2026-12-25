@@ -2100,23 +2100,35 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	var board := scene._active_board as CollocationsBoard
 	var mp_s: Node = root.get_node("MatchSession")
 	var target_w := str(scene._current_entry.get("word", ""))
-	var wrong_c := ""
-	for c_opt: String in board.get_choice_texts():
-		if c_opt.to_lower() != target_w.to_lower():
-			wrong_c = c_opt
-			break
-	assert_true(not wrong_c.is_empty(), "Finds wrong choice on CollocationsBoard")
-
 	assert_eq(board.get_active_choice_count(), 4, "Starts with 4 choices")
 	scene._on_hint_pressed()
 	assert_eq(board.get_active_choice_count(), 2, "Solo 50/50 Hint removes 2 wrong choices")
 	assert_true(scene.hint_button.disabled, "50/50 Hint disabled once used")
 
-	board._selected_choice = wrong_c
-	board.submit_requested.emit(wrong_c)
+	var choices_1 := board.get_choice_texts()
+	var right_idx := -1
+	for ci: int in range(choices_1.size()):
+		if choices_1[ci].to_lower() == target_w.to_lower():
+			right_idx = ci
+			break
+	assert_true(right_idx >= 0, "Finds correct choice after 50/50 hint")
+	board.get_choice_buttons()[right_idx].pressed.emit()
+	await process_frame
+	scene.next_word_button.pressed.emit()
+	await process_frame
+
+	var target_w2 := str(scene._current_entry.get("word", ""))
+	var choices_2 := board.get_choice_texts()
+	var wrong_idx := -1
+	for ci: int in range(choices_2.size()):
+		if choices_2[ci].to_lower() != target_w2.to_lower():
+			wrong_idx = ci
+			break
+	assert_true(wrong_idx >= 0, "Finds wrong choice on CollocationsBoard")
+	board.get_choice_buttons()[wrong_idx].pressed.emit()
 	await process_frame
 	assert_true(bool(mp_s.call("is_round_active")), "Solo Miss #1 keeps MatchSession round active")
-	assert_true(bool(mp_s.get("_solo_paused")), "Solo Miss #1 pauses MatchSession clock")
+	assert_true(bool(mp_s.call("is_solo_paused")) if mp_s.has_method("is_solo_paused") else bool(mp_s.get("_solo_paused")), "Solo Miss #1 pauses MatchSession clock")
 	assert_true(scene._remediation_overlay.visible and scene._remediation_overlay.get_cooldown_left() > 0.0, "Solo Miss #1 opens 3s Remediation Dialog")
 	assert_true(bool(scene._modal_focus.is_locked()), "ModalFocus locks background during Remediation Dialog")
 
@@ -2126,15 +2138,16 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	assert_true(not scene._remediation_overlay.visible and not bool(mp_s.get("_solo_paused")), "Dismissing Remediation resumes Solo clock")
 
 	# Miss #2 -> ends round cleanly into feedback with hidden audio button
-	var wrong_c2 := wrong_c
-	for c_opt: String in board.get_choice_texts():
-		if c_opt.to_lower() != target_w.to_lower() and not board._crossed.has(c_opt.to_lower()) and not board._eliminated_5050.has(c_opt.to_lower()):
-			wrong_c2 = c_opt
+	var wrong_idx2 := -1
+	for ci: int in range(choices_2.size()):
+		var c_opt := choices_2[ci]
+		if c_opt.to_lower() != target_w2.to_lower() and not board.is_choice_crossed(c_opt) and not board.is_choice_eliminated_5050(c_opt):
+			wrong_idx2 = ci
 			break
-	board._selected_choice = wrong_c2
-	board.submit_requested.emit(wrong_c2)
+	assert_true(wrong_idx2 >= 0, "Finds second wrong choice on CollocationsBoard")
+	board.get_choice_buttons()[wrong_idx2].pressed.emit()
 	await process_frame
-	assert_true(not scene._round_active and scene.feedback_side.visible, "Solo Miss #2 ends round into Feedback")
+	assert_true(not bool(mp_s.call("is_round_active")) and scene.feedback_side.visible, "Solo Miss #2 ends round into Feedback")
 	assert_true(not scene.feedback_audio_button.visible, "Collocations feedback hides audio button")
 
 	# 4. MP LoopbackMatchTransport: 2-attempt elimination, 6.5s hold & Repeat Spotlight
@@ -2142,9 +2155,7 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	root.add_child(lb)
 	var col_settings := {"game_type": "collocations", "difficulty": "all", "session_length": 5, "timer_enabled": true, "timer_seconds": 10}
 	mp_s.call("host_with_transport", lb, "Dad", col_settings, "COL123")
-	var p_map := mp_s.get("players") as Dictionary
-	p_map[2] = mp_s.call("_make_player_record", "Kid")
-	mp_s.set("players", p_map)
+	lb.simulate_peer_joined(2, "Kid")
 	var mp_q := col_mod.build_queue(5, col_settings, {"word_bank": wb})
 	mp_s.call("start_match", mp_q, col_settings)
 	await process_frame
@@ -2161,15 +2172,15 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 		if str(c_opt).to_lower() != str(r0.get("word", "")).to_lower():
 			r0_wrong = str(c_opt)
 			break
-	mp_s.call("_server_handle_submit_answer", 2, r0_wrong)
+	lb.inject_from_peer(2, {"op": "submit_answer", "guess": r0_wrong})
 	assert_eq(int(mp_s.call("get_peer_attempts_left", 2)), 1, "MP miss #1 drops Kid to 1 attempt")
 	assert_true(bool(mp_s.call("is_round_active")), "MP round stays active")
 	mp_s.call("tick", 2.1)
-	mp_s.call("_server_handle_submit_answer", 2, r0_wrong)
+	lb.inject_from_peer(2, {"op": "submit_answer", "guess": r0_wrong})
 	assert_eq(int(mp_s.call("get_peer_attempts_left", 2)), 0, "MP miss #2 eliminates Kid")
-	mp_s.call("_server_handle_submit_answer", 1, r0_wrong)
+	mp_s.call("submit_guess", r0_wrong)
 	mp_s.call("tick", 2.1)
-	mp_s.call("_server_handle_submit_answer", 1, r0_wrong)
+	mp_s.call("submit_guess", r0_wrong)
 	assert_true(not bool(mp_s.call("is_round_active")), "All players missing twice resolves round")
 	assert_eq(str(last_rf.get("reason", "")), "all_missed", "Reason is all_missed")
 	assert_true(is_equal_approx(float(last_rf.get("entry", {}).get("feedback_hold_sec", 0.0)), 6.5), "Unsolved MP Collocations broadcasts 6.5s hold")
@@ -2179,28 +2190,31 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	assert_true(bool(q_after[4].get("is_repeat_spotlight", false)), "Repeat Spotlight inserted 3 rounds ahead")
 	assert_eq(str(q_after[4].get("sentence", "")), str(r0.get("second_example", "")), "Repeat Spotlight uses Second Example sentence")
 
-	# Solved round where 1 player missed -> NO Repeat Spotlight
+	# Solved round where local Host (1) missed and Kid (2) solved -> NO Repeat Spotlight, tracked as personal miss
 	mp_s.call("advance_to_next_round")
-	var r1 := (mp_s.call("get_word_queue") as Array)[1] as Dictionary
+	var r1 := q_after[1] as Dictionary
 	var r1_right := str(r1.get("word", ""))
 	var r1_wrong := ""
 	for c_opt: Variant in r1.get("round_choices", []):
 		if str(c_opt).to_lower() != r1_right.to_lower():
 			r1_wrong = str(c_opt)
 			break
-	mp_s.call("_server_handle_submit_answer", 2, r1_wrong)
-	mp_s.call("_server_handle_submit_answer", 1, r1_right)
+	mp_s.call("submit_guess", r1_wrong)
+	lb.inject_from_peer(2, {"op": "submit_answer", "guess": r1_right})
 	assert_true(not bool(last_rf.get("entry", {}).get("repeat_scheduled", false)), "Solved round never schedules Repeat Spotlight")
 	mp_s.round_finished.disconnect(rf_cb)
 
-	# 5. Post-Match Personal Remediation (10s delay) & Queued Rematch
-	scene._mp_personal_missed.assign([r1])
-	scene._on_session_match_ended({1: 150, 2: 0}, {1: 1, 2: 0}, {1: 3, 2: 3}, {1: {"name": "Dad", "score": 150, "best_streak": 1, "solved_words": [r1_right]}, 2: {"name": "Kid", "score": 0, "best_streak": 0, "solved_words": []}}, "Session complete!")
+	# 5. Complete remaining rounds so MatchSession dispatches authoritative personal_missed -> Post-Match Personal Remediation (10s delay) & Queued Rematch
+	for ri: int in range(2, q_after.size()):
+		mp_s.call("advance_to_next_round")
+		lb.inject_from_peer(2, {"op": "submit_answer", "guess": str((q_after[ri] as Dictionary).get("word", ""))})
+	mp_s.call("advance_to_next_round")
 	await process_frame
+	assert_eq((mp_s.call("get_local_personal_missed") as Array).size(), 1, "MatchSession records Host personal miss across solved round")
 	assert_true(scene._remediation_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
 	assert_true(not scene.summary_view.visible, "Summary waits for Post-Match Remediation")
 	assert_true(scene._remediation_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
-	scene._on_mp_rematch_requested("Dad", col_settings)
+	mp_s.rematch_requested.emit("Dad", col_settings)
 	await process_frame
 	assert_true(not scene.rematch_confirm_overlay.visible, "Rematch invite queued while reading Post-Match Remediation")
 	scene._remediation_overlay.skip_cooldown_for_test()

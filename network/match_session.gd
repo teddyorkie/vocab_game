@@ -38,8 +38,8 @@ const MIN_WORD_SCORE := 25
 const BOSS_MULTIPLIER := 2
 const MAX_HEARTS := 3
 const WRONG_LOCKOUT_SECONDS := 2.0
-const COLLOCATIONS_MAX_REPEAT_SPOTLIGHTS := 3
-const COLLOCATIONS_REPEAT_OFFSET := 3
+const MAX_REPEAT_SPOTLIGHTS := 3
+const REPEAT_SPOTLIGHT_OFFSET := 3
 
 var is_mp_active := false
 var transport_mode: TransportMode = TransportMode.LAN_ENET
@@ -60,6 +60,7 @@ var _solo_watch_paused := false
 var _solo_endless := false
 var _endless_provider := Callable()
 var _last_penalty_reason := ""
+var _last_penalty_event: Dictionary = {}
 
 var _word_queue: Array[Dictionary] = []
 var _match_roster: Dictionary = {}
@@ -79,6 +80,9 @@ var _peer_skipped: Dictionary = {}
 var _active_word_entry: Dictionary = {}
 var _round_state: Dictionary = {}
 var _peer_best_attempts: Dictionary = {}
+var _round_missed_choice_by_peer: Dictionary = {}
+var _peer_personal_missed: Dictionary = {}
+var _local_personal_missed: Array[Dictionary] = []
 var _repeat_spotlights_used := 0
 var _repeated_source_ids: Dictionary = {}
 var _watch_pause_left := 0.0
@@ -245,6 +249,18 @@ func get_last_penalty_reason() -> String:
 	return _last_penalty_reason
 
 
+func get_last_penalty_event() -> Dictionary:
+	return _last_penalty_event.duplicate(true)
+
+
+func get_local_personal_missed() -> Array[Dictionary]:
+	return _local_personal_missed.duplicate(true)
+
+
+func clear_local_personal_missed() -> void:
+	_local_personal_missed.clear()
+
+
 func get_peer_attempts_left(peer_id: int) -> int:
 	var attempts_map: Variant = _round_state.get("attempts_left", {})
 	if attempts_map is Dictionary and (attempts_map as Dictionary).has(peer_id):
@@ -330,10 +346,14 @@ func leave_room() -> void:
 	_solo_endless = false
 	_endless_provider = Callable()
 	_last_penalty_reason = ""
+	_last_penalty_event.clear()
 	_round_active = false
 	_round_resolved = false
 	_waiting_next_round = false
 	_peer_lockout_left.clear()
+	_round_missed_choice_by_peer.clear()
+	_peer_personal_missed.clear()
+	_local_personal_missed.clear()
 	_rematch_active = false
 	_rematch_pending_peers.clear()
 	_rematch_accepted_peers.clear()
@@ -403,8 +423,6 @@ func start_solo_match(queue: Array[Dictionary], settings: Dictionary, endless_pr
 	_solo_active = true
 	_solo_paused = false
 	_solo_watch_paused = false
-	_repeat_spotlights_used = 0
-	_repeated_source_ids.clear()
 	host_settings = settings.duplicate(true)
 	_solo_endless = (int(host_settings.get("session_length", 5)) == 0)
 	_endless_provider = endless_provider
@@ -414,6 +432,8 @@ func start_solo_match(queue: Array[Dictionary], settings: Dictionary, endless_pr
 	_match_in_progress = true
 	_repeat_spotlights_used = 0
 	_repeated_source_ids.clear()
+	_peer_personal_missed.clear()
+	_local_personal_missed.clear()
 	players.clear()
 	players[1] = _make_player_record("You")
 	_match_roster = {1: (players[1] as Dictionary).duplicate(true)}
@@ -463,6 +483,9 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 	_match_in_progress = true
 	_repeat_spotlights_used = 0
 	_repeated_source_ids.clear()
+	_peer_personal_missed.clear()
+	_local_personal_missed.clear()
+	_last_penalty_event.clear()
 	_match_roster.clear()
 	for pid: int in players.keys():
 		var rec: Dictionary = players[pid]
@@ -512,6 +535,7 @@ func advance_to_next_round() -> void:
 	_peer_lockout_left.clear()
 	_peer_skipped.clear()
 	_peer_auto_hints = 0
+	_round_missed_choice_by_peer.clear()
 	_round_state = active_mod.create_round_state(_active_word_entry, players, _round_is_boss)
 	_peer_best_attempts.clear()
 	_watch_pause_left = active_mod.get_mp_watch_pause(_active_word_entry) if not _solo_active else 0.0
@@ -754,9 +778,19 @@ func _broadcast_round_finished(winner_id: int, winner_name: String, points: int,
 	var active_mod := GameRegistry.get_module(round_gid)
 	var round_entry := active_mod.finalize_round_entry(_active_word_entry, players, _round_state)
 	var hold_sec := active_mod.get_round_feedback_hold_sec(winner_id, reason, round_entry)
-	if not _solo_active and round_gid == "collocations" and winner_id <= 0 and (reason == "timeout" or reason == "all_missed"):
+	if active_mod.should_schedule_repeat_round(winner_id, reason, _solo_active, round_entry):
 		round_entry["feedback_hold_sec"] = hold_sec
-		round_entry["repeat_scheduled"] = _schedule_repeat_spotlight_if_eligible(_active_word_entry)
+		round_entry["repeat_scheduled"] = _schedule_repeat_round_if_eligible(active_mod, _active_word_entry)
+	if not _solo_active and winner_id > 0 and not bool(round_entry.get("repeat_scheduled", false)):
+		for missed_pid_v: Variant in _round_missed_choice_by_peer.keys():
+			var missed_pid := int(missed_pid_v)
+			if missed_pid != winner_id:
+				var missed_item := _active_word_entry.duplicate(true)
+				missed_item["wrong_choice"] = str(_round_missed_choice_by_peer[missed_pid_v])
+				if not _peer_personal_missed.has(missed_pid):
+					_peer_personal_missed[missed_pid] = []
+				(_peer_personal_missed[missed_pid] as Array).append(missed_item)
+	_round_missed_choice_by_peer.clear()
 
 	var scores := {}
 	var streaks := {}
@@ -807,6 +841,7 @@ func _finish_match(reason: String) -> void:
 		"streaks": streaks,
 		"hearts": hearts,
 		"players": final_players,
+		"personal_missed": _peer_personal_missed.duplicate(true),
 		"reason": reason,
 	})
 
@@ -888,14 +923,18 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 			var lockout := float(wrong_res.get("lockout", WRONG_LOCKOUT_SECONDS))
 			if lockout > 0.0:
 				_peer_lockout_left[sender] = lockout
+			if bool(wrong_res.get("track_personal_miss", false)) and not _solo_active:
+				_round_missed_choice_by_peer[sender] = str(wrong_res.get("wrong_choice", clean_guess))
 			var penalty_reason := str(wrong_res.get("reason", "Wrong choice!"))
 			_last_penalty_reason = penalty_reason
+			_last_penalty_event = wrong_res.duplicate(true)
 			_dispatch_to_clients({
 				"op": "player_penalized",
 				"peer_id": sender,
 				"hearts_left": int(wrong_res.get("hearts_param", p_rec.get("hearts", MAX_HEARTS))),
 				"lockout": lockout,
 				"reason": penalty_reason,
+				"penalty_event": wrong_res.duplicate(true),
 			})
 			if bool(wrong_res.get("end_round_all_missed", false)):
 				_round_resolved = true
@@ -905,46 +944,34 @@ func _server_handle_submit_answer(sender: int, guess: String) -> void:
 			return
 		_peer_lockout_left[sender] = WRONG_LOCKOUT_SECONDS
 		var penalty_reason := str(vres.get("reason", "Not quite!"))
+		var fallback_event := {"lockout": WRONG_LOCKOUT_SECONDS, "reason": penalty_reason}
+		_last_penalty_reason = penalty_reason
+		_last_penalty_event = fallback_event.duplicate(true)
 		_dispatch_to_clients({
 			"op": "player_penalized",
 			"peer_id": sender,
 			"hearts_left": int(p_rec.get("hearts", MAX_HEARTS)),
 			"lockout": WRONG_LOCKOUT_SECONDS,
 			"reason": penalty_reason,
+			"penalty_event": fallback_event,
 		})
 
 
-func _schedule_repeat_spotlight_if_eligible(entry: Dictionary) -> bool:
-	if _repeat_spotlights_used >= COLLOCATIONS_MAX_REPEAT_SPOTLIGHTS:
+func _schedule_repeat_round_if_eligible(active_mod: GameModule, entry: Dictionary) -> bool:
+	if _repeat_spotlights_used >= MAX_REPEAT_SPOTLIGHTS:
 		return false
 	if bool(entry.get("is_repeat_spotlight", false)):
 		return false
 	var source_id := str(entry.get("source_id", entry.get("id", ""))).strip_edges()
 	if source_id.is_empty() or _repeated_source_ids.has(source_id):
 		return false
+	var rep_entry := active_mod.build_repeat_round(entry)
+	if rep_entry.is_empty():
+		return false
 	_repeated_source_ids[source_id] = true
 	_repeat_spotlights_used += 1
-	var rep_entry := CollocationsLogic.prepare_round_entry(entry, false, true)
-	if entry.has("round_game_id"):
-		rep_entry["round_game_id"] = "collocations"
-	if entry.has("round_timer"):
-		rep_entry["round_timer"] = int(entry.get("round_timer", 10))
-	rep_entry["round_is_boss"] = false
-	var insert_idx := mini(_word_queue.size(), _round_index + 1 + COLLOCATIONS_REPEAT_OFFSET)
+	var insert_idx := mini(_word_queue.size(), _round_index + 1 + REPEAT_SPOTLIGHT_OFFSET)
 	_word_queue.insert(insert_idx, rep_entry)
-	return true
-
-
-func _all_collocations_players_exhausted() -> bool:
-	var attempts_map: Variant = _round_state.get("attempts_left", {})
-	if not (attempts_map is Dictionary) or players.is_empty():
-		return false
-	for pid_k: Variant in players.keys():
-		var rec: Dictionary = players[pid_k]
-		if bool(rec.get("left", false)) or bool(rec.get("reconnecting", false)):
-			continue
-		if int((attempts_map as Dictionary).get(int(pid_k), CollocationsModule.MAX_ATTEMPTS)) > 0:
-			return false
 	return true
 
 
@@ -1099,11 +1126,13 @@ func _on_transport_peer_left(peer_id: int) -> void:
 		_broadcast_lobby_sync()
 		if (_round_active or _waiting_next_round) and players.size() <= 1:
 			_finish_match("Opponent disconnected.")
-		elif _round_active and not _round_resolved and GameRegistry.resolve_round_game_id(host_settings, _active_word_entry) == "collocations" and _all_collocations_players_exhausted():
-			_round_resolved = true
-			_round_active = false
-			_peer_lockout_left.clear()
-			_broadcast_round_finished(0, "All Missed", 0, "all_missed")
+		elif _round_active and not _round_resolved:
+			var left_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+			if left_mod.on_peer_left(_round_state, players):
+				_round_resolved = true
+				_round_active = false
+				_peer_lockout_left.clear()
+				_broadcast_round_finished(0, "All Missed", 0, "all_missed")
 
 
 func _on_transport_error(message: String) -> void:
@@ -1197,6 +1226,11 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			var pid := int(payload.get("peer_id", 0))
 			var hl := int(payload.get("hearts_left", MAX_HEARTS))
 			_last_penalty_reason = str(payload.get("reason", "Not quite!"))
+			var p_evt: Variant = payload.get("penalty_event", {})
+			if p_evt is Dictionary and not (p_evt as Dictionary).is_empty():
+				_last_penalty_event = (p_evt as Dictionary).duplicate(true)
+			else:
+				_last_penalty_event = {"lockout": float(payload.get("lockout", 0.0)), "reason": _last_penalty_reason}
 			var pen_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
 			if players.has(pid) and not pen_mod.preserves_hearts_on_penalty():
 				players[pid]["hearts"] = hl
@@ -1226,6 +1260,15 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			if _active_transport != null:
 				_active_transport.set_round_monitor_active(false)
 			players = _normalize_players_dict(payload.get("players", {}))
+			_local_personal_missed.clear()
+			var pm_map: Variant = payload.get("personal_missed", {})
+			if pm_map is Dictionary:
+				var local_id := get_local_peer_id()
+				var raw_list: Variant = (pm_map as Dictionary).get(local_id, (pm_map as Dictionary).get(str(local_id), []))
+				if raw_list is Array:
+					for item: Variant in raw_list as Array:
+						if item is Dictionary:
+							_local_personal_missed.append((item as Dictionary).duplicate(true))
 			var sc := _normalize_int_map(payload.get("scores", {}))
 			var st := _normalize_int_map(payload.get("streaks", {}))
 			var ht := _normalize_int_map(payload.get("hearts", {}))
