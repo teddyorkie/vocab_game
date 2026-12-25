@@ -127,15 +127,7 @@ func apply_audio_settings(s: Dictionary) -> void:
 
 
 func parse_join_code_from_url(raw: String) -> String:
-	var s := raw.strip_edges()
-	var idx := s.find("code=")
-	if idx == -1:
-		return ""
-	var tail := s.substr(idx + 5)
-	var amp := tail.find("&")
-	if amp != -1:
-		tail = tail.substr(0, amp)
-	return tail.uri_decode().strip_edges().to_upper()
+	return RelayDirectory.extract_deep_link_code(raw)
 
 
 func get_pending_deep_link_code() -> String:

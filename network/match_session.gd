@@ -83,6 +83,12 @@ var _peer_best_attempts: Dictionary = {}
 var _round_missed_choice_by_peer: Dictionary = {}
 var _peer_personal_missed: Dictionary = {}
 var _local_personal_missed: Array[Dictionary] = []
+var _round_history: Array[Dictionary] = []
+var _solved_count := 0
+var _solved_boss := false
+var _solved_cefrs: Array[String] = []
+var _multi_claim_words := 0
+var _last_match_end_reason := ""
 var _repeat_spotlights_used := 0
 var _repeated_source_ids: Dictionary = {}
 var _watch_pause_left := 0.0
@@ -261,6 +267,109 @@ func clear_local_personal_missed() -> void:
 	_local_personal_missed.clear()
 
 
+func is_solo_paused() -> bool:
+	return _solo_paused
+
+
+func get_local_score() -> int:
+	var rec: Variant = players.get(get_local_peer_id(), {})
+	return int((rec as Dictionary).get("score", 0)) if rec is Dictionary else 0
+
+
+func get_local_streak() -> int:
+	var rec: Variant = players.get(get_local_peer_id(), {})
+	return int((rec as Dictionary).get("streak", 0)) if rec is Dictionary else 0
+
+
+func get_local_best_streak() -> int:
+	var rec: Variant = players.get(get_local_peer_id(), {})
+	return int((rec as Dictionary).get("best_streak", 0)) if rec is Dictionary else 0
+
+
+func get_round_history() -> Array[Dictionary]:
+	return _round_history.duplicate(true)
+
+
+func get_session_summary() -> Dictionary:
+	var local_id := get_local_peer_id()
+	var local_rec: Dictionary = players.get(local_id, {}) as Dictionary
+	var sw_raw: Variant = local_rec.get("solved_words", [])
+	var my_sw_count := (sw_raw as Array).size() if sw_raw is Array else _multi_claim_words
+	var played_count := _round_history.size() if (_solo_active and _solo_endless) else maxi(_round_history.size(), get_total_rounds())
+	return {
+		"score": int(local_rec.get("score", 0)),
+		"streak": int(local_rec.get("streak", 0)),
+		"best_streak": int(local_rec.get("best_streak", 0)),
+		"solved_count": _solved_count,
+		"played_count": maxi(1, played_count),
+		"history_count": _round_history.size(),
+		"solved_boss": _solved_boss,
+		"solved_cefrs": _solved_cefrs.duplicate(),
+		"multi_claim_words": _multi_claim_words,
+		"my_solved_words_count": my_sw_count,
+		"history": _round_history.duplicate(true),
+		"players": players.duplicate(true),
+		"settings": host_settings.duplicate(true),
+		"is_mp": is_mp_active,
+		"is_endless": _solo_endless,
+		"reason": _last_match_end_reason,
+	}
+
+
+static func parse_join_target(raw_text: String) -> Dictionary:
+	return RelayDirectory.parse_join_target(raw_text)
+
+
+func _reset_session_summary() -> void:
+	_round_history.clear()
+	_solved_count = 0
+	_solved_boss = false
+	_solved_cefrs.clear()
+	_multi_claim_words = 0
+	_last_match_end_reason = ""
+
+
+func _record_finished_round_summary(winner_id: int, winner_name: String, points: int, round_entry: Dictionary, was_boss: bool) -> void:
+	var resolved_gid := GameRegistry.resolve_round_game_id(host_settings, round_entry)
+	var rmod := GameRegistry.get_module(resolved_gid)
+	var b_stats: Variant = round_entry.get("board_stats", {})
+	var b_copy := (b_stats as Dictionary).duplicate(true) if b_stats is Dictionary else {}
+	var my_id := get_local_peer_id()
+	var my_board_words: Array[String] = []
+	var my_board_pts := 0
+	if rmod.uses_multi_claim() and not b_copy.is_empty():
+		var my_stat_v: Variant = b_copy.get(my_id, b_copy.get(str(my_id), {}))
+		if my_stat_v is Dictionary:
+			var my_bw: Variant = (my_stat_v as Dictionary).get("words", [])
+			if my_bw is Array:
+				for w: Variant in (my_bw as Array):
+					my_board_words.append(str(w))
+			my_board_pts = int((my_stat_v as Dictionary).get("points", 0))
+		_multi_claim_words += my_board_words.size()
+	var item := round_entry.duplicate(true)
+	item["round_game_id"] = resolved_gid
+	item["word"] = str(round_entry.get("word", "")).to_upper()
+	item["definition"] = rmod.format_summary_desc(round_entry)
+	item["cefr"] = str(round_entry.get("cefr", ""))
+	item["solved"] = (winner_id > 0)
+	item["winner_id"] = winner_id
+	item["winner_name"] = winner_name if (is_mp_active and winner_id > 0) else ""
+	item["points"] = my_board_pts if (rmod.uses_multi_claim() and not is_mp_active) else (points if winner_id > 0 else 0)
+	item["round_index"] = _round_history.size() + 1
+	item["is_boss"] = was_boss
+	item["board_words"] = my_board_words
+	item["board_points"] = my_board_pts
+	item["board_stats"] = b_copy
+	_round_history.append(item)
+	if winner_id == my_id and winner_id > 0:
+		_solved_count += 1
+		if was_boss:
+			_solved_boss = true
+		var cefr_val := str(item.get("cefr", ""))
+		if not cefr_val.is_empty() and not _solved_cefrs.has(cefr_val):
+			_solved_cefrs.append(cefr_val)
+
+
 func get_peer_attempts_left(peer_id: int) -> int:
 	var attempts_map: Variant = _round_state.get("attempts_left", {})
 	if attempts_map is Dictionary and (attempts_map as Dictionary).has(peer_id):
@@ -354,6 +463,7 @@ func leave_room() -> void:
 	_round_missed_choice_by_peer.clear()
 	_peer_personal_missed.clear()
 	_local_personal_missed.clear()
+	_reset_session_summary()
 	_rematch_active = false
 	_rematch_pending_peers.clear()
 	_rematch_accepted_peers.clear()
@@ -486,6 +596,7 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 	_peer_personal_missed.clear()
 	_local_personal_missed.clear()
 	_last_penalty_event.clear()
+	_reset_session_summary()
 	_match_roster.clear()
 	for pid: int in players.keys():
 		var rec: Dictionary = players[pid]
@@ -808,6 +919,7 @@ func _broadcast_round_finished(winner_id: int, winner_name: String, points: int,
 		"winner_name": winner_name,
 		"points": points,
 		"reason": reason,
+		"is_boss": _round_is_boss,
 		"scores": scores,
 		"streaks": streaks,
 		"hearts": hearts,
@@ -816,10 +928,17 @@ func _broadcast_round_finished(winner_id: int, winner_name: String, points: int,
 
 
 func _finish_match(reason: String) -> void:
+	var had_unfinished_round := _round_active and not _round_resolved and not _active_word_entry.is_empty()
 	_round_active = false
 	_round_resolved = true
 	_waiting_next_round = false
 	_match_in_progress = false
+	_last_match_end_reason = reason
+	if had_unfinished_round:
+		var fin_gid := GameRegistry.resolve_round_game_id(host_settings, _active_word_entry)
+		var fin_mod := GameRegistry.get_module(fin_gid)
+		var fin_entry := fin_mod.finalize_round_entry(_active_word_entry, players, _round_state)
+		_record_finished_round_summary(0, "", 0, fin_entry, _round_is_boss)
 	if _active_transport != null:
 		_active_transport.set_round_monitor_active(false)
 	for pid_active: int in players.keys():
@@ -842,6 +961,11 @@ func _finish_match(reason: String) -> void:
 		"hearts": hearts,
 		"players": final_players,
 		"personal_missed": _peer_personal_missed.duplicate(true),
+		"round_history": _round_history.duplicate(true),
+		"solved_count": _solved_count,
+		"solved_boss": _solved_boss,
+		"solved_cefrs": _solved_cefrs.duplicate(),
+		"multi_claim_words": _multi_claim_words,
 		"reason": reason,
 	})
 
@@ -1201,6 +1325,9 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
 			lobby_updated.emit(players.duplicate(true), host_settings.duplicate(true))
 		"start_round":
+			var round_idx := int(payload.get("round_idx", 0))
+			if round_idx == 0 and not is_authority_host():
+				_reset_session_summary()
 			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
 			var entry: Dictionary = (payload.get("word_entry", {}) as Dictionary).duplicate(true)
 			_active_word_entry = entry.duplicate(true)
@@ -1208,7 +1335,7 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			if _active_transport != null:
 				_active_transport.set_round_monitor_active(not is_authority_host())
 			round_started.emit(
-				int(payload.get("round_idx", 0)),
+				round_idx,
 				int(payload.get("total_rounds", 0)),
 				entry,
 				scram,
@@ -1232,8 +1359,10 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			else:
 				_last_penalty_event = {"lockout": float(payload.get("lockout", 0.0)), "reason": _last_penalty_reason}
 			var pen_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
-			if players.has(pid) and not pen_mod.preserves_hearts_on_penalty():
-				players[pid]["hearts"] = hl
+			if players.has(pid):
+				players[pid]["streak"] = 0
+				if not pen_mod.preserves_hearts_on_penalty():
+					players[pid]["hearts"] = hl
 			player_penalized.emit(pid, hl, float(payload.get("lockout", 0.0)))
 		"round_finished":
 			if _active_transport != null:
@@ -1244,22 +1373,46 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			for pid: int in sc.keys():
 				if players.has(pid):
 					players[pid]["score"] = sc[pid]
-					players[pid]["streak"] = int(st.get(pid, 0))
+					var next_s := int(st.get(pid, 0))
+					players[pid]["streak"] = next_s
+					players[pid]["best_streak"] = maxi(int(players[pid].get("best_streak", 0)), next_s)
 					players[pid]["hearts"] = int(ht.get(pid, MAX_HEARTS))
+			var win_id := int(payload.get("winner_id", 0))
+			var win_name := str(payload.get("winner_name", ""))
+			var pts := int(payload.get("points", 0))
+			var we_copy := (payload.get("word_entry", {}) as Dictionary).duplicate(true)
+			var was_boss := bool(payload.get("is_boss", we_copy.get("round_is_boss", we_copy.get("is_boss", _round_is_boss))))
+			_record_finished_round_summary(win_id, win_name, pts, we_copy, was_boss)
 			round_finished.emit(
-				int(payload.get("winner_id", 0)),
-				str(payload.get("winner_name", "")),
-				int(payload.get("points", 0)),
+				win_id,
+				win_name,
+				pts,
 				str(payload.get("reason", "")),
 				sc,
 				st,
 				ht,
-				(payload.get("word_entry", {}) as Dictionary).duplicate(true)
+				we_copy
 			)
 		"match_ended":
 			if _active_transport != null:
 				_active_transport.set_round_monitor_active(false)
 			players = _normalize_players_dict(payload.get("players", {}))
+			_last_match_end_reason = str(payload.get("reason", ""))
+			if payload.has("round_history") and payload["round_history"] is Array:
+				_round_history.clear()
+				for h_item: Variant in payload["round_history"] as Array:
+					if h_item is Dictionary:
+						_round_history.append((h_item as Dictionary).duplicate(true))
+				_solved_count = int(payload.get("solved_count", _solved_count))
+				_solved_boss = bool(payload.get("solved_boss", _solved_boss))
+				_multi_claim_words = int(payload.get("multi_claim_words", _multi_claim_words))
+				var raw_cefrs: Variant = payload.get("solved_cefrs", [])
+				if raw_cefrs is Array:
+					_solved_cefrs.clear()
+					for c_v: Variant in raw_cefrs as Array:
+						var c_s := str(c_v)
+						if not c_s.is_empty() and not _solved_cefrs.has(c_s):
+							_solved_cefrs.append(c_s)
 			_local_personal_missed.clear()
 			var pm_map: Variant = payload.get("personal_missed", {})
 			if pm_map is Dictionary:
@@ -1272,7 +1425,7 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			var sc := _normalize_int_map(payload.get("scores", {}))
 			var st := _normalize_int_map(payload.get("streaks", {}))
 			var ht := _normalize_int_map(payload.get("hearts", {}))
-			match_ended.emit(sc, st, ht, players.duplicate(true), str(payload.get("reason", "")))
+			match_ended.emit(sc, st, ht, players.duplicate(true), _last_match_end_reason)
 		"game_event":
 			var ev_var: Variant = payload.get("event", {})
 			if ev_var is Dictionary:
@@ -1285,6 +1438,12 @@ func _handle_client_game_event(event: Dictionary) -> void:
 		for pid: int in sc.keys():
 			if players.has(pid):
 				players[pid]["score"] = sc[pid]
+	if not is_authority_host() and not _solo_active and bool(event.get("accepted", false)):
+		var claim_pid := int(event.get("owner_id", event.get("peer_id", 0)))
+		if players.has(claim_pid):
+			var next_s := int(players[claim_pid].get("streak", 0)) + 1
+			players[claim_pid]["streak"] = next_s
+			players[claim_pid]["best_streak"] = maxi(int(players[claim_pid].get("best_streak", 0)), next_s)
 	game_event_received.emit(event)
 
 

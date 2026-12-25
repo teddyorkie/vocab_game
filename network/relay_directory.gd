@@ -13,6 +13,39 @@ var _probe_code := ""
 var _connector := RelayWakeHelper.new()
 
 
+static func extract_deep_link_code(raw: String) -> String:
+	var s := raw.strip_edges()
+	var idx := s.find("code=")
+	if idx == -1:
+		return ""
+	var tail := s.substr(idx + 5)
+	var amp := tail.find("&")
+	if amp != -1:
+		tail = tail.substr(0, amp)
+	return tail.uri_decode().strip_edges().to_upper()
+
+
+static func parse_join_target(raw_text: String) -> Dictionary:
+	var cleaned := raw_text.strip_edges()
+	var was_deep_link := false
+	if cleaned.to_lower().begins_with("vocabgame://"):
+		var extracted := extract_deep_link_code(cleaned)
+		if not extracted.is_empty():
+			cleaned = extracted
+			was_deep_link = true
+	var upper := cleaned.to_upper()
+	var is_relay_code := (upper.length() == 6 and not upper.contains(".") and not upper.contains(":"))
+	var lan_endpoint := ENetMatchTransport.decode_room_code(upper) if not upper.is_empty() else {}
+	return {
+		"target": upper if is_relay_code else cleaned,
+		"code": upper,
+		"was_deep_link": was_deep_link,
+		"is_relay_code": is_relay_code,
+		"is_lan_target": not lan_endpoint.is_empty(),
+		"lan_endpoint": lan_endpoint,
+	}
+
+
 func set_socket_factory(factory: Callable) -> void:
 	_connector.set_socket_factory(factory)
 
