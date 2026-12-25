@@ -48,18 +48,21 @@ theme_override_constants/v_separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 24
-text = "📖 My Word Book"
-
-[node name="BookCountLabel" type="Label" parent="MarginWrap/Card/VBox/TopRow"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Showing 0 words"
+text = "📖 Word Book"
 
 [node name="BookCloseBtn" type="Button" parent="MarginWrap/Card/VBox/TopRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(96, 44)
 layout_mode = 2
 text = "Close"
+
+[node name="BookCountLabel" type="Label" parent="MarginWrap/Card/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Showing 0 words"
+autowrap_mode = 3
 
 [node name="FilterRow" type="HFlowContainer" parent="MarginWrap/Card/VBox"]
 layout_mode = 2
@@ -68,19 +71,25 @@ theme_override_constants/v_separation = 6
 
 [node name="BookCefrOption" type="OptionButton" parent="MarginWrap/Card/VBox/FilterRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(120, 44)
+custom_minimum_size = Vector2(104, 44)
 layout_mode = 2
-size_flags_horizontal = 3
 clip_text = true
 fit_to_longest_item = false
 
-[node name="BookStatusOption" type="OptionButton" parent="MarginWrap/Card/VBox/FilterRow"]
+[node name="BookGameOption" type="OptionButton" parent="MarginWrap/Card/VBox/FilterRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 44)
+custom_minimum_size = Vector2(168, 44)
 layout_mode = 2
-size_flags_horizontal = 3
 clip_text = true
 fit_to_longest_item = false
+
+[node name="BookSearchEdit" type="LineEdit" parent="MarginWrap/Card/VBox/FilterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Search words, stems, phrases..."
+clear_button_enabled = true
 
 [node name="ScrollList" type="ScrollContainer" parent="MarginWrap/Card/VBox"]
 layout_mode = 2
@@ -107,3 +116,4 @@ visible = false
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 text = "Load More (+40)"
+clip_text = true

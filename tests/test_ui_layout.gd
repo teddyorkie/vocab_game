@@ -87,10 +87,16 @@ func _initialize() -> void:
 		platform.gpgs.reset_default_adapter()
 		await process_frame
 
-		# Open & verify WordBookPanel bounds & focus
+		# Open & verify WordBookPanel bounds & focus across default, Word Forge & Collocations cards
 		ui._on_word_book_pressed()
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordBookPanel")
+		ui.word_book_panel.select_game_filter("word_formation")
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordBookWordForge")
+		ui.word_book_panel.select_game_filter("collocations")
+		await process_frame
+		failed += _check_viewport_ui(vp, ui, size, "WordBookCollocations")
 		ui.word_book_panel.close_btn.pressed.emit()
 		await process_frame
 

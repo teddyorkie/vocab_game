@@ -7,9 +7,13 @@ const WORDS_PATH := "res://data/words.json"
 const WORD_FORMATION_PATH := "res://data/word_formation.json"
 const MAX_RECENT_HISTORY := 160
 
+const WORD_BOOK_CEFR_RANK := {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
+const WORD_BOOK_GAME_ORDER: Array[String] = ["anagram", "word_formation", "collocations"]
+
 var _anagram_bank: Array[Dictionary] = []
 var _word_formation_bank: Array[Dictionary] = []
 var _collocations_bank: Array[Dictionary] = []
+var _word_book_catalog: Array[Dictionary] = []
 var _recent_ids: Array[String] = []
 
 
@@ -21,6 +25,7 @@ func load_default_banks(
 	_anagram_bank = load_words_from_file(words_path)
 	_word_formation_bank = load_word_formation_from_file(wf_path)
 	_collocations_bank = CollocationsLogic.load_from_file(collocations_path)
+	_word_book_catalog.clear()
 
 
 func get_anagram_bank() -> Array[Dictionary]:
@@ -37,10 +42,17 @@ func get_collocations_bank() -> Array[Dictionary]:
 
 func set_collocations_bank(entries: Array[Dictionary]) -> void:
 	_collocations_bank = entries.duplicate()
+	_word_book_catalog.clear()
+
+
+func set_word_formation_bank(entries: Array[Dictionary]) -> void:
+	_word_formation_bank = entries.duplicate()
+	_word_book_catalog.clear()
 
 
 func set_anagram_bank(entries: Array[Dictionary]) -> void:
 	_anagram_bank = entries.duplicate()
+	_word_book_catalog.clear()
 
 
 func get_recent_ids() -> Array[String]:
@@ -89,26 +101,129 @@ func select_words(game_id: String, count: int, settings: Dictionary, mastery_map
 	return picked
 
 
-func filter_word_book_entries(cefr_filter: String, status_id: int, mastery_map: Dictionary) -> Array[Dictionary]:
+func get_word_book_catalog() -> Array[Dictionary]:
+	if _word_book_catalog.is_empty() and not (_anagram_bank.is_empty() and _word_formation_bank.is_empty() and _collocations_bank.is_empty()):
+		_word_book_catalog = _build_word_book_catalog()
+	return _word_book_catalog
+
+
+func get_word_book_total_count() -> int:
+	return get_word_book_catalog().size()
+
+
+func filter_word_book_entries(cefr_filter: String = "All", game_filter: String = "all", search_query: String = "") -> Array[Dictionary]:
+	var target_cefr := cefr_filter.strip_edges()
+	var target_game := game_filter.strip_edges()
+	var all_games := target_game.is_empty() or target_game.to_lower() == "all"
+	var all_cefr := target_cefr.is_empty() or target_cefr == "All"
+	var query := search_query.strip_edges().to_lower()
+
 	var matched: Array[Dictionary] = []
-	for entry: Dictionary in _anagram_bank:
-		var cefr := str(entry.get("cefr", ""))
-		if cefr_filter != "All" and cefr != cefr_filter:
-			continue
-		var wid := str(entry.get("id", ""))
-		var rec: Dictionary = mastery_map.get(wid, {})
-		var seen := int(rec.get("seen", 0))
-		var solved := int(rec.get("solved", 0))
-		var missed := int(rec.get("missed", 0))
-		var is_mastered := solved > 0 and solved >= missed
-		if status_id == 1 and not is_mastered:
-			continue
-		if status_id == 2 and not (seen > 0 and missed > solved):
-			continue
-		if status_id == 3 and seen > 0:
+	for entry: Dictionary in get_word_book_catalog():
+		var variants: Dictionary = entry.get("variants", {}) as Dictionary
+		if not all_games:
+			if not variants.has(target_game):
+				continue
+			if not all_cefr:
+				var g_entry: Dictionary = variants[target_game] as Dictionary
+				if str(g_entry.get("cefr", "")) != target_cefr:
+					continue
+		elif not all_cefr:
+			var cefrs: Array = entry.get("cefrs", []) as Array
+			if not cefrs.has(target_cefr):
+				continue
+
+		if not query.is_empty() and not str(entry.get("search_blob", "")).contains(query):
 			continue
 		matched.append(entry)
 	return matched
+
+
+func _build_word_book_catalog() -> Array[Dictionary]:
+	var by_key: Dictionary = {}
+	for src: Dictionary in _anagram_bank:
+		var head := str(src.get("word", "")).strip_edges()
+		if not head.is_empty():
+			_merge_word_book_variant(by_key, head.to_lower(), head, "anagram", src)
+	for src: Dictionary in _word_formation_bank:
+		var head := str(src.get("word", "")).strip_edges()
+		if not head.is_empty():
+			_merge_word_book_variant(by_key, head.to_lower(), head, "word_formation", src)
+	for src: Dictionary in _collocations_bank:
+		var head := str(src.get("phrase", src.get("word", ""))).strip_edges()
+		if not head.is_empty():
+			_merge_word_book_variant(by_key, head.to_lower(), head, "collocations", src)
+
+	var catalog: Array[Dictionary] = []
+	for k: Variant in by_key.keys():
+		var rec: Dictionary = by_key[k] as Dictionary
+		var cefrs: Array = rec.get("cefrs", []) as Array
+		cefrs.sort_custom(func(a: String, b: String) -> bool:
+			return int(WORD_BOOK_CEFR_RANK.get(a, 99)) < int(WORD_BOOK_CEFR_RANK.get(b, 99))
+		)
+		var primary_cefr := str(cefrs[0]) if not cefrs.is_empty() else ""
+		rec["cefrs"] = cefrs
+		rec["primary_cefr"] = primary_cefr
+		rec["cefr_rank"] = int(WORD_BOOK_CEFR_RANK.get(primary_cefr, 99))
+		rec["search_blob"] = " ".join(rec.get("_search_parts", []) as PackedStringArray).to_lower()
+		rec.erase("_search_parts")
+		catalog.append(rec)
+
+	catalog.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ra := int(a.get("cefr_rank", 99))
+		var rb := int(b.get("cefr_rank", 99))
+		if ra != rb:
+			return ra < rb
+		return str(a.get("key", "")) < str(b.get("key", ""))
+	)
+	return catalog
+
+
+func _merge_word_book_variant(by_key: Dictionary, key: String, headword: String, game_id: String, src: Dictionary) -> void:
+	if not by_key.has(key):
+		var empty_games: Array[String] = []
+		var empty_cefrs: Array[String] = []
+		by_key[key] = {
+			"key": key,
+			"headword": headword,
+			"games": empty_games,
+			"variants": {},
+			"cefrs": empty_cefrs,
+			"_search_parts": PackedStringArray([headword]),
+		}
+	var rec: Dictionary = by_key[key] as Dictionary
+	var games: Array[String] = rec["games"] as Array[String]
+	if not games.has(game_id):
+		games.append(game_id)
+		games.sort_custom(func(a: String, b: String) -> bool:
+			return WORD_BOOK_GAME_ORDER.find(a) < WORD_BOOK_GAME_ORDER.find(b)
+		)
+	var variants: Dictionary = rec["variants"] as Dictionary
+	variants[game_id] = src.duplicate(true)
+
+	var cefr := str(src.get("cefr", "")).strip_edges()
+	var cefrs: Array[String] = rec["cefrs"] as Array[String]
+	if not cefr.is_empty() and not cefrs.has(cefr):
+		cefrs.append(cefr)
+
+	var parts: PackedStringArray = rec["_search_parts"] as PackedStringArray
+	var target_word := str(src.get("word", "")).strip_edges()
+	for field_name: String in ["word", "phrase", "stem", "cefr", "topic", "type_label", "target_pos", "definition", "synonym_hint", "example", "grammar_note", "note"]:
+		var val := str(src.get(field_name, "")).strip_edges()
+		if not val.is_empty():
+			parts.append(val)
+	for sent_field: String in ["sentence", "second_example"]:
+		var raw_sent := str(src.get(sent_field, "")).strip_edges()
+		if not raw_sent.is_empty():
+			parts.append(CollocationsLogic.format_filled_sentence(raw_sent, target_word, false))
+	for arr_field: String in ["accepted", "alt_answers"]:
+		var arr_v: Variant = src.get(arr_field, [])
+		if arr_v is Array:
+			for item: Variant in (arr_v as Array):
+				var s := str(item).strip_edges()
+				if not s.is_empty():
+					parts.append(s)
+	rec["_search_parts"] = parts
 
 
 static func to_typed_entries(raw: Array) -> Array[Dictionary]:

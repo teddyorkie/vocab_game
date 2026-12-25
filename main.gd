@@ -1944,7 +1944,7 @@ func _on_help_closed() -> void:
 
 
 func _on_word_book_pressed() -> void:
-	word_book_panel.call("open_book", _word_bank, Platform.profile.get_word_mastery_map())
+	word_book_panel.call("open_book", _word_bank)
 	_modal_focus.push(&"word_book", word_book_panel.close_btn, word_book_btn)
 
 
