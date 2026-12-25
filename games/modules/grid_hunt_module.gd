@@ -5,6 +5,7 @@ extends GameModule
 const SPEC := {
 	"id": "grid_hunt",
 	"icon": "🔎",
+	"logo": "res://assets/logos/grid_hunt.png",
 	"title": "SparkGrid 4×4",
 	"badge": "Shared Boggle Sprint",
 	"description": "Everyone hunts the same 4×4 letter grid simultaneously! Claim words first to lock rivals out.",

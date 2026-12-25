@@ -20,6 +20,7 @@ static func _ensure_initialized() -> void:
 		MathForgeModule.new(),
 		PatternSparkModule.new(),
 		GridHuntModule.new(),
+		CollocationsModule.new(),
 		FamilyMedleyModule.new(),
 	]
 	for mod: GameModule in mods:
@@ -96,10 +97,11 @@ static func generate_medley_queue(
 	mastery_map: Dictionary,
 	recent_ids: Array,
 	is_endless: bool = false,
-	round_offset: int = 0
+	round_offset: int = 0,
+	collocations_bank: Array = []
 ) -> Array[Dictionary]:
 	return FamilyMedleyModule.generate_medley_queue(
-		count, mix_id, anagram_bank, wf_bank, mastery_map, recent_ids, is_endless, round_offset
+		count, mix_id, anagram_bank, wf_bank, mastery_map, recent_ids, is_endless, round_offset, collocations_bank
 	)
 
 

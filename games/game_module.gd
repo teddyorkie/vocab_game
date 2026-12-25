@@ -36,8 +36,16 @@ func shows_clear_button() -> bool:
 	return true
 
 
+func shows_submit_button() -> bool:
+	return true
+
+
 func shows_hint_button() -> bool:
 	return true
+
+
+func get_hint_button_text() -> String:
+	return "💡 Hint"
 
 
 func get_submit_button_text() -> String:
@@ -151,6 +159,25 @@ func validate_submission(_entry: Dictionary, _payload: String) -> Dictionary:
 
 func should_track_fallback_attempt(_entry: Dictionary, _payload: String, _is_boss: bool) -> bool:
 	return false
+
+
+func preserves_hearts_on_penalty() -> bool:
+	return false
+
+
+func handle_wrong_submission(
+	_sender: int,
+	_guess: String,
+	_entry: Dictionary,
+	_round_state: Dictionary,
+	_players: Dictionary,
+	_is_solo: bool
+) -> Dictionary:
+	return {}
+
+
+func get_round_feedback_hold_sec(_winner_id: int, _reason: String, _round_entry: Dictionary) -> float:
+	return 3.5
 
 
 func resolve_timeout(_entry: Dictionary, _players: Dictionary, _peer_best_attempts: Dictionary, _round_state: Dictionary, _is_boss: bool) -> Dictionary:

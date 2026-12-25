@@ -43,6 +43,7 @@ func _initialize() -> void:
 		"test_profile_store_and_play_games_port",
 		"test_game_module_and_all_arcade_boards",
 		"test_word_bank_and_modal_focus",
+		"test_collocations_module_and_compact_hub_cards",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -1246,7 +1247,7 @@ func test_word_formation_hub_mode() -> bool:
 
 func test_dry_registry_and_shared_widgets() -> bool:
 	var ids := GameRegistry.get_all_ids()
-	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"], "GameRegistry exposes all 6 hub cards including Family Medley")
+	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"], "GameRegistry exposes all 7 hub cards including Collocations and Family Medley")
 	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_junior"), "Junior Archer (10–99)", "Math Forge junior tier renamed to Junior Archer")
 	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_pro"), "Pro Shooter (100–999)", "Math Forge pro tier renamed to Pro Shooter")
 	assert_eq(GameRegistry.get_next_label("math_forge"), "Next Target", "Math Forge uses Next Target")
@@ -1255,6 +1256,8 @@ func test_dry_registry_and_shared_widgets() -> bool:
 	for gid: String in ids:
 		var spec := GameRegistry.get_spec(gid)
 		assert_true(not str(spec.get("title", "")).is_empty(), "%s spec has non-empty title" % gid)
+		var logo_path := str(spec.get("logo", ""))
+		assert_true(not logo_path.is_empty() and ResourceLoader.exists(logo_path), "%s defines existing custom logo texture" % gid)
 		var fmt := GameRegistry.format_settings_summary({"game_type": gid, "session_length": 5, "timer_seconds": int(spec.get("default_timer", 20)), "difficulty": str(spec.get("default_difficulty", ""))})
 		assert_true(fmt.begins_with(str(spec.get("title", ""))), "Shared summary formatter formats %s" % gid)
 
@@ -1535,8 +1538,13 @@ func test_polish_kb_and_family_medley() -> bool:
 	var seen_medley_gids := {}
 	for m_item: Dictionary in medley_words:
 		seen_medley_gids[str(m_item.get("round_game_id", ""))] = true
-		assert_true(int(m_item.get("round_timer", 0)) in [15, 20, 45], "Medley round stamps auto per-game timer")
-	assert_eq(seen_medley_gids.size(), 5, "All 5 Games Medley covers all 5 sub-games in 5 rounds")
+		assert_true(int(m_item.get("round_timer", 0)) in [10, 15, 20, 45], "Medley round stamps auto per-game timer")
+	assert_eq(seen_medley_gids.size(), 5, "5-round Medley rotates across distinct sub-games")
+	var medley_six := GameRegistry.generate_medley_queue(6, "all_games", scene._word_bank.get_anagram_bank(), scene._word_bank.get_word_formation_bank(), {}, [], false, 0, scene._word_bank.get_collocations_bank())
+	var seen_six := {}
+	for m6: Dictionary in medley_six:
+		seen_six[str(m6.get("round_game_id", ""))] = true
+	assert_eq(seen_six.size(), 6, "All 6 Games Medley covers all 6 sub-games including Collocations")
 	scene._on_help_pressed(scene.setup_help_btn, "family_medley")
 	await process_frame
 	assert_eq(scene.how_to_play_panel.get_active_game_id(), "family_medley", "HowToPlayPanel renders Family Medley 1-page guide")
@@ -1780,9 +1788,9 @@ func test_game_module_and_all_arcade_boards() -> bool:
 	if mod_script == null or ana_board_script == null or wf_board_script == null:
 		return false
 
-	# All 6 modes resolve polymorphic GameModule instances
+	# All 7 modes resolve polymorphic GameModule instances
 	var reg_script: Script = load("res://games/game_registry.gd")
-	for gid: String in ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "family_medley"]:
+	for gid: String in ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]:
 		var mod: Variant = reg_script.call("get_module", gid)
 		assert_true(mod != null and str(mod.get_id()) == gid, "GameRegistry returns GameModule for %s" % gid)
 
@@ -1930,5 +1938,181 @@ func test_word_bank_and_modal_focus() -> bool:
 	var main_script: Script = load("res://main.gd")
 	assert_true(not main_script.has_method("load_words_from_file"), "load_words_from_file removed from main.gd")
 	assert_true(not main_script.has_method("select_session_words"), "select_session_words removed from main.gd")
+	await process_frame
+	return true
+
+
+func test_collocations_module_and_compact_hub_cards() -> bool:
+	# 1. Polymorphic CollocationsModule & WordBank integration
+	var col_mod := GameRegistry.get_module("collocations")
+	assert_eq(col_mod.get_id(), "collocations", "GameRegistry resolves CollocationsModule")
+	assert_true(not col_mod.shows_clear_button() and not col_mod.shows_submit_button(), "CollocationsModule hides Clear & Check (Choosing-Only)")
+	assert_true(col_mod.preserves_hearts_on_penalty(), "CollocationsModule preserves hearts metadata on wrong attempts")
+	assert_true(is_equal_approx(col_mod.get_round_feedback_hold_sec(0, "all_missed", {}), 6.5), "Unsolved MP Collocations feedback hold is 6.5s")
+	assert_true(is_equal_approx(col_mod.get_round_feedback_hold_sec(1, "solved", {}), 3.5), "Solved Collocations feedback hold stays 3.5s")
+
+	var wb := WordBank.new()
+	wb.load_default_banks()
+	assert_eq(wb.get_collocations_bank().size(), 280, "WordBank loads all 280 collocations entries")
+
+	var by_type := {}
+	for item: Dictionary in wb.get_collocations_bank():
+		var tk := str(item.get("type", ""))
+		by_type[tk] = int(by_type.get(tk, 0)) + 1
+	assert_eq(int(by_type.get("verb_noun", 0)), 55, "55 verb_noun")
+	assert_eq(int(by_type.get("adj_noun", 0)), 55, "55 adj_noun")
+	assert_eq(int(by_type.get("adverbs", 0)), 55, "55 adverbs")
+	assert_eq(int(by_type.get("phrasal_verbs", 0)), 60, "60 phrasal_verbs")
+	assert_eq(int(by_type.get("fixed_phrases", 0)), 55, "55 fixed_phrases")
+
+	# 2. Compact 3-row 7-game Hub cards (512x512 logo >= 100px + 2x Title + Help only, zero scroll)
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	assert_eq(scene.game_cards_grid.get_child_count(), 7, "Hub displays all 7 game cards")
+	assert_eq(scene.game_cards_grid.columns, 3, "Hub lays out 7 games into 3 rows (3 columns)")
+	for card_idx: int in range(scene.game_cards_grid.get_child_count()):
+		var card := scene.game_cards_grid.get_child(card_idx) as PanelContainer
+		assert_true(card.size.y > 0.0 and card.size.y <= 150.0, "Hub card #%d compact 3-row height (actual %.1f)" % [card_idx, card.size.y])
+		var box := card.get_child(0) as BoxContainer
+		assert_eq(box.get_child_count(), 2, "Hub card #%d contains only Logo+Title play button and Help button" % card_idx)
+		var play_btn := box.get_child(0) as Button
+		var help_btn := box.get_child(1) as Button
+		assert_true(play_btn.icon != null and play_btn.icon.get_width() >= 512, "Hub card #%d uses high-res 512x512 logo Texture2D" % card_idx)
+		assert_true(play_btn.get_theme_constant("icon_max_width") >= 88, "Hub card #%d scales logo noticeably larger (>=88px)" % card_idx)
+		assert_true(play_btn.get_theme_font_size("font_size") >= 30, "Hub card #%d doubles game title font size (>=30px)" % card_idx)
+		assert_true(help_btn.text.begins_with("?"), "Hub card #%d keeps ? help button" % card_idx)
+
+	# 3. Unified MatchSession Solo flow + 50/50 Hint + 3s Remediation Pause + 2nd attempt
+	scene._select_game_from_hub("collocations")
+	await process_frame
+	assert_true(scene.cefr_cell.visible and not scene.topic_cell.visible and not scene.auto_assist_cell.visible, "Collocations setup shows CEFR & Partnership Type")
+	var diff_lbl := scene.difficulty_cell.get_node_or_null("DifficultyLabel") as Label
+	assert_eq(diff_lbl.text, "Partnership Type", "Difficulty dropdown labeled Partnership Type")
+	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 10, "Default Collocations timer is 10s")
+
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(not scene.check_button.visible and not scene.clear_button.visible, "Collocations hides Check & Clear in GameView")
+	assert_true(scene.hint_button.visible and scene.hint_button.text.contains("50/50"), "Collocations displays 50/50 Hint in Solo")
+	assert_true(scene._active_board is CollocationsBoard, "Mounts CollocationsBoard")
+
+	var board := scene._active_board as CollocationsBoard
+	var mp_s: Node = root.get_node("MatchSession")
+	var target_w := str(scene._current_entry.get("word", ""))
+	var wrong_c := ""
+	for c_opt: String in board.get_choice_texts():
+		if c_opt.to_lower() != target_w.to_lower():
+			wrong_c = c_opt
+			break
+	assert_true(not wrong_c.is_empty(), "Finds wrong choice on CollocationsBoard")
+
+	assert_eq(board.get_active_choice_count(), 4, "Starts with 4 choices")
+	scene._on_hint_pressed()
+	assert_eq(board.get_active_choice_count(), 2, "Solo 50/50 Hint removes 2 wrong choices")
+	assert_true(scene.hint_button.disabled, "50/50 Hint disabled once used")
+
+	board._selected_choice = wrong_c
+	board.submit_requested.emit(wrong_c)
+	await process_frame
+	assert_true(bool(mp_s.call("is_round_active")), "Solo Miss #1 keeps MatchSession round active")
+	assert_true(bool(mp_s.get("_solo_paused")), "Solo Miss #1 pauses MatchSession clock")
+	assert_true(scene._remediation_overlay.visible and scene._remediation_overlay.get_cooldown_left() > 0.0, "Solo Miss #1 opens 3s Remediation Dialog")
+	assert_true(bool(scene._modal_focus.is_locked()), "ModalFocus locks background during Remediation Dialog")
+
+	scene._remediation_overlay.skip_cooldown_for_test()
+	scene._remediation_overlay.get_action_button().pressed.emit()
+	await process_frame
+	assert_true(not scene._remediation_overlay.visible and not bool(mp_s.get("_solo_paused")), "Dismissing Remediation resumes Solo clock")
+
+	# Miss #2 -> ends round cleanly into feedback with hidden audio button
+	var wrong_c2 := wrong_c
+	for c_opt: String in board.get_choice_texts():
+		if c_opt.to_lower() != target_w.to_lower() and not board._crossed.has(c_opt.to_lower()) and not board._eliminated_5050.has(c_opt.to_lower()):
+			wrong_c2 = c_opt
+			break
+	board._selected_choice = wrong_c2
+	board.submit_requested.emit(wrong_c2)
+	await process_frame
+	assert_true(not scene._round_active and scene.feedback_side.visible, "Solo Miss #2 ends round into Feedback")
+	assert_true(not scene.feedback_audio_button.visible, "Collocations feedback hides audio button")
+
+	# 4. MP LoopbackMatchTransport: 2-attempt elimination, 6.5s hold & Repeat Spotlight
+	var lb := LoopbackMatchTransport.new()
+	root.add_child(lb)
+	var col_settings := {"game_type": "collocations", "difficulty": "all", "session_length": 5, "timer_enabled": true, "timer_seconds": 10}
+	mp_s.call("host_with_transport", lb, "Dad", col_settings, "COL123")
+	var p_map := mp_s.get("players") as Dictionary
+	p_map[2] = mp_s.call("_make_player_record", "Kid")
+	mp_s.set("players", p_map)
+	var mp_q := col_mod.build_queue(5, col_settings, {"word_bank": wb})
+	mp_s.call("start_match", mp_q, col_settings)
+	await process_frame
+
+	var last_rf := {}
+	var rf_cb := func(_wid: int, _wn: String, _pts: int, reason: String, _sc: Dictionary, _st: Dictionary, _ht: Dictionary, we: Dictionary) -> void:
+		last_rf["reason"] = reason
+		last_rf["entry"] = we
+	mp_s.round_finished.connect(rf_cb)
+
+	var r0 := mp_q[0]
+	var r0_wrong := ""
+	for c_opt: Variant in r0.get("round_choices", []):
+		if str(c_opt).to_lower() != str(r0.get("word", "")).to_lower():
+			r0_wrong = str(c_opt)
+			break
+	mp_s.call("_server_handle_submit_answer", 2, r0_wrong)
+	assert_eq(int(mp_s.call("get_peer_attempts_left", 2)), 1, "MP miss #1 drops Kid to 1 attempt")
+	assert_true(bool(mp_s.call("is_round_active")), "MP round stays active")
+	mp_s.call("tick", 2.1)
+	mp_s.call("_server_handle_submit_answer", 2, r0_wrong)
+	assert_eq(int(mp_s.call("get_peer_attempts_left", 2)), 0, "MP miss #2 eliminates Kid")
+	mp_s.call("_server_handle_submit_answer", 1, r0_wrong)
+	mp_s.call("tick", 2.1)
+	mp_s.call("_server_handle_submit_answer", 1, r0_wrong)
+	assert_true(not bool(mp_s.call("is_round_active")), "All players missing twice resolves round")
+	assert_eq(str(last_rf.get("reason", "")), "all_missed", "Reason is all_missed")
+	assert_true(is_equal_approx(float(last_rf.get("entry", {}).get("feedback_hold_sec", 0.0)), 6.5), "Unsolved MP Collocations broadcasts 6.5s hold")
+	assert_true(bool(last_rf.get("entry", {}).get("repeat_scheduled", false)), "Unsolved MP Collocations schedules Repeat Spotlight")
+	var q_after: Array = mp_s.call("get_word_queue")
+	assert_eq(q_after.size(), 6, "Repeat Spotlight extends queue from 5 to 6")
+	assert_true(bool(q_after[4].get("is_repeat_spotlight", false)), "Repeat Spotlight inserted 3 rounds ahead")
+	assert_eq(str(q_after[4].get("sentence", "")), str(r0.get("second_example", "")), "Repeat Spotlight uses Second Example sentence")
+
+	# Solved round where 1 player missed -> NO Repeat Spotlight
+	mp_s.call("advance_to_next_round")
+	var r1 := (mp_s.call("get_word_queue") as Array)[1] as Dictionary
+	var r1_right := str(r1.get("word", ""))
+	var r1_wrong := ""
+	for c_opt: Variant in r1.get("round_choices", []):
+		if str(c_opt).to_lower() != r1_right.to_lower():
+			r1_wrong = str(c_opt)
+			break
+	mp_s.call("_server_handle_submit_answer", 2, r1_wrong)
+	mp_s.call("_server_handle_submit_answer", 1, r1_right)
+	assert_true(not bool(last_rf.get("entry", {}).get("repeat_scheduled", false)), "Solved round never schedules Repeat Spotlight")
+	mp_s.round_finished.disconnect(rf_cb)
+
+	# 5. Post-Match Personal Remediation (10s delay) & Queued Rematch
+	scene._mp_personal_missed.assign([r1])
+	scene._on_session_match_ended({1: 150, 2: 0}, {1: 1, 2: 0}, {1: 3, 2: 3}, {1: {"name": "Dad", "score": 150, "best_streak": 1, "solved_words": [r1_right]}, 2: {"name": "Kid", "score": 0, "best_streak": 0, "solved_words": []}}, "Session complete!")
+	await process_frame
+	assert_true(scene._remediation_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
+	assert_true(not scene.summary_view.visible, "Summary waits for Post-Match Remediation")
+	assert_true(scene._remediation_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
+	scene._on_mp_rematch_requested("Dad", col_settings)
+	await process_frame
+	assert_true(not scene.rematch_confirm_overlay.visible, "Rematch invite queued while reading Post-Match Remediation")
+	scene._remediation_overlay.skip_cooldown_for_test()
+	scene._remediation_overlay.get_action_button().pressed.emit()
+	await process_frame
+	assert_true(not scene._remediation_overlay.visible and scene.summary_view.visible, "Summary opens after Post-Match Remediation")
+	assert_true(scene.rematch_confirm_overlay.visible, "Queued rematch popup appears cleanly after Post-Match Remediation")
+
+	mp_s.call("leave_room")
+	lb.queue_free()
+	scene.queue_free()
 	await process_frame
 	return true

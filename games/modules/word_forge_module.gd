@@ -7,6 +7,7 @@ const CEFR_ITEMS: Array[String] = ["All", "B1", "B2", "C1", "C2"]
 const SPEC := {
 	"id": "word_formation",
 	"icon": "⚒️",
+	"logo": "res://assets/logos/word_formation.png",
 	"title": "Word Forge",
 	"badge": "B1–C2 • Type Word Forms",
 	"description": "Transform a root stem into the exact grammatical word that completes each sentence.",

@@ -9,12 +9,18 @@ const MAX_RECENT_HISTORY := 160
 
 var _anagram_bank: Array[Dictionary] = []
 var _word_formation_bank: Array[Dictionary] = []
+var _collocations_bank: Array[Dictionary] = []
 var _recent_ids: Array[String] = []
 
 
-func load_default_banks(words_path: String = WORDS_PATH, wf_path: String = WORD_FORMATION_PATH) -> void:
+func load_default_banks(
+	words_path: String = WORDS_PATH,
+	wf_path: String = WORD_FORMATION_PATH,
+	collocations_path: String = CollocationsLogic.DATA_PATH
+) -> void:
 	_anagram_bank = load_words_from_file(words_path)
 	_word_formation_bank = load_word_formation_from_file(wf_path)
+	_collocations_bank = CollocationsLogic.load_from_file(collocations_path)
 
 
 func get_anagram_bank() -> Array[Dictionary]:
@@ -23,6 +29,14 @@ func get_anagram_bank() -> Array[Dictionary]:
 
 func get_word_formation_bank() -> Array[Dictionary]:
 	return _word_formation_bank
+
+
+func get_collocations_bank() -> Array[Dictionary]:
+	return _collocations_bank
+
+
+func set_collocations_bank(entries: Array[Dictionary]) -> void:
+	_collocations_bank = entries.duplicate()
 
 
 func set_anagram_bank(entries: Array[Dictionary]) -> void:

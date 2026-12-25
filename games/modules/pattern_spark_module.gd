@@ -5,6 +5,7 @@ extends GameModule
 const SPEC := {
 	"id": "pattern_spark",
 	"icon": "🎵",
+	"logo": "res://assets/logos/pattern_spark.png",
 	"title": "Pattern Spark",
 	"badge": "Memory & Music Duel",
 	"description": "Watch glowing musical pads, then race to repeat the pattern—in REVERSE on Boss rounds!",

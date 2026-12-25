@@ -5,9 +5,10 @@ extends GameModule
 const SPEC := {
 	"id": "family_medley",
 	"icon": "🎭",
+	"logo": "res://assets/logos/family_medley.png",
 	"title": "Family Medley",
-	"badge": "All 5 Games • Party Playlist",
-	"description": "Every round rotates through Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid!",
+	"badge": "All 6 Games • Party Playlist",
+	"description": "Every round rotates through Anagram, Word Forge, Math Forge, Pattern Spark, SparkGrid, and Collocations!",
 	"accent": Color(1.0, 0.72, 0.28),
 	"next_label": "Next Round",
 	"default_timer": 45,
@@ -23,8 +24,8 @@ const SPEC := {
 	"difficulty_label": "Mix Filter",
 	"default_difficulty": "all_games",
 	"difficulty_options": [
-		{"id": "all_games", "label": "All 5 Games"},
-		{"id": "word_math", "label": "Word & Math Mix"},
+		{"id": "all_games", "label": "All 6 Games"},
+		{"id": "word_math", "label": "Word, Collocations & Math"},
 		{"id": "brain_rush", "label": "Math, Pattern & Grid"},
 	],
 	"setup_features": {"cefr": false, "topic": false, "length": true, "timer": false, "auto_assist": false, "difficulty": true},
@@ -59,6 +60,7 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 	var wb: Variant = context.get("word_bank")
 	var ana_bank: Array = (wb as WordBank).get_anagram_bank() if wb is WordBank else (context.get("anagram_bank", []) as Array)
 	var wf_bank: Array = (wb as WordBank).get_word_formation_bank() if wb is WordBank else (context.get("word_formation_bank", []) as Array)
+	var col_bank: Array = (wb as WordBank).get_collocations_bank() if wb is WordBank else (context.get("collocations_bank", []) as Array)
 	var recent: Array = (wb as WordBank).get_recent_ids() if wb is WordBank else (context.get("recent_ids", []) as Array)
 	var queue := generate_medley_queue(
 		count,
@@ -68,7 +70,8 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 		context.get("mastery_map", {}) as Dictionary,
 		recent,
 		is_endless,
-		round_offset
+		round_offset,
+		col_bank
 	)
 	if wb is WordBank:
 		(wb as WordBank).record_recent_entries(queue)
@@ -78,10 +81,10 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 static func get_medley_subgames(mix_id: String) -> Array[String]:
 	match mix_id:
 		"word_math":
-			return ["anagram", "word_formation", "math_forge"]
+			return ["anagram", "word_formation", "collocations", "math_forge"]
 		"brain_rush":
 			return ["math_forge", "pattern_spark", "grid_hunt"]
-	return ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt"]
+	return ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations"]
 
 
 static func _build_sub_modules() -> Dictionary:
@@ -91,6 +94,7 @@ static func _build_sub_modules() -> Dictionary:
 		MathForgeModule.new(),
 		PatternSparkModule.new(),
 		GridHuntModule.new(),
+		CollocationsModule.new(),
 	]
 	var map := {}
 	for m: GameModule in mods:
@@ -106,7 +110,8 @@ static func generate_medley_queue(
 	mastery_map: Dictionary,
 	recent_ids: Array,
 	is_endless: bool = false,
-	round_offset: int = 0
+	round_offset: int = 0,
+	collocations_bank: Array = []
 ) -> Array[Dictionary]:
 	var n := maxi(1, count)
 	var pool := get_medley_subgames(mix_id)
@@ -132,9 +137,12 @@ static func generate_medley_queue(
 	var word_pools := {}
 	var word_cursors := {}
 	var word_cefrs := {"anagram": "All", "word_formation": ["B1", "B2", "C1", "C2"]}
+	var col_needed := 0
 	for sg: String in slots:
 		if word_banks.has(sg):
 			word_cursors[sg] = int(word_cursors.get(sg, 0)) + 1
+		elif sg == "collocations":
+			col_needed += 1
 	for sg_w: Variant in word_cursors.keys():
 		var w_id := str(sg_w)
 		var needed := int(word_cursors[w_id])
@@ -144,6 +152,12 @@ static func generate_medley_queue(
 			var recent_str := WordBank.to_string_array(recent_ids)
 			word_pools[w_id] = WordBank.select_session_words(typed_arr, word_cefrs[w_id], "All", maxi(needed * 2, needed), mastery_map, recent_str)
 		word_cursors[w_id] = 0
+	var col_pool: Array[Dictionary] = []
+	var col_idx := 0
+	if col_needed > 0:
+		var typed_col := WordBank.to_typed_entries(collocations_bank) if not collocations_bank.is_empty() else CollocationsLogic.load_from_file()
+		var recent_col := WordBank.to_string_array(recent_ids)
+		col_pool = CollocationsLogic.select_entries(typed_col, maxi(col_needed * 2, col_needed), "All", "all", mastery_map, recent_col, is_endless, round_offset)
 
 	var queue: Array[Dictionary] = []
 	for i: int in range(n):
@@ -152,7 +166,11 @@ static func generate_medley_queue(
 		var sg: String = slots[i]
 		var sub_mod := sub_modules[sg] as GameModule
 		var entry: Dictionary = {}
-		if sub_mod.is_word_game():
+		if sg == "collocations":
+			if not col_pool.is_empty():
+				entry = CollocationsLogic.prepare_round_entry(col_pool[col_idx % col_pool.size()], is_boss, false, rng)
+				col_idx += 1
+		elif sub_mod.is_word_game():
 			var idx_pos := int(word_cursors.get(sg, 0))
 			entry = _pick_word_entry(word_pools.get(sg, []) as Array, idx_pos, is_boss)
 			word_cursors[sg] = idx_pos + 1
@@ -195,13 +213,13 @@ func get_guide_spec() -> Dictionary:
 				"num": "1",
 				"color": Color(1.0, 0.72, 0.28),
 				"label": "Every Round Switches Games",
-				"text": "Rounds rotate automatically across Word Anagram, Word Forge, Math Forge, Pattern Spark, and SparkGrid 4×4 inside one continuous party match!",
+				"text": "Rounds rotate automatically across Word Anagram, Word Forge, Math Forge, Pattern Spark, SparkGrid 4×4, and Collocations inside one party match!",
 			},
 			{
 				"num": "2",
 				"color": Color(0.32, 0.88, 1.0),
 				"label": "Auto-Tuned Timers & Mix Presets",
-				"text": "Pick All 5 Games, Word & Math Mix, or Math, Pattern & Grid—every round automatically sets its ideal timer (15s Pattern, 20s Anagram, 45s Forge/Grid).",
+				"text": "Pick All 6 Games, Word/Collocations/Math, or Math/Pattern/Grid—every round automatically sets its ideal timer (10s Collocations, 15s Pattern, 20s Anagram, 45s Forge/Grid).",
 			},
 			{
 				"num": "3",
@@ -214,11 +232,11 @@ func get_guide_spec() -> Dictionary:
 
 
 func populate_guide_snapshot(board: VBoxContainer, callouts: Array, kit: Control) -> void:
-	var mix_strip := ArcadeBoardBase.make_pill_strip("🔤 Anagram → ⚒️ Forge → 🧮 Math → 🎵 Pattern → 🔎 Grid", 46, Color(1.0, 0.72, 0.28))
+	var mix_strip := ArcadeBoardBase.make_pill_strip("🔤 Anagram → ⚒️ Forge → 🔗 Collocations → 🧮 Math → 🎵 Pattern → 🔎 Grid", 46, Color(1.0, 0.72, 0.28))
 	board.add_child(kit.call("annotate_row", "2", kit.call("callout_color", callouts, 1), mix_strip["panel"] as PanelContainer))
 
 	var badges := ArcadeBoardBase.make_centered_flow(8, 6)
-	var icons := ["🔤 20s", "⚒️ 45s", "🧮 45s", "🎵 15s", "🔎 45s"]
+	var icons := ["🔤 20s", "⚒️ 45s", "🧮 45s", "🎵 15s", "🔎 45s", "🔗 10s"]
 	for i: int in range(icons.size()):
 		var btn := ArcadeBoardBase.make_chunky_tile(icons[i], i % 4, Vector2(82, 44), 15)
 		btn.disabled = true

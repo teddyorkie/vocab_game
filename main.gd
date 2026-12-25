@@ -3,6 +3,8 @@ extends Control
 
 const BASE_SAFE_MARGIN := 20
 const LOCKOUT_SECONDS := 2.0
+const SOLO_REMEDIATION_COOLDOWN_SEC := 3.0
+const MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC := 10.0
 const ENDLESS_SESSION_LENGTH := 0
 const ENDLESS_BATCH_SIZE := 15
 const DEFAULT_FONT_SCALE := 1.18
@@ -185,6 +187,12 @@ var _kb_focus_target_ref: WeakRef
 var _decline_exit_timer: Timer
 var _is_mp_reconnecting := false
 var _showing_conn_banner := false
+var _remediation_overlay: RemediationOverlay
+var _pending_collocation_choice := ""
+var _round_had_miss := false
+var _mp_round_missed_choice := ""
+var _mp_personal_missed: Array[Dictionary] = []
+var _queued_rematch_invite: Dictionary = {}
 
 
 func _ready() -> void:
@@ -205,6 +213,10 @@ func _ready() -> void:
 	room_preview_label.add_theme_color_override("font_color", Color(0.99, 0.89, 0.44))
 
 	_modal_focus = ModalFocus.new(safe_margin)
+	_remediation_overlay = RemediationOverlay.new()
+	add_child(_remediation_overlay)
+	_remediation_overlay.remediation_dismissed.connect(_on_solo_remediation_dismissed)
+	_remediation_overlay.queue_finished.connect(_on_mp_remediation_queue_finished)
 	_word_bank.load_default_banks()
 	_build_game_select_hub()
 	_populate_setup_options()
@@ -310,7 +322,7 @@ func _process(delta: float) -> void:
 	_poll_virtual_keyboard()
 	if not _round_active:
 		return
-	var is_paused := MatchSession.is_solo_active() and (how_to_play_panel.visible or quit_confirm_overlay.visible)
+	var is_paused := MatchSession.is_solo_active() and (how_to_play_panel.visible or quit_confirm_overlay.visible or (_remediation_overlay != null and _remediation_overlay.visible))
 	MatchSession.set_solo_paused(is_paused)
 	if is_paused:
 		return
@@ -690,13 +702,63 @@ func _on_local_viewport_resized() -> void:
 	var vp := get_viewport()
 	if vp == null:
 		return
-	var w := vp.get_visible_rect().size.x
+	var vp_size := vp.get_visible_rect().size
+	var w := vp_size.x
+	var h := vp_size.y
 	var grid_threshold := 600.0 if _last_font_scale >= 1.45 else 440.0
 	if game_cards_grid != null:
-		game_cards_grid.columns = 1 if w < 780.0 else 2
+		game_cards_grid.columns = 3
 	if filters_grid != null:
 		filters_grid.columns = 1 if w < grid_threshold else 2
+	_update_hub_cards_layout(w, h)
 	_update_clue_split_columns()
+
+
+func _update_hub_cards_layout(vp_w: float, vp_h: float) -> void:
+	if hub_view == null or game_cards_grid == null:
+		return
+	var compact_port := vp_w < 900.0
+	var narrow_port := vp_w < 640.0
+	var logo_px := 76 if narrow_port else (96 if compact_port else (108 if vp_h < 700.0 else 116))
+	var title_px := 18 if narrow_port else (24 if compact_port else (34 if vp_w < 1400.0 else 40))
+	var min_card_w := 120 if narrow_port else (175 if compact_port else 240)
+	var min_card_h := (logo_px + 14) if narrow_port else ((logo_px + 32) if compact_port else (logo_px + 10))
+	var help_h := 24 if narrow_port else (32 if compact_port else 44)
+	var help_w := 36 if narrow_port else (44 if not compact_port else 34)
+	game_cards_grid.add_theme_constant_override("v_separation", 6 if compact_port else 8)
+
+	var prompt_lbl := hub_view.get_node_or_null("HubVBox/HubPromptLabel") as Label
+	if prompt_lbl != null:
+		prompt_lbl.visible = (vp_h >= 700.0 and not narrow_port)
+
+	for child: Node in game_cards_grid.get_children():
+		var card := child as PanelContainer
+		if card == null:
+			continue
+		var box := card.get_node_or_null("CardBox") as BoxContainer
+		if box == null:
+			continue
+		box.vertical = compact_port
+		box.add_theme_constant_override("separation", 3 if compact_port else 6)
+		var play_btn := box.get_node_or_null("PlayBtn") as Button
+		var help_btn := box.get_node_or_null("HelpBtn") as Button
+		if play_btn != null:
+			play_btn.custom_minimum_size = Vector2(min_card_w, min_card_h)
+			play_btn.add_theme_constant_override("icon_max_width", logo_px)
+			play_btn.add_theme_font_size_override("font_size", title_px)
+			if compact_port:
+				play_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+				play_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				play_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			else:
+				play_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				play_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+				play_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+		if help_btn != null:
+			help_btn.custom_minimum_size = Vector2(help_w, help_h)
+			help_btn.add_theme_font_size_override("font_size", 15 if narrow_port else 18)
+			help_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact_port else Control.SIZE_SHRINK_END
+			help_btn.text = "? Guide" if compact_port else "?"
 
 
 func _update_clue_split_columns() -> void:
@@ -763,6 +825,7 @@ func _has_open_modal() -> bool:
 		or (is_instance_valid(word_book_panel) and word_book_panel.visible)
 		or (is_instance_valid(rematch_confirm_overlay) and rematch_confirm_overlay.visible)
 		or (is_instance_valid(rematch_notice_overlay) and rematch_notice_overlay.visible)
+		or (is_instance_valid(_remediation_overlay) and _remediation_overlay.visible)
 	)
 
 
@@ -777,68 +840,58 @@ func _build_game_select_hub() -> void:
 	for spec: Dictionary in GameRegistry.SPECS:
 		var gid := str(spec.get("id", ""))
 		var title := str(spec.get("title", ""))
-		var icon := str(spec.get("icon", ""))
-		var badge_txt := str(spec.get("badge", ""))
-		var desc_txt := str(spec.get("description", ""))
+		var logo_path := str(spec.get("logo", ""))
 		var accent := spec.get("accent", GameUITheme.COL_PANEL_BORDER) as Color
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", GameUITheme.make_game_card_style(accent))
-		var vb := VBoxContainer.new()
-		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.add_theme_constant_override("separation", 8)
-		card.add_child(vb)
+		card.add_theme_stylebox_override("panel", GameUITheme.make_compact_game_card_style(accent))
 
-		var top_row := HBoxContainer.new()
-		top_row.add_theme_constant_override("separation", 8)
-		var name_lbl := Label.new()
-		name_lbl.text = "%s %s" % [icon, title]
-		name_lbl.custom_minimum_size = Vector2(120, 0)
-		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		name_lbl.add_theme_font_size_override("font_size", 22)
-		name_lbl.add_theme_color_override("font_color", accent)
-		top_row.add_child(name_lbl)
-
-		var help_btn := Button.new()
-		help_btn.text = "?"
-		help_btn.tooltip_text = "How to Play %s" % title
-		help_btn.custom_minimum_size = Vector2(40, 40)
-		help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
-		help_btn.pressed.connect(_on_help_pressed.bind(help_btn, gid))
-		top_row.add_child(help_btn)
-		vb.add_child(top_row)
-
-		var badge_lbl := Label.new()
-		badge_lbl.text = badge_txt
-		badge_lbl.custom_minimum_size = Vector2(140, 0)
-		badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		badge_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		badge_lbl.add_theme_font_size_override("font_size", 15)
-		badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.38))
-		vb.add_child(badge_lbl)
-
-		var desc_lbl := Label.new()
-		desc_lbl.text = desc_txt
-		desc_lbl.custom_minimum_size = Vector2(160, 0)
-		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
-		vb.add_child(desc_lbl)
+		var box := BoxContainer.new()
+		box.name = "CardBox"
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_theme_constant_override("separation", 6)
+		card.add_child(box)
 
 		var play_btn := Button.new()
-		play_btn.text = "Play %s →" % title
-		play_btn.custom_minimum_size = Vector2(180, 48)
+		play_btn.name = "PlayBtn"
+		play_btn.text = title
+		play_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		play_btn.custom_minimum_size = Vector2(220, 118)
 		play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		play_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		play_btn.add_theme_stylebox_override("normal", GameUITheme.make_primary_button_style())
+		if not logo_path.is_empty() and ResourceLoader.exists(logo_path):
+			play_btn.icon = ResourceLoader.load(logo_path) as Texture2D
+			play_btn.expand_icon = true
+			play_btn.add_theme_constant_override("icon_max_width", 108)
+		else:
+			play_btn.text = "%s %s" % [str(spec.get("icon", "")), title]
+		play_btn.add_theme_font_size_override("font_size", 36)
+		play_btn.add_theme_color_override("font_color", accent.lightened(0.25))
+		play_btn.add_theme_color_override("font_hover_color", GameUITheme.COL_TEXT)
+		play_btn.add_theme_color_override("font_focus_color", GameUITheme.COL_FOCUS)
+		play_btn.add_theme_stylebox_override("normal", GameUITheme._make_box(Color(0.16, 0.30, 0.56, 0.65), Color(0, 0, 0, 0), 0, 10, 6))
+		play_btn.add_theme_stylebox_override("hover", GameUITheme._make_box(Color(0.24, 0.42, 0.74, 0.90), accent, 2, 10, 6))
+		play_btn.add_theme_stylebox_override("focus", GameUITheme._make_box(Color(0.24, 0.42, 0.74, 0.90), GameUITheme.COL_FOCUS, 2, 10, 6))
 		play_btn.pressed.connect(_select_game_from_hub.bind(gid))
-		vb.add_child(play_btn)
+		box.add_child(play_btn)
 		_hub_play_buttons[gid] = play_btn
 
+		var help_btn := Button.new()
+		help_btn.name = "HelpBtn"
+		help_btn.text = "?"
+		help_btn.tooltip_text = "How to Play %s" % title
+		help_btn.custom_minimum_size = Vector2(44, 44)
+		help_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		help_btn.add_theme_stylebox_override("normal", GameUITheme.make_hint_button_style())
+		help_btn.pressed.connect(_on_help_pressed.bind(help_btn, gid))
+		box.add_child(help_btn)
+
 		game_cards_grid.add_child(card)
+	var vp := get_viewport()
+	if vp != null:
+		var s := vp.get_visible_rect().size
+		_update_hub_cards_layout(s.x, s.y)
 
 
 func _select_game_from_hub(game_id: String) -> void:
@@ -1493,7 +1546,8 @@ func _mount_board_for_game(gid: String) -> void:
 	mini_game_mount.visible = is_instance_valid(_active_board)
 
 
-func _on_board_submit_requested(_payload: String) -> void:
+func _on_board_submit_requested(payload: String) -> void:
+	_pending_collocation_choice = payload.strip_edges()
 	_on_check_pressed()
 
 
@@ -1523,6 +1577,10 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_is_boss_round = is_boss
 	_round_active = true
 	_showing_conn_banner = false
+	_pending_collocation_choice = ""
+	_round_had_miss = false
+	if is_instance_valid(_remediation_overlay):
+		_remediation_overlay.hide()
 	_clear_fireworks()
 	_lockout_left = 0.0
 
@@ -1539,6 +1597,8 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	timer_hbox.show()
 	clear_button.visible = mod.shows_clear_button()
 	hint_button.visible = mod.shows_hint_button()
+	hint_button.text = mod.get_hint_button_text()
+	check_button.visible = mod.shows_submit_button()
 	check_button.text = mod.get_submit_button_text()
 	feedback_side.hide()
 	next_word_button.hide()
@@ -1641,6 +1701,8 @@ func _on_check_pressed() -> void:
 		if is_instance_valid(_active_board):
 			_active_board.clear_input()
 		return
+	if mod.get_id() == "collocations":
+		_pending_collocation_choice = guess
 	MatchSession.submit_guess(guess)
 
 
@@ -1944,6 +2006,9 @@ func _on_play_again_pressed() -> void:
 
 
 func _on_mp_rematch_requested(host_name: String, inv_settings: Dictionary) -> void:
+	if _remediation_overlay != null and _remediation_overlay.visible:
+		_queued_rematch_invite = {"host_name": host_name, "settings": inv_settings.duplicate(true)}
+		return
 	rematch_invite_body.text = "%s wants to play again!\nRules: %s" % [host_name, MatchSession.format_settings_summary(inv_settings)]
 	rematch_confirm_overlay.show()
 	var fallback_btn: Control = play_again_button if play_again_button.visible else change_filters_button
@@ -2036,6 +2101,7 @@ func _on_change_filters_pressed() -> void:
 
 func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Dictionary, scrambled: Array, is_boss: bool, settings: Dictionary) -> void:
 	var is_mp := MatchSession.is_mp_active
+	_mp_round_missed_choice = ""
 	if is_mp:
 		_is_endless_mode = false
 	else:
@@ -2044,6 +2110,10 @@ func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Di
 		_solo_grid_total_words = 0
 		_is_mp_reconnecting = false
 		_session_history.clear()
+		_mp_personal_missed.clear()
+		_queued_rematch_invite.clear()
+		if is_instance_valid(_remediation_overlay):
+			_remediation_overlay.hide()
 		_clear_summary_cards()
 		_score = 0
 		_streak = 0
@@ -2093,27 +2163,69 @@ func _on_session_manual_hint_revealed(slot_index: int, letter: String) -> void:
 	_update_hint_button_state()
 
 
-func _on_session_player_penalized(peer_id: int, _hearts_left: int, lockout_sec: float) -> void:
+func _on_session_player_penalized(peer_id: int, attempts_or_hearts: int, lockout_sec: float) -> void:
 	var my_id := MatchSession.get_local_peer_id()
 	if peer_id == my_id:
 		_streak = 0
 		_refresh_hud_counters()
 		Platform.trigger_haptic(&"error")
 		_play_sfx(&"wrong")
-		_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
-		check_button.disabled = true
-		var mod := _get_current_module()
-		if mod.clears_input_on_penalty() and is_instance_valid(_active_board):
-			_active_board.clear_input()
-		var reason_txt := MatchSession.get_last_penalty_reason()
-		if reason_txt.is_empty():
-			reason_txt = "Wrong!"
-		status_banner_label.text = "%s Wait %.1fs..." % [reason_txt, _lockout_left]
-		status_banner_label.show()
-		if is_instance_valid(_active_board) and not _has_open_modal():
-			_active_board.focus_typing_control()
+		var gid := _get_current_game_id()
+		if gid == "collocations" and is_instance_valid(_active_board) and _active_board is CollocationsBoard:
+			_round_had_miss = true
+			var cb := _active_board as CollocationsBoard
+			var wrong_pick := _pending_collocation_choice if not _pending_collocation_choice.is_empty() else cb.get_submission_payload()
+			_pending_collocation_choice = ""
+			if not wrong_pick.is_empty():
+				cb.mark_wrong_choice(wrong_pick)
+			if MatchSession.is_solo_active():
+				if attempts_or_hearts > 0:
+					MatchSession.set_solo_paused(true)
+					if is_instance_valid(_remediation_overlay):
+						_remediation_overlay.show_single_remediation(_current_entry, wrong_pick, SOLO_REMEDIATION_COOLDOWN_SEC)
+						_modal_focus.push(&"remediation", _remediation_overlay.get_action_button())
+					_update_hint_button_state()
+					return
+				cb.set_eliminated()
+				return
+			if not wrong_pick.is_empty():
+				_mp_round_missed_choice = wrong_pick
+			_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
+			if attempts_or_hearts <= 0:
+				cb.set_eliminated()
+				status_banner_label.text = "Wrong twice — watching others finish this round!"
+			else:
+				cb.set_locked_out(_lockout_left)
+				status_banner_label.text = "Wrong! Locked %.1fs (1 try left)" % _lockout_left
+			status_banner_label.show()
+		else:
+			_lockout_left = lockout_sec if lockout_sec > 0.0 else LOCKOUT_SECONDS
+			check_button.disabled = true
+			var mod := _get_current_module()
+			if mod.clears_input_on_penalty() and is_instance_valid(_active_board):
+				_active_board.clear_input()
+			var reason_txt := MatchSession.get_last_penalty_reason()
+			if reason_txt.is_empty():
+				reason_txt = "Wrong!"
+			status_banner_label.text = "%s Wait %.1fs..." % [reason_txt, _lockout_left]
+			status_banner_label.show()
+			if is_instance_valid(_active_board) and not _has_open_modal():
+				_active_board.focus_typing_control()
 	if MatchSession.is_mp_active:
 		_refresh_mp_strip()
+
+
+func _on_solo_remediation_dismissed() -> void:
+	if _modal_focus != null:
+		_modal_focus.pop(&"remediation", null, false)
+	if not _round_active:
+		return
+	MatchSession.set_solo_paused(false)
+	_update_hint_button_state()
+	if is_instance_valid(_active_board) and not _has_open_modal():
+		_active_board.focus_initial_control()
+	status_banner_label.text = "Attempt 2 of 2 — try the natural partner now!"
+	status_banner_label.show()
 
 
 func _on_session_game_event_received(event: Dictionary) -> void:
@@ -2151,8 +2263,14 @@ func _on_session_round_finished(winner_id: int, winner_name: String, points_awar
 	_score = int(scores.get(my_id, _score))
 	_streak = int(streaks.get(my_id, 0))
 	_best_streak = maxi(_best_streak, _streak)
-	Platform.profile.record_word_result(str(word_entry.get("id", "")), i_won)
+	Platform.profile.record_word_result(str(word_entry.get("id", "")), i_won and not _round_had_miss)
 	var rgid := _get_current_game_id({}, word_entry)
+	if is_mp and rgid == "collocations" and not _mp_round_missed_choice.is_empty() and winner_id > 0 and not i_won and not bool(word_entry.get("repeat_scheduled", false)):
+		var miss_copy := word_entry.duplicate(true)
+		miss_copy["chosen_wrong"] = _mp_round_missed_choice
+		_mp_personal_missed.append(miss_copy)
+	_mp_round_missed_choice = ""
+	_pending_collocation_choice = ""
 	var rmod := GameRegistry.get_module(rgid)
 	var b_stats: Variant = word_entry.get("board_stats", {})
 	var my_board_words: Array[String] = []
@@ -2302,7 +2420,22 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	rewards_label.hide()
 	_populate_summary_words(final_players)
 	play_again_button.visible = MatchSession.is_authority_host()
+	if not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+		_remediation_overlay.show_post_match_queue(_mp_personal_missed, MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC)
+		_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
+		return
 	_show_screen(&"summary")
+
+
+func _on_mp_remediation_queue_finished() -> void:
+	if _modal_focus != null:
+		_modal_focus.pop(&"post_match_remediation", null, false)
+	_mp_personal_missed.clear()
+	_show_screen(&"summary")
+	if not _queued_rematch_invite.is_empty():
+		var inv := _queued_rematch_invite.duplicate(true)
+		_queued_rematch_invite.clear()
+		_on_mp_rematch_requested(str(inv.get("host_name", "Host")), inv.get("settings", {}) as Dictionary)
 
 
 func _on_mp_session_aborted(reason: String) -> void:
@@ -2320,6 +2453,10 @@ func _on_mp_session_aborted(reason: String) -> void:
 		settings_panel.hide()
 	if is_instance_valid(word_book_panel):
 		word_book_panel.hide()
+	if is_instance_valid(_remediation_overlay):
+		_remediation_overlay.hide()
+	_mp_personal_missed.clear()
+	_queued_rematch_invite.clear()
 	if _modal_focus != null:
 		_modal_focus.clear_all()
 	_round_active = false

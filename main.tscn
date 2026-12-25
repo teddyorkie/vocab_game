@@ -69,11 +69,11 @@ size_flags_horizontal = 3
 
 [node name="HubVBox" type="VBoxContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView" unique_id=370338331]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 8
 
 [node name="HubHeaderHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338332]
 layout_mode = 2
-theme_override_constants/h_separation = 12
+theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 6
 
 [node name="HubTitleLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox/HubHeaderHBox" unique_id=370338333]
@@ -81,7 +81,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 28
 text = "WordSpark Arcade"
 autowrap_mode = 3
 
@@ -136,9 +136,9 @@ autowrap_mode = 3
 [node name="GameCardsGrid" type="GridContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338335]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/h_separation = 14
-theme_override_constants/v_separation = 14
-columns = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+columns = 3
 
 [node name="HubJoinBtn" type="Button" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/HubView/HubVBox" unique_id=370338336]
 unique_name_in_owner = true

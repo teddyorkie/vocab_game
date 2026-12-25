@@ -7,6 +7,7 @@ const CEFR_ITEMS: Array[String] = ["All", "A1", "A2", "B1", "B2", "C1", "C2"]
 const SPEC := {
 	"id": "anagram",
 	"icon": "🔤",
+	"logo": "res://assets/logos/anagram.png",
 	"title": "Word Anagram",
 	"badge": "A1–C2 • Tile Scramble",
 	"description": "Unscramble colorful letter tiles against the clock. Spot 2 extra decoy letters on Boss Rounds!",

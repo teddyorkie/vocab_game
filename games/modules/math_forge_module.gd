@@ -5,6 +5,7 @@ extends GameModule
 const SPEC := {
 	"id": "math_forge",
 	"icon": "🧮",
+	"logo": "res://assets/logos/math_forge.png",
 	"title": "Math Forge",
 	"badge": "24 & Countdown • Arithmetic",
 	"description": "Combine number tiles with + − × ÷ ( ) to hit the exact target number before your family does!",

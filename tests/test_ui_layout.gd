@@ -44,8 +44,12 @@ func _initialize() -> void:
 			failed += 1
 			push_error("ScrollWrap must use SCROLL_MODE_RESERVE to prevent width-wrap oscillation at %s" % size)
 
-		# Check HubView & SetupView bounds & focus
+		# Check HubView & SetupView bounds, focus & zero vertical scrollbar on Hub
 		failed += _check_viewport_ui(vp, ui, size, "HubView")
+		var hub_vbar: VScrollBar = (ui.scroll_wrap as ScrollContainer).get_v_scroll_bar()
+		if hub_vbar != null and hub_vbar.max_value > hub_vbar.page + 2.0:
+			failed += 1
+			push_error("[HubView] needs scrolling at %s (max=%.1f > page=%.1f)" % [size, hub_vbar.max_value, hub_vbar.page])
 		ui._select_game_from_hub("anagram")
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "SetupView")
@@ -125,8 +129,8 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
-		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, and Family Medley across Setup, Board, Feedback, and 1-page Guides
-		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "family_medley"]:
+		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, Collocations, and Family Medley across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]:
 			ui._on_back_to_hub_pressed()
 			ui._select_game_from_hub(gid)
 			await process_frame
@@ -143,6 +147,12 @@ func _initialize() -> void:
 				pboard._finish_watch_phase(pboard._watch_token)
 				await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
+			if gid == "collocations" and ui._active_board is CollocationsBoard:
+				ui._remediation_overlay.show_single_remediation(ui._current_entry, "wrong", 3.0)
+				await process_frame
+				failed += _check_viewport_ui(vp, ui, size, "CollocationsRemediation")
+				ui._remediation_overlay.hide()
+				await process_frame
 			ui._on_skip_pressed()
 			await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
