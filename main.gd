@@ -150,7 +150,6 @@ var _last_font_scale := 0.0
 
 # Active round UI state
 var _round_active := false
-var _is_boss_round := false
 var _current_entry: Dictionary = {}
 var _time_left := 20.0
 var _total_time := 20.0
@@ -1438,12 +1437,17 @@ func _on_copy_code_pressed() -> void:
 		lobby_status_label.text = "Copied room code: %s" % MatchSession.current_room_code
 
 
+func _parse_and_sync_join_target(raw_text: String) -> Dictionary:
+	var parsed := RelayDirectory.parse_join_target(raw_text)
+	if bool(parsed.get("was_deep_link", false)):
+		join_code_edit.text = str(parsed.get("target", ""))
+	return parsed
+
+
 func _on_join_code_changed(raw_text: String) -> void:
 	if _play_mode != PlayMode.JOIN_MP:
 		return
-	var parsed := MatchSession.parse_join_target(raw_text)
-	if bool(parsed.get("was_deep_link", false)):
-		join_code_edit.text = str(parsed.get("target", ""))
+	var parsed := _parse_and_sync_join_target(raw_text)
 	var mode_id := transport_option.get_item_id(transport_option.selected)
 	if mode_id != MatchSession.TransportMode.ONLINE_RELAY:
 		return
@@ -1457,9 +1461,7 @@ func _on_join_code_changed(raw_text: String) -> void:
 
 
 func _on_check_room_pressed() -> void:
-	var parsed := MatchSession.parse_join_target(join_code_edit.text)
-	if bool(parsed.get("was_deep_link", false)):
-		join_code_edit.text = str(parsed.get("target", ""))
+	var parsed := _parse_and_sync_join_target(join_code_edit.text)
 	var code := str(parsed.get("code", ""))
 	if code.length() < 4:
 		lobby_status_label.text = "Enter a valid relay room code to preview."
@@ -1619,7 +1621,6 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_current_entry = entry.duplicate(true)
 	if not scrambled.is_empty():
 		_current_entry["scrambled"] = scrambled
-	_is_boss_round = is_boss
 	_round_active = true
 	_showing_conn_banner = false
 	_round_had_miss = false
@@ -1859,7 +1860,8 @@ func show_summary(summary_data: Dictionary = {}, open_screen: bool = true) -> vo
 				sw_arr.size(),
 				solved_txt,
 			])
-		var winner_label := str(final_players.get(best_pid, {}).get("name", "Winner"))
+		var winner_rec: Dictionary = final_players.get(best_pid, final_players.get(str(best_pid), {})) as Dictionary
+		var winner_label := str(winner_rec.get("name", "Winner"))
 		var reason := str(data.get("reason", ""))
 		summary_title_label.text = "%s Wins! (%s)" % [winner_label, reason]
 		final_score_label.text = "Your Final Score: %d pts" % score_val

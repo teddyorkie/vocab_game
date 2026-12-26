@@ -316,10 +316,6 @@ func get_session_summary() -> Dictionary:
 	}
 
 
-static func parse_join_target(raw_text: String) -> Dictionary:
-	return RelayDirectory.parse_join_target(raw_text)
-
-
 func _reset_session_summary() -> void:
 	_round_history.clear()
 	_solved_count = 0
@@ -327,6 +323,41 @@ func _reset_session_summary() -> void:
 	_solved_cefrs.clear()
 	_multi_claim_words = 0
 	_last_match_end_reason = ""
+
+
+func _recompute_summary_metrics_from_history(viewer_id: int) -> void:
+	_solved_count = 0
+	_solved_boss = false
+	_solved_cefrs.clear()
+	_multi_claim_words = 0
+	for i: int in range(_round_history.size()):
+		var item: Dictionary = _round_history[i]
+		var resolved_gid := str(item.get("round_game_id", GameRegistry.resolve_round_game_id(host_settings, item)))
+		var rmod := GameRegistry.get_module(resolved_gid)
+		var b_stats: Variant = item.get("board_stats", {})
+		var my_board_words: Array[String] = []
+		var my_board_pts := 0
+		if rmod.uses_multi_claim() and b_stats is Dictionary and not (b_stats as Dictionary).is_empty():
+			var my_stat_v: Variant = (b_stats as Dictionary).get(viewer_id, (b_stats as Dictionary).get(str(viewer_id), {}))
+			if my_stat_v is Dictionary:
+				var my_bw: Variant = (my_stat_v as Dictionary).get("words", [])
+				if my_bw is Array:
+					for w: Variant in (my_bw as Array):
+						my_board_words.append(str(w))
+				my_board_pts = int((my_stat_v as Dictionary).get("points", 0))
+			_multi_claim_words += my_board_words.size()
+		item["board_words"] = my_board_words
+		item["board_points"] = my_board_pts
+		if rmod.uses_multi_claim() and not is_mp_active:
+			item["points"] = my_board_pts
+		var win_id := int(item.get("winner_id", 0))
+		if win_id == viewer_id and win_id > 0:
+			_solved_count += 1
+			if bool(item.get("is_boss", false)):
+				_solved_boss = true
+			var cefr_val := str(item.get("cefr", ""))
+			if not cefr_val.is_empty() and not _solved_cefrs.has(cefr_val):
+				_solved_cefrs.append(cefr_val)
 
 
 func _record_finished_round_summary(winner_id: int, winner_name: String, points: int, round_entry: Dictionary, was_boss: bool) -> void:
@@ -897,7 +928,7 @@ func _broadcast_round_finished(winner_id: int, winner_name: String, points: int,
 			var missed_pid := int(missed_pid_v)
 			if missed_pid != winner_id:
 				var missed_item := _active_word_entry.duplicate(true)
-				missed_item["wrong_choice"] = str(_round_missed_choice_by_peer[missed_pid_v])
+				missed_item["chosen_wrong"] = str(_round_missed_choice_by_peer[missed_pid_v])
 				if not _peer_personal_missed.has(missed_pid):
 					_peer_personal_missed[missed_pid] = []
 				(_peer_personal_missed[missed_pid] as Array).append(missed_item)
@@ -1252,7 +1283,8 @@ func _on_transport_peer_left(peer_id: int) -> void:
 			_finish_match("Opponent disconnected.")
 		elif _round_active and not _round_resolved:
 			var left_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
-			if left_mod.on_peer_left(_round_state, players):
+			var left_res := left_mod.on_peer_left(_round_state, players)
+			if bool(left_res.get("end_round_all_missed", false)):
 				_round_resolved = true
 				_round_active = false
 				_peer_lockout_left.clear()
@@ -1398,25 +1430,16 @@ func _handle_client_packet(payload: Dictionary) -> void:
 				_active_transport.set_round_monitor_active(false)
 			players = _normalize_players_dict(payload.get("players", {}))
 			_last_match_end_reason = str(payload.get("reason", ""))
+			var local_id := get_local_peer_id()
 			if payload.has("round_history") and payload["round_history"] is Array:
 				_round_history.clear()
 				for h_item: Variant in payload["round_history"] as Array:
 					if h_item is Dictionary:
 						_round_history.append((h_item as Dictionary).duplicate(true))
-				_solved_count = int(payload.get("solved_count", _solved_count))
-				_solved_boss = bool(payload.get("solved_boss", _solved_boss))
-				_multi_claim_words = int(payload.get("multi_claim_words", _multi_claim_words))
-				var raw_cefrs: Variant = payload.get("solved_cefrs", [])
-				if raw_cefrs is Array:
-					_solved_cefrs.clear()
-					for c_v: Variant in raw_cefrs as Array:
-						var c_s := str(c_v)
-						if not c_s.is_empty() and not _solved_cefrs.has(c_s):
-							_solved_cefrs.append(c_s)
+				_recompute_summary_metrics_from_history(local_id)
 			_local_personal_missed.clear()
 			var pm_map: Variant = payload.get("personal_missed", {})
 			if pm_map is Dictionary:
-				var local_id := get_local_peer_id()
 				var raw_list: Variant = (pm_map as Dictionary).get(local_id, (pm_map as Dictionary).get(str(local_id), []))
 				if raw_list is Array:
 					for item: Variant in raw_list as Array:

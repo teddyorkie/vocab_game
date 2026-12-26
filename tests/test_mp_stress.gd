@@ -74,7 +74,7 @@ func _initialize() -> void:
 				"pattern_spark":
 					var pboard := scene.get_active_board() as PatternSparkBoard
 					if pboard != null:
-						pboard._finish_watch_phase(pboard._watch_token)
+						pboard.skip_watch_phase_for_test()
 					lb.inject_from_peer(2, {"op": "submit_answer", "guess": str(entry.get("expected_csv", ""))})
 				"grid_hunt":
 					lb.inject_from_peer(1, {"op": "game_action", "action": {"kind": "grid_claim", "payload": "0,1,2,3"}})

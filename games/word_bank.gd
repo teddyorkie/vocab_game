@@ -400,8 +400,9 @@ static func select_session_words(bank: Array[Dictionary], cefr_filter: Variant, 
 		for entry: Dictionary in bank:
 			if not (cefr_all or cefr_list.has(str(entry.get("cefr", "")))):
 				continue
-			var rec: Dictionary = mastery_map.get(str(entry.get("id", "")), {})
-			if int(rec.get("missed", 0)) > int(rec.get("solved", 0)) or int(rec.get("missed", 0)) > 0:
+			var wid := str(entry.get("id", ""))
+			var rec: Dictionary = mastery_map.get(wid, {})
+			if is_entry_needs_review(mastery_map, wid) or int(rec.get("missed", 0)) > 0:
 				missed_pool.append(entry)
 		missed_pool = _prioritize_non_recent(missed_pool, recent_ids, rng)
 		var chosen_rev: Array[Dictionary] = []

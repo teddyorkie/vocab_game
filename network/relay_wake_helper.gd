@@ -23,6 +23,7 @@ var _connect_elapsed := 0.0
 var _total_elapsed := 0.0
 var _retry_wait := 0.0
 var _wake_sent := false
+var _host_node: Node = null
 
 
 static func normalize_relay_url(raw: String) -> String:
@@ -217,9 +218,6 @@ func close() -> void:
 	_total_elapsed = 0.0
 	_retry_wait = 0.0
 	_wake_sent = false
-
-
-var _host_node: Node = null
 
 
 func _schedule_wake_retry() -> Dictionary:

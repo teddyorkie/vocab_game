@@ -515,10 +515,10 @@ func test_deep_link_parser() -> bool:
 	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://join?code=k9x4m2")), "K9X4M2", "parses basic deep link code")
 	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://join?mode=relay&code=ab12cd&v=2")), "AB12CD", "parses deep link code with multiple params")
 	assert_eq(str(platform.call("parse_join_code_from_url", "vocabgame://home")), "", "empty when deep link lacks code")
-	var dl_parsed: Dictionary = mp_s.call("parse_join_target", "vocabgame://join?code=k9x4m2")
+	var dl_parsed: Dictionary = RelayDirectory.parse_join_target("vocabgame://join?code=k9x4m2")
 	assert_true(bool(dl_parsed.get("was_deep_link", false)) and bool(dl_parsed.get("is_relay_code", false)), "parse_join_target detects deep-linked relay code")
 	assert_eq(str(dl_parsed.get("target", "")), "K9X4M2", "parse_join_target extracts uppercase target code")
-	var lan_parsed: Dictionary = mp_s.call("parse_join_target", "192.168.1.50:7000")
+	var lan_parsed: Dictionary = RelayDirectory.parse_join_target("192.168.1.50:7000")
 	assert_true(not bool(lan_parsed.get("is_relay_code", true)) and bool(lan_parsed.get("is_lan_target", false)), "parse_join_target distinguishes LAN IP:port from relay code")
 	return true
 
@@ -602,6 +602,17 @@ func test_mp_ui_constraints() -> bool:
 	mp_session.check_relay_availability("wss://coldstart.example.com")
 	await process_frame
 	assert_true(str(dir_events["woke_msg"]).contains("waking up"), "Remote cold-start failure emits waking status")
+
+	# Advancing past 35s cold-start window triggers unreachable timeout on both probe_relay and query_room_info
+	var relay_dir := mp_session.get_node("RelayDirectory") as RelayDirectory
+	for _step: int in range(25):
+		relay_dir._process(3.5)
+	assert_true(not bool(dir_events["avail_ok"]), "Remote probe_relay unreachable timeout emits available=false")
+	dir_events["room_info"] = {"found": true}
+	mp_session.query_room_info("UNRCH1", "wss://coldstart.example.com")
+	for _step2: int in range(25):
+		relay_dir._process(3.5)
+	assert_true(not bool((dir_events["room_info"] as Dictionary).get("found", true)), "Remote query_room_info unreachable timeout emits found=false")
 
 	mp_session.leave_room()
 	mp_session.relay_availability_checked.disconnect(on_avail)
@@ -1403,12 +1414,12 @@ func test_math_forge_solver_and_game() -> bool:
 	var mp_session_mf: Node = root.get_node("MatchSession")
 	mp_session_mf.call("start_solo_match", mf_q, scene.gather_settings())
 	var board := scene.get_active_board() as MathForgeBoard
-	assert_eq(board._num_tiles.size(), 5, "MathForgeBoard renders all 5 number chips")
-	board._on_number_tile_pressed(0) # 25
-	board._on_op_pressed("*", "×")
-	board._on_number_tile_pressed(1) # 4
-	board._on_op_pressed("*", "×")
-	board._on_number_tile_pressed(3) # 3
+	assert_eq(board.get_number_tile_count(), 5, "MathForgeBoard renders all 5 number chips")
+	board.press_number_tile(0) # 25
+	board.press_operator("*", "×")
+	board.press_number_tile(1) # 4
+	board.press_operator("*", "×")
+	board.press_number_tile(3) # 3
 	assert_eq(board.get_submission_payload(), "25 * 4 * 3", "MathForgeBoard builds exact spaced expression")
 	scene.trigger_hint()
 	assert_true(scene.hint_button.disabled and scene.status_banner_label.visible, "Math Forge 1-click Solo Hint shows opening step and disables Hint")
@@ -1444,14 +1455,14 @@ func test_pattern_spark_sequence_and_game() -> bool:
 	var mp_session_ps: Node = root.get_node("MatchSession")
 	mp_session_ps.call("start_solo_match", ps_q, scene.gather_settings())
 	var pboard := scene.get_active_board() as PatternSparkBoard
-	pboard._finish_watch_phase(pboard._watch_token)
+	pboard.skip_watch_phase_for_test()
 	var t_before_ps := float(mp_session_ps.call("get_round_time_left"))
 	mp_session_ps.call("tick", 0.5)
 	assert_true(float(mp_session_ps.call("get_round_time_left")) < t_before_ps, "Finishing watch phase unpauses sprint countdown")
 	scene.trigger_hint()
 	assert_true(scene.hint_button.disabled and scene.status_banner_label.text.contains("★"), "Pattern Spark Solo Hint highlights first expected Boss reverse pad (★)")
 	for pad_i: int in [3, 1, 2, 0]:
-		pboard._on_pad_pressed(pad_i)
+		pboard.tap_pad(pad_i)
 	assert_true(not scene.is_round_active() and int(mp_session_ps.call("get_local_score")) > 0 and scene.feedback_side.visible, "Completing Pattern Spark taps auto-submits and scores Boss 2x")
 
 	scene.queue_free()
@@ -1554,7 +1565,7 @@ func test_polish_kb_and_family_medley() -> bool:
 		ke.unicode = kev_info[1]
 		assert_true(mboard.handle_key_input(ke), "MathForgeBoard handles keycode %d" % kev_info[0])
 	assert_eq(mboard.get_submission_payload(), "25 * 4", "MathForge keyboard prefix buffer resolves 2 + 5 -> 25 * 4")
-	assert_true(not mboard._preview_lbl.text.contains("Ready to Check"), "Math Forge preview no longer shows Ready to Check")
+	assert_true(not mboard.get_preview_text().contains("Ready to Check"), "Math Forge preview no longer shows Ready to Check")
 	scene.submit_answer()
 	assert_eq(scene.next_word_button.text, "Next Target →", "Math Forge feedback button says Next Target")
 
@@ -1565,13 +1576,13 @@ func test_polish_kb_and_family_medley() -> bool:
 	var ps_pol_q: Array[Dictionary] = [ps_entry, ps_entry]
 	mp_s.call("start_solo_match", ps_pol_q, {"game_type": "pattern_spark", "session_length": 5, "timer_seconds": 15})
 	var pboard := scene.get_active_board() as PatternSparkBoard
-	pboard._finish_watch_phase(pboard._watch_token)
+	pboard.skip_watch_phase_for_test()
 	var exp_ps := PatternSparkLogic.expected_sequence(ps_entry)
-	assert_eq(pboard._pad_btns[0].get_theme_color("font_color"), PatternSparkLogic.PAD_INK, "Pattern pads use crisp dark ink")
-	pboard._on_pad_pressed(exp_ps[0])
-	assert_true(pboard._progress_lbl.text.contains("[color=#"), "Pattern selected dots match tile hex color")
+	assert_eq(pboard.get_pad_buttons()[0].get_theme_color("font_color"), PatternSparkLogic.PAD_INK, "Pattern pads use crisp dark ink")
+	pboard.tap_pad(exp_ps[0])
+	assert_true(pboard.get_progress_text().contains("[color=#"), "Pattern selected dots match tile hex color")
 	for idx_p: int in range(1, exp_ps.size()):
-		pboard._on_pad_pressed(exp_ps[idx_p])
+		pboard.tap_pad(exp_ps[idx_p])
 	assert_true(scene.example_rich_label.text.contains("[color=#"), "Pattern feedback sequence renders in tile colors")
 	assert_eq(scene.next_word_button.text, "Next Pattern →", "Pattern Spark feedback button says Next Pattern")
 
@@ -2216,8 +2227,11 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 		lb.inject_from_peer(2, {"op": "submit_answer", "guess": str((q_after[ri] as Dictionary).get("word", ""))})
 	mp_s.call("advance_to_next_round")
 	await process_frame
-	assert_eq((mp_s.call("get_local_personal_missed") as Array).size(), 1, "MatchSession records Host personal miss across solved round")
+	var personal_missed_arr: Array = mp_s.call("get_local_personal_missed")
+	assert_eq(personal_missed_arr.size(), 1, "MatchSession records Host personal miss across solved round")
+	assert_eq(str((personal_missed_arr[0] as Dictionary).get("chosen_wrong", "")), r1_wrong, "Personal miss preserves chosen_wrong for RemediationOverlay")
 	assert_true(rem_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
+	assert_true(_collect_label_text(rem_overlay).contains(r1_wrong), "Post-Match Remediation renders the player's wrong choice")
 	assert_true(not scene.summary_view.visible, "Summary waits for Post-Match Remediation")
 	assert_true(rem_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
 	mp_s.rematch_requested.emit("Dad", col_settings)
@@ -2231,6 +2245,40 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 
 	mp_s.call("leave_room")
 	lb.queue_free()
+
+	# 6. MP Guest MatchSession recomputes personal summary metrics from round_history instead of overwriting with Host stats
+	var MatchSessionScript: GDScript = load("res://network/match_session.gd")
+	var guest_s: Node = MatchSessionScript.new()
+	root.add_child(guest_s)
+	var guest_lb := LoopbackMatchTransport.new()
+	root.add_child(guest_lb)
+	guest_s.call("join_with_transport", guest_lb, "Kid", "GUEST1", {"peer_id": 2})
+	guest_lb.packet_received.emit(1, {
+		"op": "match_ended",
+		"reason": "Session complete!",
+		"scores": {1: 200, 2: 120},
+		"streaks": {1: 1, 2: 1},
+		"hearts": {1: 3, 2: 3},
+		"players": {
+			1: {"name": "Dad", "score": 200, "best_streak": 1, "solved_words": ["ALPHA"]},
+			2: {"name": "Kid", "score": 120, "best_streak": 1, "solved_words": ["BETA"]},
+		},
+		"round_history": [
+			{"word": "ALPHA", "cefr": "C1", "solved": true, "winner_id": 1, "is_boss": true, "round_game_id": "anagram"},
+			{"word": "BETA", "cefr": "A1", "solved": true, "winner_id": 2, "is_boss": false, "round_game_id": "anagram"},
+		],
+		"solved_count": 1,
+		"solved_boss": true,
+		"solved_cefrs": ["C1"],
+		"multi_claim_words": 0,
+	})
+	var g_sum: Dictionary = guest_s.call("get_session_summary")
+	assert_eq(int(g_sum.get("solved_count", -1)), 1, "Guest summary computes own solved_count")
+	assert_true(not bool(g_sum.get("solved_boss", true)), "Guest summary does not inherit Host solved_boss")
+	assert_eq(g_sum.get("solved_cefrs", []), ["A1"], "Guest summary computes own solved_cefrs instead of Host's")
+	guest_s.call("leave_room")
+	guest_s.queue_free()
+	guest_lb.queue_free()
 	scene.queue_free()
 	await process_frame
 	return true

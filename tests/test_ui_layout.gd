@@ -154,7 +154,7 @@ func _initialize() -> void:
 			await process_frame
 			if ui.get_active_board() is PatternSparkBoard:
 				var pboard := ui.get_active_board() as PatternSparkBoard
-				pboard._finish_watch_phase(pboard._watch_token)
+				pboard.skip_watch_phase_for_test()
 				await process_frame
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
 			if gid == "collocations" and ui.get_active_board() is CollocationsBoard:

@@ -156,7 +156,7 @@ static func generate_medley_queue(
 		if needed > 0:
 			word_pools[w_id] = selector_bank.select_words(
 				w_id,
-				maxi(needed * 2, needed),
+				needed,
 				word_settings[w_id] as Dictionary,
 				mastery_map,
 				is_endless,
