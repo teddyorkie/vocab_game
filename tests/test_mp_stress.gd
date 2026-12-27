@@ -54,7 +54,7 @@ func _initialize() -> void:
 			"timer_seconds": int(GameRegistry.get_spec(gid).get("default_timer", 20)),
 			"auto_assist_mode": "random",
 		}
-		var queue: Array[Dictionary] = scene._build_queue_for_settings(settings, ROUNDS_PER_MATCH, false, 0)
+		var queue: Array[Dictionary] = scene.build_queue_for_settings(settings, ROUNDS_PER_MATCH, false, 0)
 		mp_session.call("start_match", queue, settings)
 		await process_frame
 
@@ -72,9 +72,9 @@ func _initialize() -> void:
 				"math_forge":
 					lb.inject_from_peer(2, {"op": "submit_answer", "guess": str(entry.get("solution", ""))})
 				"pattern_spark":
-					var pboard := scene._active_board as PatternSparkBoard
+					var pboard := scene.get_active_board() as PatternSparkBoard
 					if pboard != null:
-						pboard._finish_watch_phase(pboard._watch_token)
+						pboard.skip_watch_phase_for_test()
 					lb.inject_from_peer(2, {"op": "submit_answer", "guess": str(entry.get("expected_csv", ""))})
 				"grid_hunt":
 					lb.inject_from_peer(1, {"op": "game_action", "action": {"kind": "grid_claim", "payload": "0,1,2,3"}})

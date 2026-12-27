@@ -180,6 +180,18 @@ func get_round_feedback_hold_sec(_winner_id: int, _reason: String, _round_entry:
 	return 3.5
 
 
+func should_schedule_repeat_round(_winner_id: int, _reason: String, _is_solo: bool, _round_entry: Dictionary) -> bool:
+	return false
+
+
+func build_repeat_round(_entry: Dictionary) -> Dictionary:
+	return {}
+
+
+func on_peer_left(_round_state: Dictionary, _players: Dictionary) -> Dictionary:
+	return {}
+
+
 func resolve_timeout(_entry: Dictionary, _players: Dictionary, _peer_best_attempts: Dictionary, _round_state: Dictionary, _is_boss: bool) -> Dictionary:
 	return {}
 

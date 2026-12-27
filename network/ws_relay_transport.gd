@@ -2,16 +2,10 @@ class_name WsRelayTransport
 extends MatchTransport
 ## WebSocket relay MatchTransport adapter (6-char room codes across NATs, weak-link monitor, auto-reconnect).
 
-const CONNECT_TIMEOUT_SEC := 3.0
-const REMOTE_INITIAL_TRY_SEC := 4.0
-const REMOTE_WAKE_WINDOW_SEC := 35.0
-const REMOTE_RETRY_INTERVAL_SEC := 2.5
-const WS_BUFFER_BYTES := 262144
 const WEAK_LINK_SILENCE_SEC := 2.5
 const RECONNECT_RETRY_MIN_SEC := 1.2
 const RECONNECT_RETRY_MAX_SEC := 3.5
 
-var _ws: WebSocketPeer
 var _active := false
 var _connected := false
 var _is_host := false
@@ -19,14 +13,8 @@ var _pending_action := ""  # "create" | "join"
 var _pending_code := ""
 var _pending_name := "Player"
 var _pending_metadata: Dictionary = {}
-var _active_url := ""
-var _active_is_remote := false
-var _active_total_elapsed := 0.0
-var _active_retry_wait := 0.0
-var _active_wake_sent := false
 var _local_peer_id := 0
 var _room_code := ""
-var _connect_elapsed := 0.0
 
 var _allow_reconnect := false
 var _reconnecting := false
@@ -35,28 +23,17 @@ var _reconnect_peer_id := 0
 var _reconnect_code := ""
 var _reconnect_name := ""
 var _reconnect_url := ""
+var _reconnect_retry_wait := 0.0
 var _round_monitor_active := false
 var _silence_elapsed := 0.0
 var _weak_notified := false
 var _deferred_timer_sync: Dictionary = {}
 
-var _wake_helper := RelayWakeHelper.new()
+var _connector := RelayWakeHelper.new()
 
 
-static func normalize_relay_url(raw: String) -> String:
-	return RelayWakeHelper.normalize_relay_url(raw)
-
-
-static func to_http_health_url(ws_url: String) -> String:
-	return RelayWakeHelper.to_http_health_url(ws_url)
-
-
-static func is_local_url(ws_url: String) -> bool:
-	return RelayWakeHelper.is_local_url(ws_url)
-
-
-static func configure_ws_buffers(ws: WebSocketPeer) -> void:
-	RelayWakeHelper.configure_ws_buffers(ws)
+func set_socket_factory(factory: Callable) -> void:
+	_connector.set_socket_factory(factory)
 
 
 func set_round_monitor_active(active: bool) -> void:
@@ -70,98 +47,66 @@ func set_round_monitor_active(active: bool) -> void:
 func _process(delta: float) -> void:
 	if not _active:
 		return
-	if not _connected and _active_retry_wait > 0.0:
-		if _reconnecting:
-			_active_retry_wait -= delta
-			if _active_retry_wait <= 0.0:
-				_begin_reconnect_socket()
-			return
-		_active_total_elapsed += delta
-		_active_retry_wait -= delta
-		if _active_retry_wait <= 0.0:
-			if _active_total_elapsed >= REMOTE_WAKE_WINDOW_SEC:
-				close_transport()
-				transport_error.emit("Relay server not available. Can only play Solo mode.")
-				return
-			_ws = WebSocketPeer.new()
-			configure_ws_buffers(_ws)
-			var r_err := _ws.connect_to_url(_active_url)
-			if r_err != OK:
-				_ws = null
-				_active_retry_wait = REMOTE_RETRY_INTERVAL_SEC
-			else:
-				_connect_elapsed = 0.0
+	if _reconnecting and _reconnect_retry_wait > 0.0:
+		_reconnect_retry_wait -= delta
+		if _reconnect_retry_wait <= 0.0:
+			_begin_reconnect_socket()
 		return
-	if _ws == null:
-		return
-	_ws.poll()
-	if _ws == null:
-		return
-	var state := _ws.get_ready_state()
-	if state == WebSocketPeer.STATE_OPEN:
-		_connect_elapsed = 0.0
-		_active_retry_wait = 0.0
-		if not _connected:
-			_connected = true
-			_send_pending_handshake()
-		var got_any_packet := false
-		_deferred_timer_sync.clear()
-		while _active and _ws != null and _ws.get_available_packet_count() > 0:
-			got_any_packet = true
-			var raw := _ws.get_packet().get_string_from_utf8()
-			_handle_raw_message(raw)
-		if not _deferred_timer_sync.is_empty():
-			var timer_snap := _deferred_timer_sync.duplicate(true)
+
+	var res: Dictionary = _connector.poll(delta, not _reconnecting)
+	var evt := str(res.get("event", "idle"))
+	match evt:
+		"open":
+			if bool(res.get("just_opened", false)):
+				_connected = true
+				_send_pending_handshake()
+			var packets: Array = res.get("packets", []) as Array
+			var got_any_packet := not packets.is_empty()
 			_deferred_timer_sync.clear()
-			packet_received.emit(1, timer_snap)
-		if got_any_packet:
-			_silence_elapsed = 0.0
-			if _weak_notified:
-				_weak_notified = false
-				weak_connection_changed.emit(false, "")
-		elif _connected and _round_monitor_active and not _is_host and not _reconnecting:
-			_silence_elapsed += delta
-			if _silence_elapsed >= WEAK_LINK_SILENCE_SEC and not _weak_notified:
-				_weak_notified = true
-				weak_connection_changed.emit(true, "Weak connection — syncing with room...")
-	elif state == WebSocketPeer.STATE_CLOSED:
-		var was_connected := _connected
-		var code := _ws.get_close_code()
-		var reason := _ws.get_close_reason()
-		if _reconnecting or (was_connected and _allow_reconnect and not _is_host):
-			_schedule_guest_reconnect()
-		elif was_connected:
-			close_transport()
-			disconnected.emit("Relay connection closed (%d %s)." % [code, reason])
-		elif _active_is_remote and _active_total_elapsed < REMOTE_WAKE_WINDOW_SEC - 1.0:
-			_schedule_active_wake_retry()
-		else:
-			close_transport()
-			transport_error.emit("Relay server not available. Can only play Solo mode.")
-	elif not _connected:
-		_connect_elapsed += delta
-		var try_limit := REMOTE_INITIAL_TRY_SEC if (_active_is_remote and not _reconnecting) else CONNECT_TIMEOUT_SEC
-		if _reconnecting:
-			if _connect_elapsed >= try_limit:
+			for raw_v: Variant in packets:
+				if not _active:
+					break
+				_handle_raw_message(str(raw_v))
+			if not _deferred_timer_sync.is_empty():
+				var timer_snap := _deferred_timer_sync.duplicate(true)
+				_deferred_timer_sync.clear()
+				packet_received.emit(1, timer_snap)
+			if got_any_packet:
+				_silence_elapsed = 0.0
+				if _weak_notified:
+					_weak_notified = false
+					weak_connection_changed.emit(false, "")
+			elif _connected and _round_monitor_active and not _is_host and not _reconnecting:
+				_silence_elapsed += delta
+				if _silence_elapsed >= WEAK_LINK_SILENCE_SEC and not _weak_notified:
+					_weak_notified = true
+					weak_connection_changed.emit(true, "Weak connection — syncing with room...")
+		"waking":
+			connection_status_changed.emit(str(res.get("message", "")), false)
+		"closed":
+			var code := int(res.get("close_code", 0))
+			var reason := str(res.get("close_reason", ""))
+			if _reconnecting or (_connected and _allow_reconnect and not _is_host):
 				_schedule_guest_reconnect()
-			return
-		_active_total_elapsed += delta
-		if _connect_elapsed >= try_limit:
-			if _active_is_remote and _active_total_elapsed < REMOTE_WAKE_WINDOW_SEC - 1.0:
-				_schedule_active_wake_retry()
 			else:
 				close_transport()
-				transport_error.emit("Relay server not available. Can only play Solo mode.")
+				disconnected.emit("Relay connection closed (%d %s)." % [code, reason])
+		"connect_timeout":
+			if _reconnecting:
+				_schedule_guest_reconnect()
+		"unreachable":
+			if _reconnecting:
+				_schedule_guest_reconnect()
+			else:
+				close_transport()
+				transport_error.emit(str(res.get("message", "Relay server not available. Can only play Solo mode.")))
 
 
 func host_room(player_name: String, settings: Dictionary, config: Dictionary = {}) -> Error:
 	close_transport()
-	var clean_url := normalize_relay_url(str(config.get("relay_url", "")))
-	_ws = WebSocketPeer.new()
-	configure_ws_buffers(_ws)
-	var err := _ws.connect_to_url(clean_url)
+	var raw_url := str(config.get("relay_url", ""))
+	var err := _connector.begin_connect(self, raw_url, "Cloud relay")
 	if err != OK:
-		_ws = null
 		transport_error.emit("Relay server not available. Can only play Solo mode.")
 		return err
 	_active = true
@@ -170,12 +115,7 @@ func host_room(player_name: String, settings: Dictionary, config: Dictionary = {
 	_pending_action = "create"
 	_pending_name = player_name
 	_pending_metadata = settings.duplicate(true)
-	_active_url = clean_url
-	_active_is_remote = not is_local_url(clean_url)
-	_active_total_elapsed = 0.0
-	_active_retry_wait = 0.0
-	_active_wake_sent = false
-	if _active_is_remote:
+	if _connector.is_remote():
 		connection_status_changed.emit("Connecting to cloud relay (may take up to 30s if waking)...", false)
 	else:
 		connection_status_changed.emit("Checking relay server...", false)
@@ -188,12 +128,9 @@ func join_room(player_name: String, code_or_address: String, config: Dictionary 
 	if clean_code.length() < 4:
 		connection_status_changed.emit("Enter the 6-character relay room code.", false)
 		return ERR_INVALID_PARAMETER
-	var clean_url := normalize_relay_url(str(config.get("relay_url", "")))
-	_ws = WebSocketPeer.new()
-	configure_ws_buffers(_ws)
-	var err := _ws.connect_to_url(clean_url)
+	var raw_url := str(config.get("relay_url", ""))
+	var err := _connector.begin_connect(self, raw_url, "Cloud relay")
 	if err != OK:
-		_ws = null
 		transport_error.emit("Relay error: %s" % error_string(err))
 		return err
 	_active = true
@@ -202,11 +139,6 @@ func join_room(player_name: String, code_or_address: String, config: Dictionary 
 	_pending_action = "join"
 	_pending_code = clean_code
 	_pending_name = player_name
-	_active_url = clean_url
-	_active_is_remote = not is_local_url(clean_url)
-	_active_total_elapsed = 0.0
-	_active_retry_wait = 0.0
-	_active_wake_sent = false
 	connection_status_changed.emit("Joining room %s via relay..." % clean_code, false)
 	return OK
 
@@ -220,16 +152,13 @@ func update_room_metadata(metadata: Dictionary) -> void:
 func leave_gracefully() -> void:
 	_allow_reconnect = false
 	_reconnecting = false
-	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+	if _connector.is_connected_open():
 		_send_json({"type": "leave_room"})
 	close_transport()
 
 
 func close_transport() -> void:
-	_wake_helper.cancel()
-	if _ws != null and _ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
-		_ws.close()
-	_ws = null
+	_connector.close()
 	_active = false
 	_connected = false
 	_is_host = false
@@ -240,19 +169,14 @@ func close_transport() -> void:
 	_reconnect_code = ""
 	_reconnect_name = ""
 	_reconnect_url = ""
+	_reconnect_retry_wait = 0.0
 	_round_monitor_active = false
 	_silence_elapsed = 0.0
 	_weak_notified = false
 	_deferred_timer_sync.clear()
-	_active_url = ""
-	_active_is_remote = false
-	_active_total_elapsed = 0.0
-	_active_retry_wait = 0.0
-	_active_wake_sent = false
 	_local_peer_id = 0
 	_room_code = ""
 	_pending_metadata.clear()
-	_connect_elapsed = 0.0
 
 
 func is_host() -> bool:
@@ -296,11 +220,9 @@ func broadcast_from_host(payload: Dictionary, include_local: bool = true) -> voi
 
 
 func _schedule_guest_reconnect() -> void:
-	if _ws != null and _ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
-		_ws.close()
-	_ws = null
+	var saved_url := _connector.get_url()
+	_connector.close()
 	_connected = false
-	_connect_elapsed = 0.0
 	_silence_elapsed = 0.0
 	if not _reconnecting:
 		_reconnecting = true
@@ -308,9 +230,9 @@ func _schedule_guest_reconnect() -> void:
 		_reconnect_peer_id = _local_peer_id
 		_reconnect_code = _room_code if not _room_code.is_empty() else _pending_code
 		_reconnect_name = _pending_name
-		_reconnect_url = _active_url
+		_reconnect_url = saved_url
 	_reconnect_attempt += 1
-	_active_retry_wait = minf(RECONNECT_RETRY_MAX_SEC, RECONNECT_RETRY_MIN_SEC + 0.35 * float(mini(6, _reconnect_attempt - 1)))
+	_reconnect_retry_wait = minf(RECONNECT_RETRY_MAX_SEC, RECONNECT_RETRY_MIN_SEC + 0.35 * float(mini(6, _reconnect_attempt - 1)))
 	var msg := "Weak connection — trying to reconnect for the next round (attempt #%d)..." % _reconnect_attempt
 	reconnecting_changed.emit(true, msg)
 	connection_status_changed.emit(msg, false)
@@ -319,33 +241,12 @@ func _schedule_guest_reconnect() -> void:
 func _begin_reconnect_socket() -> void:
 	if not _active or not _allow_reconnect or _reconnect_url.is_empty():
 		return
-	_ws = WebSocketPeer.new()
-	configure_ws_buffers(_ws)
 	_pending_action = "join"
 	_pending_code = _reconnect_code
 	_pending_name = _reconnect_name
-	var err := _ws.connect_to_url(_reconnect_url)
+	var err := _connector.open_direct_socket(_reconnect_url)
 	if err != OK:
-		_ws = null
 		_schedule_guest_reconnect()
-	else:
-		_connect_elapsed = 0.0
-
-
-func _schedule_active_wake_retry() -> void:
-	if _ws != null and _ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
-		_ws.close()
-	_ws = null
-	_connect_elapsed = 0.0
-	_active_retry_wait = REMOTE_RETRY_INTERVAL_SEC
-	if not _active_wake_sent:
-		_active_wake_sent = true
-		_wake_helper.trigger_wakeup(self, _active_url, func() -> void:
-			if _active and not _connected and _active_retry_wait > 0.0:
-				_active_retry_wait = 0.01
-		)
-	var secs_left := maxi(1, ceili(REMOTE_WAKE_WINDOW_SEC - _active_total_elapsed))
-	connection_status_changed.emit("Cloud relay is waking up — please wait up to 30s... (%ds)" % secs_left, false)
 
 
 func _send_pending_handshake() -> void:
@@ -359,8 +260,7 @@ func _send_pending_handshake() -> void:
 
 
 func _send_json(data: Dictionary) -> void:
-	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		_ws.send_text(JSON.stringify(data))
+	_connector.send_json(data)
 
 
 func _handle_raw_message(raw: String) -> void:

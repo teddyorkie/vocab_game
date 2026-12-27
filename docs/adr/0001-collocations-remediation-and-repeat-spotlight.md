@@ -10,5 +10,6 @@ MatchSession assumes every non-grid Round has a fixed queue generated up front a
 
 ## Consequences
 
-- `MatchSession` tracks per-round player attempt counts (`_peer_attempts_left`) and dynamically inserts up to 3 non-repeating **Repeat Spotlight** rounds into `_word_queue` on unsolved `collocations` rounds.
-- Clients track `_mp_personal_missed` locally from `collocation_miss` / unsolved `round_finished` events and queue any `rematch_requested` invite until the **Post-Match Remediation** overlay finishes.
+- `GameModule` owns mode-specific attempt limits, structured penalty/remediation metadata, peer-left exhaustion checks (`on_peer_left`), and **Repeat Spotlight** eligibility/construction (`should_schedule_repeat_round`, `build_repeat_round`).
+- `MatchSession` tracks per-round player attempts (`_round_state`), schedules **Repeat Spotlight** rounds into `_word_queue` via `GameModule`, and aggregates per-**Player** `_peer_personal_missed` items emitted at match end (`get_local_personal_missed()`).
+- Clients consume uniform `MatchSession` penalty events via `ArcadeBoardBase.on_penalty()` and display the **Post-Match Remediation** overlay from `MatchSession.get_local_personal_missed()`, queuing any `rematch_requested` invite until dismissal.
