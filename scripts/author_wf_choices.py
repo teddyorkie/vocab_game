@@ -38,9 +38,6 @@ ALT_SUFFIX_BY_POS = {
     "adverb": ["ly", "ful", "ness", "able", "ive", "ed", "ing", "ment", "ous"],
 }
 
-NEG_PREFIXES = ["un", "in", "im", "dis", "ir", "il", "mis", "non"]
-
-
 def strip_neg_prefix(word: str) -> tuple[str, str]:
     for pref in ("dis", "mis", "non", "un", "in", "im", "ir", "il"):
         if word.startswith(pref) and len(word) - len(pref) >= 4:
@@ -76,8 +73,8 @@ def add_suffix_clean(base: str, suffix: str) -> str:
     if not b or not s:
         return ""
     if s.startswith(("a", "e", "i", "o", "u")) and b.endswith("e") and len(b) > 3:
-        if s not in ("able", "age") or b.endswith(("ce", "ge")):
-            return b + s if b.endswith(("ce", "ge")) and s == "able" else b[:-1] + s
+        if b.endswith(("ce", "ge")) and s == "able":
+            return b + s
         return b[:-1] + s
     if b.endswith("y") and s not in ("ing", "ish", "ist") and len(b) > 2 and b[-2] not in "aeiou":
         return b[:-1] + "i" + s
@@ -85,6 +82,8 @@ def add_suffix_clean(base: str, suffix: str) -> str:
         return b[:-1] + "sion"
     if b.endswith("t") and s == "tion":
         return b + "ion"
+    if b.endswith("ate") and s == "tion":
+        return b[:-1] + "ion"
     if b.endswith("e") and s == "tion":
         return b[:-1] + "ation"
     if b.endswith("e") and s == "ly":
@@ -119,7 +118,6 @@ def generate_candidates(entry: dict[str, Any]) -> list[str]:
     # 1. If genuinely negative, include at most 1 positive root core first (great ESL trap)
     if is_neg and pref and word_core != word:
         cands.append(word_core)
-        # Plus one alternative negative prefix swap
         alt_pref = "in" if pref == "un" else ("un" if pref in ("in", "im", "dis", "ir", "il") else "dis")
         cands.append(alt_pref + word_core)
 
@@ -130,13 +128,14 @@ def generate_candidates(entry: dict[str, Any]) -> list[str]:
         if is_neg and pref:
             cands.append(pref + variant)
 
-    # 3. Direct suffix swap on word core (never corrupting root start)
-    for suf in COMMON_SUFFIXES:
-        if word_core.endswith(suf) and len(word_core) - len(suf) >= 3:
-            root = word_core[: -len(suf)]
-            for alt in ("able", "ful", "less", "ment", "ness", "tion", "ive", "ous", "ly", "ing", "ed", "er"):
-                cands.append(add_suffix_clean(root, alt))
-            break
+    # 3. Direct suffix swap on word core (only when word_core is a single non-hyphenated token)
+    if "-" not in word_core:
+        for suf in COMMON_SUFFIXES:
+            if word_core.endswith(suf) and len(word_core) - len(suf) >= 3:
+                root = word_core[: -len(suf)]
+                for alt in ("able", "ful", "less", "ment", "ness", "tion", "ive", "ous", "ly", "ing", "ed", "er"):
+                    cands.append(add_suffix_clean(root, alt))
+                break
 
     # 4. Bare stem & basic inflections as fallbacks
     cands.extend([
@@ -157,7 +156,6 @@ def generate_candidates(entry: dict[str, Any]) -> list[str]:
 
 
 def author_choices(items: list[dict[str, Any]]) -> tuple[int, list[str]]:
-    # Build stem -> forbidden set (all words & accepted forms for that stem)
     stem_forbidden: dict[str, set[str]] = defaultdict(set)
     for it in items:
         s = str(it.get("stem", "")).strip().lower()
@@ -188,11 +186,12 @@ def author_choices(items: list[dict[str, Any]]) -> tuple[int, list[str]]:
 
         for raw in generate_candidates(it):
             c = raw.strip().lower()
-            if len(c) < 3 or not c.replace("-", "").isalpha():
+            if len(c) < 3 or c.startswith("-") or c.endswith("-") or "--" in c:
+                continue
+            if not c.replace("-", "").isalpha():
                 continue
             if c in forbidden or c in seen_low:
                 continue
-            # Avoid clunky double-suffixes
             if any(bad in c for bad in ("eded", "inging", "lyly", "nessness", "mentment", "ii", "eee")):
                 continue
             if c.endswith("y") and c.endswith(("lyy", "iy")):
@@ -209,7 +208,6 @@ def author_choices(items: list[dict[str, Any]]) -> tuple[int, list[str]]:
         it["choices"] = [target] + picked
         updated += 1
 
-        # Flag entries worth a quick human spot-check
         reasons: list[str] = []
         if len(stem) <= 3:
             reasons.append("short stem")

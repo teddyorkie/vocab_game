@@ -389,7 +389,7 @@
         "education",
         "educatement",
         "educateness",
-        "educatation"
+        "educatity"
       ]
     },
     {
@@ -2370,7 +2370,7 @@
         "collaboration",
         "collaboratement",
         "collaborateness",
-        "collaboratation"
+        "collaboratity"
       ]
     },
     {
@@ -2853,7 +2853,7 @@
         "deterioration",
         "deterioratement",
         "deteriorateness",
-        "deterioratation"
+        "deterioratity"
       ]
     },
     {
@@ -3175,7 +3175,7 @@
         "simulations",
         "simulatement",
         "simulateness",
-        "simulatation"
+        "simulation"
       ]
     },
     {
@@ -3727,7 +3727,7 @@
         "celebrations",
         "celebratement",
         "celebrateness",
-        "celebratation"
+        "celebratity"
       ]
     },
     {
@@ -4026,7 +4026,7 @@
         "celebration",
         "celebratement",
         "celebrateness",
-        "celebratation"
+        "celebratity"
       ]
     },
     {
@@ -4049,7 +4049,7 @@
         "creator",
         "createment",
         "createness",
-        "creatation"
+        "creatity"
       ]
     },
     {
@@ -4394,7 +4394,7 @@
         "estimation",
         "estimatement",
         "estimateness",
-        "estimatation"
+        "estimatity"
       ]
     },
     {
@@ -4532,7 +4532,7 @@
         "creation",
         "createment",
         "createness",
-        "creatation"
+        "creatity"
       ]
     },
     {
@@ -5315,7 +5315,7 @@
         "stimulants",
         "stimulatement",
         "stimulateness",
-        "stimulatation"
+        "stimulation"
       ]
     },
     {
@@ -5821,7 +5821,7 @@
         "creatures",
         "createment",
         "createness",
-        "creatation"
+        "creatity"
       ]
     },
     {
@@ -6490,7 +6490,7 @@
         "self-esteem",
         "estimatement",
         "estimateness",
-        "estimatation"
+        "estimatity"
       ]
     },
     {
@@ -6605,7 +6605,7 @@
         "circulation",
         "circulatement",
         "circulateness",
-        "circulatation"
+        "circulatity"
       ]
     },
     {
@@ -7711,7 +7711,7 @@
         "investigation",
         "investigatement",
         "investigateness",
-        "investigatation"
+        "investigatity"
       ]
     },
     {
@@ -11141,7 +11141,7 @@
         "illustrations",
         "illustratement",
         "illustrateness",
-        "illustratation"
+        "illustration"
       ]
     },
     {
@@ -12728,9 +12728,9 @@
       "boss_eligible": true,
       "choices": [
         "anti-establishment",
-        "-establishment",
         "dis-establishment",
-        "establishful"
+        "establishful",
+        "antiestablishful"
       ]
     },
     {

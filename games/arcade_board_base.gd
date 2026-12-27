@@ -34,6 +34,10 @@ func setup_round(entry: Dictionary, is_boss: bool, settings: Dictionary) -> void
 	_on_setup_round()
 
 
+func set_session_context(_is_solo: bool, _local_peer_id: int) -> void:
+	pass
+
+
 func _on_setup_round() -> void:
 	pass
 

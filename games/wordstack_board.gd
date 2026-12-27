@@ -11,6 +11,7 @@ var _top_hud: HFlowContainer
 var _hearts_lbl: Label
 var _speed_lbl: Label
 var _pending_lbl: Label
+var _pending_bar: ProgressBar
 var _next_lbl: Label
 var _well_deck_split: BoxContainer
 var _well_frame: Panel
@@ -48,7 +49,6 @@ var _hearts := WordStackLogic.SURVIVAL_HEARTS
 var _alive := true
 var _lockout_left := 0.0
 var _streak := 0
-var _score := 0
 var _pending_garbage := 0
 var _pending_warning_elapsed := 0.0
 var _stack_rows: Array[Dictionary] = [] # [{kind: "col"|"garbage", label: String}]
@@ -100,6 +100,15 @@ func _init() -> void:
 	_pending_lbl.visible = false
 	_pending_lbl.add_theme_color_override("font_color", Color(1.0, 0.40, 0.40))
 	_top_hud.add_child(_pending_lbl)
+
+	_pending_bar = ProgressBar.new()
+	_pending_bar.max_value = WordStackLogic.GARBAGE_MIN_WARNING_SEC
+	_pending_bar.value = 0.0
+	_pending_bar.show_percentage = false
+	_pending_bar.custom_minimum_size = Vector2(72, 12)
+	_pending_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pending_bar.visible = false
+	_top_hud.add_child(_pending_bar)
 
 	_next_lbl = Label.new()
 	_next_lbl.text = "NEXT: —"
@@ -282,7 +291,6 @@ func _on_setup_round() -> void:
 	_alive = true
 	_lockout_left = 0.0
 	_streak = 0
-	_score = 0
 	_pending_garbage = 0
 	_pending_warning_elapsed = 0.0
 	_stack_rows.clear()
@@ -310,6 +318,7 @@ func _on_setup_round() -> void:
 			"cd": float(prof["interval"]),
 			"score": 0,
 			"streak": 0,
+			"cleared_count": 0,
 			"stack_height": 0,
 			"pending_garbage": 0,
 			"alive": true,
@@ -411,7 +420,7 @@ func _apply_ready_pending_garbage() -> int:
 	return 0
 
 
-func _clear_rows(count: int) -> int:
+func _clear_rows(count: int, garbage_only: bool = false) -> int:
 	var removed := 0
 	for _i: int in range(count):
 		var g_idx := -1
@@ -422,46 +431,45 @@ func _clear_rows(count: int) -> int:
 		if g_idx >= 0:
 			_stack_rows.remove_at(g_idx)
 			removed += 1
-		elif not _stack_rows.is_empty():
+		elif not garbage_only and not _stack_rows.is_empty():
 			_stack_rows.pop_back()
 			removed += 1
 	return removed
 
 
+func _handle_overflow_if_needed() -> bool:
+	if _stack_rows.size() < WordStackLogic.MAX_STACK_ROWS:
+		return false
+	if _is_survival:
+		_hearts -= 1
+		if _hearts <= 0:
+			_alive = false
+			_ko_lbl.text = "Out of Hearts!"
+			_ko_lbl.visible = true
+			action_requested.emit({"kind": WordStackLogic.ACT_KO})
+			return true
+		for _r: int in range(mini(WordStackLogic.SURVIVAL_RECOVER_CLEAR, _stack_rows.size())):
+			_stack_rows.pop_back()
+		banner_requested.emit("Heart lost! Cleared 4 rows (%d♥ left)" % _hearts)
+		return false
+	_alive = false
+	_ko_lbl.visible = true
+	return true
+
+
 func _handle_block_landed() -> void:
 	_streak = 0
-	var b_kind := str(_active_block.get("kind", "col"))
 	var lbl := str(_active_block.get("anchor", _active_block.get("word", "BLOCK")))
-	if b_kind == "power_wf" or b_kind == "power_ana":
+	if WordStackLogic.is_power_block(_active_block):
 		lbl = str(_active_block.get("word", "POWER"))
 	_stack_rows.append({"kind": "col", "label": lbl})
 	var garb_applied := _apply_ready_pending_garbage()
 	sfx_requested.emit(&"wrong", 0.05)
 
-	if _stack_rows.size() >= WordStackLogic.MAX_STACK_ROWS:
-		if _is_survival:
-			_hearts -= 1
-			if _hearts <= 0:
-				_alive = false
-				_ko_lbl.text = "Out of Hearts!"
-				_ko_lbl.visible = true
-				action_requested.emit({"kind": "ws_ko"})
-			else:
-				for _r: int in range(mini(WordStackLogic.SURVIVAL_RECOVER_CLEAR, _stack_rows.size())):
-					_stack_rows.pop_back()
-				banner_requested.emit("Heart lost! Cleared 4 rows (%d♥ left)" % _hearts)
-		else:
-			_alive = false
-			_ko_lbl.visible = true
-			action_requested.emit({
-				"kind": "ws_landed",
-				"uid": int(_active_block.get("uid", -1)),
-				"stack_height": _stack_rows.size(),
-				"garbage_applied": garb_applied,
-			})
-	else:
+	var is_ko := _handle_overflow_if_needed()
+	if not is_ko or not _is_survival:
 		action_requested.emit({
-			"kind": "ws_landed",
+			"kind": WordStackLogic.ACT_LANDED,
 			"uid": int(_active_block.get("uid", -1)),
 			"stack_height": _stack_rows.size(),
 			"garbage_applied": garb_applied,
@@ -530,42 +538,45 @@ func _on_ana_clear_pressed() -> void:
 
 
 func _handle_valid_match(bank_slot_to_clear: int, chosen: String) -> void:
-	var b_kind := str(_active_block.get("kind", "col"))
-	var is_power := (b_kind == "power_wf" or b_kind == "power_ana")
-	var is_boss_blk := (b_kind == "boss")
+	var b_kind := str(_active_block.get("kind", WordStackLogic.KIND_COL))
+	var is_power := WordStackLogic.is_power_kind(b_kind)
 	_streak += 1
-	var pts := 220 if is_power else ((100 + mini(_streak, 5) * 20) * (2 if is_boss_blk else 1))
-	_score += pts
+	var outcome := WordStackLogic.compute_match_outcome(b_kind, _streak, _pending_garbage)
+	var rows_cleared := int(outcome["rows_cleared"])
+	var garbage_only := bool(outcome["garbage_only_clear"])
+	var canceled := int(outcome["canceled"])
+	var outgoing := int(outcome["outgoing"])
+
 	sfx_requested.emit(&"firework_pop" if is_power else &"hint", 0.04)
 	if is_power:
 		spawn_pulse_ring(_well_frame, Color(1.0, 0.88, 0.25))
-		_clear_rows(2)
-	elif is_boss_blk:
-		_clear_rows(1)
+	if rows_cleared > 0:
+		_clear_rows(rows_cleared, garbage_only)
 
-	# Cancel pending garbage before applying any ready batch
-	var cancel_pow := 2 if (is_power or is_boss_blk) else 1
-	var canceled := mini(_pending_garbage, cancel_pow)
 	if canceled > 0:
 		_pending_garbage -= canceled
-		if _pending_garbage == 0:
+		if _pending_garbage <= 0:
+			_pending_garbage = 0
 			_pending_warning_elapsed = 0.0
 
 	var garb_applied := _apply_ready_pending_garbage()
 
 	# Solo AI rival garbage attack
 	if _is_solo_mode and not _is_survival and not _solo_ai.is_empty():
-		var outgoing := maxi(0, 2 - canceled) if is_power else (1 if (_streak >= WordStackLogic.STREAK_GARBAGE_AT and _streak % WordStackLogic.STREAK_GARBAGE_AT == 0) else 0)
 		if outgoing > 0 and bool(_solo_ai.get("alive", true)):
 			_solo_ai["pending_garbage"] = int(_solo_ai.get("pending_garbage", 0)) + outgoing
 			banner_requested.emit("⚡ Sent +%d Garbage to %s!" % [outgoing, str(_solo_ai["name"])])
 
 	action_requested.emit({
-		"kind": "ws_match",
+		"kind": WordStackLogic.ACT_MATCH,
 		"uid": int(_active_block.get("uid", -1)),
 		"chosen": chosen,
 		"garbage_applied": garb_applied,
 	})
+
+	if garb_applied > 0 and _handle_overflow_if_needed():
+		if not _is_survival:
+			action_requested.emit({"kind": WordStackLogic.ACT_KO})
 
 	if bank_slot_to_clear >= 0 and bank_slot_to_clear < _bank.size():
 		_bank[bank_slot_to_clear] = ""
@@ -574,7 +585,8 @@ func _handle_valid_match(bank_slot_to_clear: int, chosen: String) -> void:
 	_refresh_stack_ui()
 	_refresh_rivals_ui()
 	_refresh_hud_line()
-	_advance_block()
+	if _alive:
+		_advance_block()
 
 
 func _handle_wrong_choice(slot_idx: int, chosen: String) -> void:
@@ -585,7 +597,7 @@ func _handle_wrong_choice(slot_idx: int, chosen: String) -> void:
 	sfx_requested.emit(&"wrong", 0.02)
 	banner_requested.emit("Wrong choice! Paused %.1fs" % _lockout_left)
 	action_requested.emit({
-		"kind": "ws_miss",
+		"kind": WordStackLogic.ACT_MISS,
 		"uid": int(_active_block.get("uid", -1)),
 		"chosen": chosen,
 	})
@@ -605,11 +617,13 @@ func _tick_solo_ai(delta: float) -> void:
 	if _rng.randf() < float(_solo_ai.get("accuracy", 0.88)):
 		var next_st := int(_solo_ai.get("streak", 0)) + 1
 		_solo_ai["streak"] = next_st
+		_solo_ai["cleared_count"] = int(_solo_ai.get("cleared_count", 0)) + 1
 		_solo_ai["score"] = int(_solo_ai.get("score", 0)) + 100 + mini(next_st, 5) * 15
 		if int(_solo_ai.get("pending_garbage", 0)) > 0:
 			_solo_ai["pending_garbage"] = int(_solo_ai.get("pending_garbage", 0)) - 1
 		elif next_st % WordStackLogic.STREAK_GARBAGE_AT == 0:
 			_pending_garbage += 1
+			_pending_warning_elapsed = 0.0
 			banner_requested.emit("⚠️ %s sent +1 Garbage!" % str(_solo_ai["name"]))
 	else:
 		_solo_ai["streak"] = 0
@@ -621,6 +635,14 @@ func _tick_solo_ai(delta: float) -> void:
 		_solo_ai["alive"] = false
 		_solo_ai["stack_height"] = WordStackLogic.MAX_STACK_ROWS
 		banner_requested.emit("🎉 %s topped out — you win!" % str(_solo_ai["name"]))
+	action_requested.emit({
+		"kind": WordStackLogic.ACT_AI_SYNC,
+		"score": int(_solo_ai.get("score", 0)),
+		"streak": int(_solo_ai.get("streak", 0)),
+		"cleared_count": int(_solo_ai.get("cleared_count", 0)),
+		"stack_height": int(_solo_ai.get("stack_height", 0)),
+		"alive": bool(_solo_ai.get("alive", true)),
+	})
 	_refresh_rivals_ui()
 
 
@@ -636,8 +658,7 @@ func on_server_event(event: Dictionary) -> void:
 		var srv_pending := int(mine.get("pending_garbage", 0))
 		if srv_pending > _pending_garbage:
 			_pending_garbage = srv_pending
-			if _pending_warning_elapsed <= 0.0:
-				_pending_warning_elapsed = 0.01
+			_pending_warning_elapsed = 0.0
 			banner_requested.emit("⚠️ Incoming +%d Garbage!" % srv_pending)
 		if not bool(mine.get("alive", true)) and _alive:
 			_alive = false
@@ -691,6 +712,10 @@ func on_round_finished(_won: bool, _entry_data: Dictionary) -> void:
 	_round_finished = true
 
 
+func get_active_block() -> Dictionary:
+	return _active_block.duplicate(true)
+
+
 func get_active_bank() -> Array[String]:
 	return _bank.duplicate()
 
@@ -711,24 +736,28 @@ func get_stack_height() -> int:
 	return _stack_rows.size()
 
 
+func get_pending_garbage() -> int:
+	return _pending_garbage
+
+
 func _refresh_falling_block_visuals() -> void:
-	var b_kind := str(_active_block.get("kind", "col"))
-	var is_power := (b_kind == "power_wf" or b_kind == "power_ana")
+	var b_kind := str(_active_block.get("kind", WordStackLogic.KIND_COL))
+	var is_power := WordStackLogic.is_power_kind(b_kind)
 	_slowmo_badge.visible = is_power
 	_falling_panel.visible = not _round_finished and _alive
 
 	var border_col := Color(0.28, 0.90, 0.72)
-	if b_kind == "power_wf":
+	if b_kind == WordStackLogic.KIND_POWER_WF:
 		border_col = Color(1.0, 0.84, 0.25)
 		_falling_tag.text = "⚡ WORD FORGE POWER"
 		_falling_prompt.text = "[%s]" % str(_active_block.get("stem", ""))
-	elif b_kind == "power_ana":
+	elif b_kind == WordStackLogic.KIND_POWER_ANA:
 		border_col = Color(0.32, 0.88, 1.0)
 		_falling_tag.text = "⚡ ANAGRAM POWER"
 		_falling_prompt.text = " ".join(_ana_tiles)
-	elif b_kind == "boss":
+	elif b_kind == WordStackLogic.KIND_BOSS:
 		border_col = GameUITheme.COL_BOSS
-		_falling_tag.text = "★ BOSS • 2× PTS & -1 ROW"
+		_falling_tag.text = "★ BOSS • 2× PTS & -1 GARBAGE"
 		_falling_prompt.text = str(_active_block.get("anchor", ""))
 	else:
 		_falling_tag.text = "COLLOCATION"
@@ -767,9 +796,9 @@ func _refresh_stack_ui() -> void:
 
 
 func _refresh_deck_ui() -> void:
-	var b_kind := str(_active_block.get("kind", "col"))
-	var is_wf := (b_kind == "power_wf")
-	var is_ana := (b_kind == "power_ana")
+	var b_kind := str(_active_block.get("kind", WordStackLogic.KIND_COL))
+	var is_wf := (b_kind == WordStackLogic.KIND_POWER_WF)
+	var is_ana := (b_kind == WordStackLogic.KIND_POWER_ANA)
 	_bank_grid.visible = not is_wf and not is_ana
 	_wf_box.visible = is_wf
 	_ana_box.visible = is_ana
@@ -790,7 +819,7 @@ func _refresh_deck_ui() -> void:
 		return
 
 	if is_ana:
-		_deck_title.text = "Anagram Power Block (Tap / Type)"
+		_deck_title.text = "Anagram Power Block (Tap Tiles)"
 		_ana_hint_lbl.text = "Clue: %s (%s)" % [str(_active_block.get("hint", "")), str(_active_block.get("cefr", ""))]
 		var built := ""
 		for p: int in _ana_picked:
@@ -809,7 +838,7 @@ func _refresh_deck_ui() -> void:
 			_ana_flow.add_child(btn)
 		return
 
-	_deck_title.text = "★ Boss Block — 2× pts & -1 Row!" if b_kind == "boss" else "Smart Word Bank (1–6)"
+	_deck_title.text = "★ Boss Block — 2× pts & -1 Garbage!" if b_kind == WordStackLogic.KIND_BOSS else "Smart Word Bank (1–6)"
 	for c: Node in _bank_grid.get_children():
 		c.queue_free()
 	for i: int in range(_bank.size()):
@@ -872,14 +901,17 @@ func _refresh_hud_line() -> void:
 		var spd := minf(WordStackLogic.SURVIVAL_MAX_SPEED, 1.0 + _elapsed / 90.0)
 		_speed_lbl.text = "Speed: %.1f×" % spd
 	_pending_lbl.visible = _pending_garbage > 0
+	_pending_bar.visible = _pending_garbage > 0
 	if _pending_garbage > 0:
 		_pending_lbl.text = "⚠️ +%d Garbage" % _pending_garbage
+		_pending_bar.max_value = WordStackLogic.GARBAGE_MIN_WARNING_SEC
+		_pending_bar.value = clampf(_pending_warning_elapsed, 0.0, WordStackLogic.GARBAGE_MIN_WARNING_SEC)
 	var n_kind := str(_next_block.get("kind", ""))
-	if n_kind == "power_wf":
+	if n_kind == WordStackLogic.KIND_POWER_WF:
 		_next_lbl.text = "NEXT: ⚡ Word Forge"
-	elif n_kind == "power_ana":
+	elif n_kind == WordStackLogic.KIND_POWER_ANA:
 		_next_lbl.text = "NEXT: ⚡ Anagram"
-	elif n_kind == "boss":
+	elif n_kind == WordStackLogic.KIND_BOSS:
 		_next_lbl.text = "NEXT: ★ %s" % str(_next_block.get("anchor", ""))
 	else:
 		_next_lbl.text = "NEXT: %s" % str(_next_block.get("anchor", "—"))

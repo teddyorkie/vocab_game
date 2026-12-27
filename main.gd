@@ -423,7 +423,7 @@ func _connect_ui_signals() -> void:
 	reset_relay_url_btn.pressed.connect(_on_reset_relay_url_pressed)
 	transport_option.item_selected.connect(_on_transport_changed)
 
-	length_option.item_selected.connect(_on_any_setting_changed)
+	length_option.item_selected.connect(_on_length_option_selected)
 	timer_duration_option.item_selected.connect(_on_any_setting_changed)
 	auto_assist_option.item_selected.connect(_on_any_setting_changed)
 	difficulty_option.item_selected.connect(_on_any_setting_changed)
@@ -788,6 +788,16 @@ func _refresh_length_options(include_endless: bool) -> void:
 	_select_option_by_id(length_option, prev_id)
 	if length_option.selected < 0 and length_option.item_count > 0:
 		length_option.select(0)
+
+
+func _on_length_option_selected(idx: int) -> void:
+	if not _syncing_settings_ui and length_option != null and idx >= 0:
+		var len_id := length_option.get_item_id(idx)
+		var mod := GameRegistry.get_module(_game_id)
+		var rec_timer := mod.get_recommended_timer_for_length(len_id)
+		if rec_timer > 0 and timer_duration_option != null:
+			_select_option_by_id(timer_duration_option, rec_timer)
+	_on_any_setting_changed(idx)
 
 
 func _show_screen(which: StringName) -> void:
@@ -1604,7 +1614,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 		progress_label.text = "%s %d / %d" % [label_unit, word_idx + 1, total]
 	_refresh_hud_counters()
 	boss_badge.visible = is_boss
-	timer_hbox.show()
+	timer_hbox.visible = not bool(entry.get("disable_timer", false))
 	clear_button.visible = mod.shows_clear_button()
 	hint_button.visible = mod.shows_hint_button()
 	hint_button.text = mod.get_hint_button_text()
@@ -1621,8 +1631,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_apply_word_clues(_current_entry, mod)
 	_mount_board_for_game(gid)
 	if is_instance_valid(_active_board):
-		if _active_board.has_method("set_session_context"):
-			_active_board.call("set_session_context", not MatchSession.is_mp_active, MatchSession.get_local_peer_id())
+		_active_board.set_session_context(not MatchSession.is_mp_active, MatchSession.get_local_peer_id())
 		_active_board.apply_responsive_scale(_last_font_scale, _tile_min_size, _tile_font_size)
 		_active_board.setup_round(_current_entry, is_boss, settings)
 	_update_hint_button_state()
@@ -2117,7 +2126,7 @@ func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Di
 	if is_mp:
 		_is_endless_mode = false
 	else:
-		_is_endless_mode = (int(settings.get("session_length", 5)) == ENDLESS_SESSION_LENGTH)
+		_is_endless_mode = (int(settings.get("session_length", 5)) == ENDLESS_SESSION_LENGTH) or bool(word_entry.get("is_survival", false))
 	if round_idx == 0:
 		_solo_grid_total_words = 0
 		_is_mp_reconnecting = false
@@ -2289,13 +2298,18 @@ func _on_session_round_finished(winner_id: int, winner_name: String, points_awar
 	_best_streak = maxi(_best_streak, _streak)
 	Platform.profile.record_word_result(str(word_entry.get("id", "")), i_won and not _round_had_miss)
 	var rgid := _get_current_game_id({}, word_entry)
+	var rmod := GameRegistry.get_module(rgid)
 	if is_mp and rgid == "collocations" and not _mp_round_missed_choice.is_empty() and winner_id > 0 and not i_won and not bool(word_entry.get("repeat_scheduled", false)):
 		var miss_copy := word_entry.duplicate(true)
 		miss_copy["chosen_wrong"] = _mp_round_missed_choice
 		_mp_personal_missed.append(miss_copy)
+	else:
+		var extra_rem := rmod.extract_post_match_remediation(word_entry, my_id)
+		if not extra_rem.is_empty():
+			_mp_personal_missed.append_array(extra_rem)
+			_mp_personal_missed = rmod.prepare_post_match_remediation(_mp_personal_missed)
 	_mp_round_missed_choice = ""
 	_pending_collocation_choice = ""
-	var rmod := GameRegistry.get_module(rgid)
 	var b_stats: Variant = word_entry.get("board_stats", {})
 	var my_board_words: Array[String] = []
 	var my_board_pts := 0
@@ -2390,10 +2404,13 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	var my_id := MatchSession.get_local_peer_id()
 	_score = int(scores.get(my_id, _score))
 	_best_streak = maxi(_best_streak, int(streaks.get(my_id, _best_streak)))
+	var top_gid := str(_active_settings.get("game_type", "anagram"))
+	var top_mod := GameRegistry.get_module(top_gid)
 	if not is_mp:
-		if str(_active_settings.get("game_type", "")) == "wordstack" and not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
-			var ws_cards := WordStackLogic.dedupe_remediation_items(_mp_personal_missed, WordStackLogic.MAX_REMEDIATION_CARDS)
-			_remediation_overlay.show_post_match_queue(ws_cards, WordStackLogic.REMEDIATION_COOLDOWN_SEC)
+		var solo_cd := top_mod.get_post_match_remediation_cooldown()
+		if solo_cd > 0.0 and not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+			var cards := top_mod.prepare_post_match_remediation(_mp_personal_missed)
+			_remediation_overlay.show_post_match_queue(cards, solo_cd)
 			_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
 			return
 		_show_solo_summary()
@@ -2414,8 +2431,6 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 		return int(a.get("score", 0)) > int(b.get("score", 0))
 	)
 
-	var top_gid := str(_active_settings.get("game_type", "anagram"))
-	var top_mod := GameRegistry.get_module(top_gid)
 	var stat_verb := top_mod.get_stat_verb()
 	var lines: Array[String] = []
 	for rec: Dictionary in sorted_recs:
@@ -2450,9 +2465,10 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	_populate_summary_words(final_players)
 	play_again_button.visible = MatchSession.is_authority_host()
 	if not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
-		var is_ws := (str(_active_settings.get("game_type", "")) == "wordstack")
-		var cd := WordStackLogic.REMEDIATION_COOLDOWN_SEC if is_ws else MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC
-		_remediation_overlay.show_post_match_queue(_mp_personal_missed, cd)
+		var mod_cd := top_mod.get_post_match_remediation_cooldown()
+		var cd := mod_cd if mod_cd > 0.0 else MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC
+		var cards := top_mod.prepare_post_match_remediation(_mp_personal_missed)
+		_remediation_overlay.show_post_match_queue(cards, cd)
 		_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
 		return
 	_show_screen(&"summary")

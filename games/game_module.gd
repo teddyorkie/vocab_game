@@ -188,6 +188,22 @@ func finalize_round_entry(entry: Dictionary, _players: Dictionary, _round_state:
 	return entry.duplicate(true)
 
 
+func get_recommended_timer_for_length(_length: int) -> int:
+	return 0
+
+
+func extract_post_match_remediation(_word_entry: Dictionary, _my_id: int) -> Array[Dictionary]:
+	return []
+
+
+func prepare_post_match_remediation(items: Array[Dictionary]) -> Array[Dictionary]:
+	return items
+
+
+func get_post_match_remediation_cooldown() -> float:
+	return -1.0
+
+
 func get_auto_assist_mode(_selected_id: int) -> String:
 	return "timed"
 

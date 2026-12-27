@@ -3,6 +3,8 @@ extends GameModule
 ## GameModule for WordStack Arena (falling-block Collocations with 6-word Smart Word Bank,
 ## tap-only Word Forge & Anagram Power Blocks, Boss Blocks, and leader-targeted Garbage Blocks).
 
+const AI_PEER_ID := -1
+
 const SPEC := {
 	"id": "wordstack",
 	"icon": "🧱",
@@ -81,6 +83,34 @@ func get_round_unit_label() -> String:
 
 func get_stat_verb() -> String:
 	return "Cleared"
+
+
+func get_recommended_timer_for_length(length: int) -> int:
+	if length == 3:
+		return 45
+	if length == 1:
+		return 90
+	return 0
+
+
+func extract_post_match_remediation(word_entry: Dictionary, my_id: int) -> Array[Dictionary]:
+	var mbp_v: Variant = word_entry.get("missed_by_peer", {})
+	var out: Array[Dictionary] = []
+	if mbp_v is Dictionary:
+		var my_m_v: Variant = (mbp_v as Dictionary).get(my_id, (mbp_v as Dictionary).get(str(my_id), []))
+		if my_m_v is Array:
+			for m_it: Variant in (my_m_v as Array):
+				if m_it is Dictionary:
+					out.append((m_it as Dictionary).duplicate(true))
+	return out
+
+
+func prepare_post_match_remediation(items: Array[Dictionary]) -> Array[Dictionary]:
+	return WordStackLogic.dedupe_remediation_items(items, WordStackLogic.MAX_REMEDIATION_CARDS)
+
+
+func get_post_match_remediation_cooldown() -> float:
+	return WordStackLogic.REMEDIATION_COOLDOWN_SEC
 
 
 func get_cefr_choices() -> Array[String]:
@@ -162,7 +192,6 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 			wf_bank,
 			ana_bank,
 			cefr_f,
-			"all",
 			seed_val
 		)
 		queue.append({
@@ -170,6 +199,8 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 			"word": "WORDSTACK",
 			"game_type": "wordstack",
 			"round_game_id": "wordstack",
+			"round_is_boss": false,
+			"disable_timer": is_survival,
 			"cefr": format_filter_list(cefr_f),
 			"seed": seed_val,
 			"blocks": deck,
@@ -183,7 +214,7 @@ func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> 
 	return queue
 
 
-func create_round_state(_entry: Dictionary, players: Dictionary, _is_boss: bool) -> Dictionary:
+func create_round_state(entry: Dictionary, players: Dictionary, _is_boss: bool) -> Dictionary:
 	var wells := {}
 	for pid_v: Variant in players.keys():
 		var pid := int(pid_v)
@@ -199,6 +230,24 @@ func create_round_state(_entry: Dictionary, players: Dictionary, _is_boss: bool)
 			"pending_garbage": 0,
 			"alive": true,
 			"missed_items": empty_missed,
+			"completed_uids": {},
+		}
+	var is_survival := bool(entry.get("is_survival", false))
+	if players.size() == 1 and not is_survival:
+		var ai_prof := WordStackLogic.get_ai_profile(str(entry.get("mode", "ai_normal")))
+		var empty_ai_missed: Array[Dictionary] = []
+		wells[AI_PEER_ID] = {
+			"name": str(ai_prof.get("name", "Bot Alex")),
+			"score": 0,
+			"streak": 0,
+			"best_streak": 0,
+			"stack_height": 0,
+			"cleared_count": 0,
+			"pending_garbage": 0,
+			"alive": true,
+			"missed_items": empty_ai_missed,
+			"completed_uids": {},
+			"is_ai": true,
 		}
 	return {"wells": wells}
 
@@ -210,15 +259,34 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 	if not wells.has(sender):
 		return {}
 	var w: Dictionary = wells[sender] as Dictionary
+	var kind := str(action.get("kind", ""))
+
+	# Solo AI rival state sync from local host peer
+	if kind == WordStackLogic.ACT_AI_SYNC and wells.has(AI_PEER_ID):
+		var ai_w: Dictionary = wells[AI_PEER_ID] as Dictionary
+		ai_w["score"] = maxi(0, int(action.get("score", ai_w.get("score", 0))))
+		ai_w["streak"] = maxi(0, int(action.get("streak", ai_w.get("streak", 0))))
+		ai_w["cleared_count"] = maxi(0, int(action.get("cleared_count", ai_w.get("cleared_count", 0))))
+		ai_w["stack_height"] = clampi(int(action.get("stack_height", ai_w.get("stack_height", 0))), 0, WordStackLogic.MAX_STACK_ROWS)
+		var ai_alive := bool(action.get("alive", true))
+		wells[AI_PEER_ID] = ai_w
+		round_state["wells"] = wells
+		if not ai_alive:
+			return _apply_ko(AI_PEER_ID, entry, wells, players, round_state)
+		return {}
+
 	if not bool(w.get("alive", true)):
 		return {}
 
-	var kind := str(action.get("kind", ""))
 	var anchor_index: Dictionary = entry.get("anchor_index", {}) as Dictionary
 	var blocks: Array = entry.get("blocks", []) as Array
+	var is_survival := bool(entry.get("is_survival", false))
 
-	if kind == "ws_match":
+	if kind == WordStackLogic.ACT_MATCH:
 		var uid := int(action.get("uid", -1))
+		var completed: Dictionary = w.get("completed_uids", {}) as Dictionary
+		if uid < 0 or completed.has(uid):
+			return {}
 		var chosen := str(action.get("chosen", "")).strip_edges()
 		var block := _find_block_by_uid(blocks, uid)
 		if block.is_empty():
@@ -227,15 +295,21 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 		if not ok:
 			return _apply_miss(sender, block, chosen, wells, players, round_state)
 
-		var b_kind := str(block.get("kind", "col"))
-		var is_power := (b_kind == "power_wf" or b_kind == "power_ana")
-		var is_boss_blk := (b_kind == "boss")
+		completed[uid] = true
+		w["completed_uids"] = completed
+
+		var b_kind := str(block.get("kind", WordStackLogic.KIND_COL))
 		var next_streak := int(w.get("streak", 0)) + 1
+		var cur_pend := int(w.get("pending_garbage", 0))
+		var outcome := WordStackLogic.compute_match_outcome(b_kind, next_streak, cur_pend)
+		var pts := int(outcome["points"])
+		var rows_cleared := int(outcome["rows_cleared"])
+		var canceled := int(outcome["canceled"])
+		var outgoing := int(outcome["outgoing"])
+
 		w["streak"] = next_streak
 		w["best_streak"] = maxi(int(w.get("best_streak", 0)), next_streak)
 		w["cleared_count"] = int(w.get("cleared_count", 0)) + 1
-
-		var pts := 220 if is_power else ((100 + mini(next_streak, 5) * 20) * (2 if is_boss_blk else 1))
 		w["score"] = int(w.get("score", 0)) + pts
 		var p_rec: Dictionary = players[sender] as Dictionary
 		p_rec["score"] = int(p_rec.get("score", 0)) + pts
@@ -245,36 +319,29 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 		sw.append(str(block.get("phrase", block.get("word", ""))))
 		p_rec["solved_words"] = sw
 
-		var rows_cleared := 0
-		if is_power:
-			rows_cleared = 2
-		elif is_boss_blk:
-			rows_cleared = 1
+		w["pending_garbage"] = maxi(0, cur_pend - canceled)
+		var garb_applied := clampi(int(action.get("garbage_applied", 0)), 0, int(w["pending_garbage"]))
+		if garb_applied > 0:
+			w["pending_garbage"] = maxi(0, int(w["pending_garbage"]) - garb_applied)
+
+		var next_stack := int(w.get("stack_height", 0)) + garb_applied
 		if rows_cleared > 0:
-			w["stack_height"] = maxi(0, int(w.get("stack_height", 0)) - rows_cleared)
-
-		var cancel_power := 2 if (is_power or is_boss_blk) else 1
-		var cur_pend := int(w.get("pending_garbage", 0))
-		var canceled := mini(cur_pend, cancel_power)
-		if canceled > 0:
-			w["pending_garbage"] = cur_pend - canceled
-
-		var outgoing := 0
-		if is_power:
-			outgoing = maxi(0, 2 - canceled)
-		elif next_streak >= WordStackLogic.STREAK_GARBAGE_AT and (next_streak % WordStackLogic.STREAK_GARBAGE_AT == 0):
-			outgoing = 1
+			next_stack = maxi(0, next_stack - rows_cleared)
+		w["stack_height"] = clampi(next_stack, 0, WordStackLogic.MAX_STACK_ROWS)
 
 		var target_pid := 0
 		if outgoing > 0:
 			target_pid = WordStackLogic.pick_leader_rival(wells, sender)
-			if target_pid > 0 and wells.has(target_pid):
+			if target_pid != 0 and wells.has(target_pid):
 				var tw: Dictionary = wells[target_pid] as Dictionary
 				tw["pending_garbage"] = int(tw.get("pending_garbage", 0)) + outgoing
 				wells[target_pid] = tw
 
 		wells[sender] = w
 		round_state["wells"] = wells
+		if not is_survival and int(w["stack_height"]) >= WordStackLogic.MAX_STACK_ROWS:
+			return _apply_ko(sender, entry, wells, players, round_state)
+
 		return {
 			"accepted": true,
 			"persist_stats": true,
@@ -293,21 +360,27 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 			},
 		}
 
-	if kind == "ws_miss":
+	if kind == WordStackLogic.ACT_MISS:
 		var uid := int(action.get("uid", -1))
 		var chosen := str(action.get("chosen", "")).strip_edges()
 		var block := _find_block_by_uid(blocks, uid)
 		return _apply_miss(sender, block, chosen, wells, players, round_state)
 
-	if kind == "ws_landed":
+	if kind == WordStackLogic.ACT_LANDED:
 		var uid := int(action.get("uid", -1))
+		var completed: Dictionary = w.get("completed_uids", {}) as Dictionary
+		if uid >= 0 and completed.has(uid):
+			return {}
+		if uid >= 0:
+			completed[uid] = true
+			w["completed_uids"] = completed
 		var block := _find_block_by_uid(blocks, uid)
-		var garbage_applied := maxi(0, int(action.get("garbage_applied", 0)))
+		var garbage_applied := clampi(int(action.get("garbage_applied", 0)), 0, int(w.get("pending_garbage", 0)))
 		w["streak"] = 0
 		(players[sender] as Dictionary)["streak"] = 0
 		if garbage_applied > 0:
 			w["pending_garbage"] = maxi(0, int(w.get("pending_garbage", 0)) - garbage_applied)
-		if action.has("stack_height"):
+		if is_survival and action.has("stack_height"):
 			w["stack_height"] = clampi(int(action.get("stack_height", 0)), 0, WordStackLogic.MAX_STACK_ROWS)
 		else:
 			w["stack_height"] = clampi(int(w.get("stack_height", 0)) + 1 + garbage_applied, 0, WordStackLogic.MAX_STACK_ROWS)
@@ -316,10 +389,8 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 		wells[sender] = w
 		round_state["wells"] = wells
 
-		var is_survival := bool(entry.get("is_survival", false))
-		var should_ko := (not is_survival) and (int(w.get("stack_height", 0)) >= WordStackLogic.MAX_STACK_ROWS)
-		if should_ko:
-			return _apply_ko(sender, wells, players, round_state)
+		if not is_survival and int(w.get("stack_height", 0)) >= WordStackLogic.MAX_STACK_ROWS:
+			return _apply_ko(sender, entry, wells, players, round_state)
 		return {
 			"accepted": false,
 			"broadcast_event": {
@@ -332,8 +403,8 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 			},
 		}
 
-	if kind == "ws_ko":
-		return _apply_ko(sender, wells, players, round_state)
+	if kind == WordStackLogic.ACT_KO:
+		return _apply_ko(sender, entry, wells, players, round_state)
 
 	return {}
 
@@ -360,7 +431,7 @@ func _apply_miss(sender: int, block: Dictionary, chosen: String, wells: Dictiona
 	}
 
 
-func _apply_ko(sender: int, wells: Dictionary, players: Dictionary, round_state: Dictionary) -> Dictionary:
+func _apply_ko(sender: int, entry: Dictionary, wells: Dictionary, players: Dictionary, round_state: Dictionary) -> Dictionary:
 	var w: Dictionary = wells[sender] as Dictionary
 	w["alive"] = false
 	w["stack_height"] = WordStackLogic.MAX_STACK_ROWS
@@ -373,7 +444,7 @@ func _apply_ko(sender: int, wells: Dictionary, players: Dictionary, round_state:
 		if bool((wells[pid_v] as Dictionary).get("alive", true)):
 			alive_count += 1
 	var total_players := wells.size()
-	var end_round := (alive_count == 0) if total_players <= 1 else (alive_count <= 1)
+	var end_round := alive_count <= (0 if total_players <= 1 else 1)
 
 	var res := {
 		"accepted": false,
@@ -389,6 +460,7 @@ func _apply_ko(sender: int, wells: Dictionary, players: Dictionary, round_state:
 	if end_round:
 		var win := WordStackLogic.resolve_winner(wells)
 		res["end_round"] = true
+		res["finish_match"] = bool(entry.get("is_survival", false))
 		res["winner_id"] = int(win["winner_id"])
 		res["winner_name"] = str(win["winner_name"])
 		res["winner_points"] = int(win["points"])
@@ -415,6 +487,8 @@ func finalize_round_entry(entry: Dictionary, players: Dictionary, round_state: D
 	out["wells_final"] = _public_wells_snapshot(wells)
 	var missed_by_peer := {}
 	for pid_v: Variant in wells.keys():
+		if int(pid_v) == AI_PEER_ID:
+			continue
 		var w: Dictionary = wells[pid_v] as Dictionary
 		var raw_m: Variant = w.get("missed_items", [])
 		var typed_m: Array[Dictionary] = []
@@ -515,7 +589,7 @@ func get_guide_spec() -> Dictionary:
 				"num": "2",
 				"color": Color(1.0, 0.86, 0.30),
 				"label": "Power Blocks (6, 12...) & Boss (9, 15...)",
-				"text": "Every 6th block triggers 0.5× Slow-Mo (Word Forge 4-choice or Anagram tiles, no typing!), clearing 2 rows & sending +2 Garbage. Boss Blocks score 2× and clear 1 row!",
+				"text": "Every 6th block triggers 0.5× Slow-Mo (Word Forge 4-choice or Anagram tiles, no typing!), clearing 2 rows & sending +2 Garbage. Boss Blocks score 2× and clear 1 Garbage row!",
 			},
 			{
 				"num": "3",
@@ -532,9 +606,9 @@ func populate_guide_snapshot(board: VBoxContainer, callouts: Array, kit: Control
 	board.add_child(kit.call("annotate_row", "2", kit.call("callout_color", callouts, 1), blk_strip["panel"] as PanelContainer))
 
 	var bank_flow := ArcadeBoardBase.make_centered_flow(6, 6)
+	var sample_labels := ["1. give", "2. rain", "3. coffee", "4. lie", "5. notes", "6. cold"]
 	for i: int in range(6):
-		var labels := ["1. give", "2. rain", "3. coffee", "4. lie", "5. notes", "6. cold"]
-		var btn := ArcadeBoardBase.make_chunky_tile(labels[i], i % 4, Vector2(88, 38), 15)
+		var btn := ArcadeBoardBase.make_chunky_tile(sample_labels[i], i % 4, Vector2(88, 38), 15)
 		btn.disabled = true
 		bank_flow.add_child(btn)
 	board.add_child(kit.call("annotate_row", "3", kit.call("callout_color", callouts, 2), bank_flow))
@@ -548,8 +622,7 @@ func _find_block_by_uid(blocks: Array, uid: int) -> Dictionary:
 
 
 func _record_miss(well: Dictionary, block: Dictionary, chosen_wrong: String) -> void:
-	var kind := str(block.get("kind", "col"))
-	if kind == "power_wf" or kind == "power_ana":
+	if WordStackLogic.is_power_block(block):
 		return
 	var copy := block.duplicate(true)
 	copy["chosen_wrong"] = chosen_wrong

@@ -14,7 +14,7 @@
 - `wf_adv_121_lawyer` (`lawyer`, stem `law`): ['lawyer', 'lawment', 'lawness', 'lawtion'] — *short stem*
 - `wf_adv_135_payment` (`payment`, stem `pay`): ['payment', 'payness', 'paytion', 'payity'] — *short stem*
 - `wf_adv_140_summary` (`summary`, stem `sum`): ['summary', 'summent', 'sumness', 'sumtion'] — *short stem*
-- `wf_adv_158_self_esteem` (`self-esteem`, stem `estimate`): ['self-esteem', 'estimatement', 'estimateness', 'estimatation'] — *multi-part target*
+- `wf_adv_158_self_esteem` (`self-esteem`, stem `estimate`): ['self-esteem', 'estimatement', 'estimateness', 'estimatity'] — *multi-part target*
 - `wf_adv_182_enjoy` (`enjoy`, stem `joy`): ['enjoy', 'joyize', 'joyify', 'joyate'] — *short stem*
 - `wf_adv_194_robbers` (`robbers`, stem `rob`): ['robbers', 'robment', 'robness', 'robtion'] — *short stem*
 - `wf_adv_197_useful` (`useful`, stem `use`): ['useful', 'useable', 'useous', 'useive'] — *short stem*
@@ -31,4 +31,4 @@
 - `wf_adv_465_crying` (`crying`, stem `cry`): ['crying', 'criful', 'criless', 'criable'] — *short stem*
 - `wf_adv_488_boyhood` (`boyhood`, stem `boy`): ['boyhood', 'boyment', 'boyness', 'boytion'] — *short stem*
 - `wf_adv_496_sub_zero` (`sub-zero`, stem `zero`): ['sub-zero', 'zeroful', 'zeroless', 'zeroable'] — *multi-part target*
-- `wf_adv_499_anti_establishment` (`anti-establishment`, stem `establish`): ['anti-establishment', '-establishment', 'dis-establishment', 'establishful'] — *multi-part target*
+- `wf_adv_499_anti_establishment` (`anti-establishment`, stem `establish`): ['anti-establishment', 'dis-establishment', 'establishful', 'antiestablishful'] — *multi-part target*

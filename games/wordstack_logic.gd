@@ -2,7 +2,7 @@ class_name WordStackLogic
 extends RefCounted
 ## Pure deterministic core engine for WordStack Arena: bare-anchor collocation
 ## decomposition, single-valid-partner Smart Word Bank, Power/Boss block rhythm,
-## leader auto-targeting, tie-breaking, and AI rival profiles.
+## shared match-outcome rules, leader auto-targeting, tie-breaking, and AI profiles.
 
 const MAX_STACK_ROWS := 8
 const BANK_SIZE := 6
@@ -20,6 +20,17 @@ const MAX_REMEDIATION_CARDS := 5
 const REMEDIATION_COOLDOWN_SEC := 3.0
 const DEFAULT_DECK_SIZE := 64
 
+const KIND_COL := "col"
+const KIND_BOSS := "boss"
+const KIND_POWER_WF := "power_wf"
+const KIND_POWER_ANA := "power_ana"
+
+const ACT_MATCH := "ws_match"
+const ACT_MISS := "ws_miss"
+const ACT_LANDED := "ws_landed"
+const ACT_KO := "ws_ko"
+const ACT_AI_SYNC := "ws_ai_sync"
+
 const SPEED_TIERS := {
 	"chill": 5.5,
 	"standard": 4.0,
@@ -31,6 +42,32 @@ const AI_PROFILES := {
 	"ai_normal": {"name": "Bot Alex", "interval": 3.6, "accuracy": 0.88},
 	"ai_pro": {"name": "Bot Maya", "interval": 2.7, "accuracy": 0.94},
 }
+
+
+static func is_power_kind(kind: String) -> bool:
+	return kind == KIND_POWER_WF or kind == KIND_POWER_ANA
+
+
+static func is_power_block(block: Dictionary) -> bool:
+	return is_power_kind(str(block.get("kind", KIND_COL)))
+
+
+static func compute_match_outcome(block_kind: String, next_streak: int, pending_garbage: int) -> Dictionary:
+	var is_power := is_power_kind(block_kind)
+	var is_boss := (block_kind == KIND_BOSS)
+	var pts := 220 if is_power else ((100 + mini(next_streak, 5) * 20) * (2 if is_boss else 1))
+	var rows_cleared := 2 if is_power else (1 if is_boss else 0)
+	var garbage_only_clear := is_boss
+	var cancel_power := 2 if is_power else 1
+	var canceled := mini(maxi(0, pending_garbage), cancel_power)
+	var outgoing := 2 if is_power else (1 if (next_streak >= STREAK_GARBAGE_AT and (next_streak % STREAK_GARBAGE_AT == 0)) else 0)
+	return {
+		"points": pts,
+		"rows_cleared": rows_cleared,
+		"garbage_only_clear": garbage_only_clear,
+		"canceled": canceled,
+		"outgoing": outgoing,
+	}
 
 
 static func get_speed_tier_drop_sec(speed_id: String) -> float:
@@ -107,8 +144,7 @@ static func build_anchor_index(collocations: Array[Dictionary]) -> Dictionary:
 
 
 static func get_valid_words_for_block(block: Dictionary, anchor_index: Dictionary) -> Array[String]:
-	var kind := str(block.get("kind", "col"))
-	if kind == "power_wf" or kind == "power_ana":
+	if is_power_block(block):
 		var w := str(block.get("word", "")).strip_edges().to_lower()
 		return [w] if not w.is_empty() else []
 	var akey := str(block.get("anchor_key", str(block.get("anchor", "")).to_lower())).strip_edges()
@@ -162,8 +198,7 @@ static func enforce_smart_bank(
 		ages.append(ages_in[i] if i < ages_in.size() else 0)
 	var age_tick := age_tick_in
 
-	var kind := str(block.get("kind", "col"))
-	if kind == "power_wf" or kind == "power_ana":
+	if is_power_block(block):
 		return {"bank": bank, "ages": ages, "age_tick": age_tick, "valid_count": 0}
 
 	var valid_list := get_valid_words_for_block(block, anchor_index)
@@ -193,7 +228,6 @@ static func enforce_smart_bank(
 		else:
 			seen_slot[low] = i
 
-	# Gather all slots that are valid for this bare anchor
 	var valid_indices: Array[int] = []
 	for i: int in range(BANK_SIZE):
 		var low := bank[i].strip_edges().to_lower()
@@ -258,18 +292,21 @@ static func _pick_distractor(
 	rng: RandomNumberGenerator
 ) -> String:
 	var pref_copy := prefer_choices.duplicate()
-	_shuffle_strings(pref_copy, rng)
+	_shuffle_array(pref_copy, rng)
 	for cand: String in pref_copy:
 		var low := cand.strip_edges().to_lower()
 		if not low.is_empty() and not forbidden.has(low) and not used.has(low):
 			return cand.strip_edges()
 	var pool := all_targets.duplicate()
-	_shuffle_strings(pool, rng)
+	_shuffle_array(pool, rng)
 	for cand: String in pool:
 		var low := cand.strip_edges().to_lower()
 		if not low.is_empty() and not forbidden.has(low) and not used.has(low):
 			return cand.strip_edges()
-	return "time"
+	for fallback: String in ["brief", "quiet", "plain", "eager", "clear", "solid", "steady"]:
+		if not forbidden.has(fallback) and not used.has(fallback):
+			return fallback
+	return "extra"
 
 
 static func _parse_allowed_cefrs(cefr_filter: Variant) -> Dictionary:
@@ -305,13 +342,32 @@ static func _expand_anagram_cefrs(allowed_cefrs: Dictionary) -> Dictionary:
 	return expanded
 
 
+static func _filter_pool_with_fallback(
+	raw_items: Array[Dictionary],
+	allowed_cefrs: Dictionary,
+	validator: Callable
+) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for item: Dictionary in raw_items:
+		if not allowed_cefrs.is_empty() and not allowed_cefrs.has(str(item.get("cefr", ""))):
+			continue
+		if validator.is_valid() and not bool(validator.call(item)):
+			continue
+		out.append(item.duplicate(true))
+	if out.is_empty() and not allowed_cefrs.is_empty():
+		for item: Dictionary in raw_items:
+			if validator.is_valid() and not bool(validator.call(item)):
+				continue
+			out.append(item.duplicate(true))
+	return out
+
+
 static func build_deck(
 	count: int,
 	collocations: Array[Dictionary],
 	wf_bank: Array[Dictionary],
 	anagram_bank: Array[Dictionary],
 	cefr_filter: Variant = "All",
-	type_filter: String = "all",
 	seed_val: int = 0
 ) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
@@ -321,77 +377,39 @@ static func build_deck(
 		rng.randomize()
 
 	var allowed_cefrs := _parse_allowed_cefrs(cefr_filter)
-	var type_key := type_filter.strip_edges()
-	var filter_by_type := not type_key.is_empty() and type_key != "all"
 
-	var col_pool: Array[Dictionary] = []
-	var boss_pool: Array[Dictionary] = []
+	var raw_cols: Array[Dictionary] = []
 	for raw: Dictionary in collocations:
-		var d := decompose_entry(raw)
-		var c := str(d.get("cefr", ""))
-		var t := str(d.get("type", ""))
-		if not allowed_cefrs.is_empty() and not allowed_cefrs.has(c):
-			continue
-		if filter_by_type and t != type_key:
-			continue
-		col_pool.append(d)
-		if c == "B2" or c == "C1":
-			boss_pool.append(d)
-
-	if col_pool.is_empty():
-		for raw: Dictionary in collocations:
-			col_pool.append(decompose_entry(raw))
-	if boss_pool.is_empty():
-		for raw: Dictionary in collocations:
-			var d := decompose_entry(raw)
-			if str(d.get("cefr", "")) in ["B2", "C1"]:
-				boss_pool.append(d)
+		raw_cols.append(decompose_entry(raw))
+	var col_pool := _filter_pool_with_fallback(raw_cols, allowed_cefrs, Callable())
+	var boss_pool := _filter_pool_with_fallback(raw_cols, {"B2": true, "C1": true}, Callable())
 	if boss_pool.is_empty():
 		boss_pool = col_pool.duplicate()
 
-	# Word Forge pool: strictly entries with a valid 4-item `choices` array
 	var wf_pool: Array[Dictionary] = []
 	var a2_only := is_a2_only_filter(cefr_filter)
 	if not a2_only:
-		for raw_wf: Dictionary in wf_bank:
-			var ch_v: Variant = raw_wf.get("choices", [])
-			if not (ch_v is Array) or (ch_v as Array).size() != 4:
-				continue
-			if not allowed_cefrs.is_empty() and not allowed_cefrs.has(str(raw_wf.get("cefr", ""))):
-				continue
-			wf_pool.append(raw_wf.duplicate(true))
-		if wf_pool.is_empty():
-			for raw_wf: Dictionary in wf_bank:
-				var ch_v: Variant = raw_wf.get("choices", [])
-				if ch_v is Array and (ch_v as Array).size() == 4:
-					wf_pool.append(raw_wf.duplicate(true))
+		wf_pool = _filter_pool_with_fallback(wf_bank, allowed_cefrs, func(it: Dictionary) -> bool:
+			var ch_v: Variant = it.get("choices", [])
+			return ch_v is Array and (ch_v as Array).size() == 4
+		)
 
-	# Anagram pool: 4-6 letter words with adjacent-CEFR fallback for A2/C2
 	var ana_cefrs := _expand_anagram_cefrs(allowed_cefrs)
-	var ana_pool: Array[Dictionary] = []
-	for raw_a: Dictionary in anagram_bank:
-		var w := str(raw_a.get("word", "")).strip_edges()
-		if w.length() < 4 or w.length() > 6:
-			continue
-		if not ana_cefrs.is_empty() and not ana_cefrs.has(str(raw_a.get("cefr", ""))):
-			continue
-		ana_pool.append(raw_a.duplicate(true))
-	if ana_pool.is_empty():
-		for raw_a: Dictionary in anagram_bank:
-			var w := str(raw_a.get("word", "")).strip_edges()
-			if w.length() >= 4 and w.length() <= 6:
-				ana_pool.append(raw_a.duplicate(true))
+	var ana_pool := _filter_pool_with_fallback(anagram_bank, ana_cefrs, func(it: Dictionary) -> bool:
+		var w_len := str(it.get("word", "")).strip_edges().length()
+		return w_len >= 4 and w_len <= 6
+	)
 
-	_shuffle_dicts(col_pool, rng)
-	_shuffle_dicts(boss_pool, rng)
-	_shuffle_dicts(wf_pool, rng)
-	_shuffle_dicts(ana_pool, rng)
+	_shuffle_array(col_pool, rng)
+	_shuffle_array(boss_pool, rng)
+	_shuffle_array(wf_pool, rng)
+	_shuffle_array(ana_pool, rng)
 
 	var col_idx := 0
 	var boss_idx := 0
 	var wf_idx := 0
 	var ana_idx := 0
-	var power_toggle := true # alternated: WF -> Anagram -> WF...
+	var power_toggle := true
 
 	var deck: Array[Dictionary] = []
 	for i: int in range(maxi(1, count)):
@@ -407,10 +425,10 @@ static func build_deck(
 				var ch_list: Array[String] = []
 				for cv: Variant in (wf_src.get("choices", []) as Array):
 					ch_list.append(str(cv))
-				_shuffle_strings(ch_list, rng)
+				_shuffle_array(ch_list, rng)
 				block = {
 					"uid": slot,
-					"kind": "power_wf",
+					"kind": KIND_POWER_WF,
 					"id": str(wf_src.get("id", "wf_%d" % slot)),
 					"word": str(wf_src.get("word", "")).strip_edges(),
 					"stem": str(wf_src.get("stem", "")).strip_edges().to_upper(),
@@ -426,14 +444,14 @@ static func build_deck(
 				var letters: Array[String] = []
 				for ch_i: int in range(target_up.length()):
 					letters.append(target_up.substr(ch_i, 1))
-				_shuffle_strings(letters, rng)
+				_shuffle_array(letters, rng)
 				if "".join(letters) == target_up and letters.size() > 1:
 					var tmp := letters[0]
 					letters[0] = letters[1]
 					letters[1] = tmp
 				block = {
 					"uid": slot,
-					"kind": "power_ana",
+					"kind": KIND_POWER_ANA,
 					"id": str(a_src.get("id", "ana_%d" % slot)),
 					"word": target_up,
 					"cefr": str(a_src.get("cefr", "A1")),
@@ -444,14 +462,14 @@ static func build_deck(
 			block = boss_pool[boss_idx % boss_pool.size()].duplicate(true)
 			boss_idx += 1
 			block["uid"] = slot
-			block["kind"] = "boss"
+			block["kind"] = KIND_BOSS
 		else:
 			if col_pool.is_empty():
 				continue
 			block = col_pool[col_idx % col_pool.size()].duplicate(true)
 			col_idx += 1
 			block["uid"] = slot
-			block["kind"] = "col"
+			block["kind"] = KIND_COL
 
 		if not block.is_empty():
 			deck.append(block)
@@ -462,8 +480,7 @@ static func validate_block_submission(block: Dictionary, chosen: String, anchor_
 	var clean := chosen.strip_edges().to_lower()
 	if clean.is_empty():
 		return false
-	var kind := str(block.get("kind", "col"))
-	if kind == "power_wf" or kind == "power_ana":
+	if is_power_block(block):
 		return clean == str(block.get("word", "")).strip_edges().to_lower()
 	var valid_words := get_valid_words_for_block(block, anchor_index)
 	return valid_words.has(clean)
@@ -538,8 +555,7 @@ static func dedupe_remediation_items(items: Array[Dictionary], max_cards: int = 
 	var seen: Dictionary = {}
 	var out: Array[Dictionary] = []
 	for item: Dictionary in items:
-		var kind := str(item.get("kind", "col"))
-		if kind == "power_wf" or kind == "power_ana":
+		if is_power_block(item):
 			continue
 		var key := str(item.get("id", item.get("phrase", item.get("word", "")))).strip_edges().to_lower()
 		if key.is_empty() or seen.has(key):
@@ -551,17 +567,9 @@ static func dedupe_remediation_items(items: Array[Dictionary], max_cards: int = 
 	return out
 
 
-static func _shuffle_strings(arr: Array[String], rng: RandomNumberGenerator) -> void:
+static func _shuffle_array(arr: Array, rng: RandomNumberGenerator) -> void:
 	for i: int in range(arr.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
-		var tmp := arr[i]
-		arr[i] = arr[j]
-		arr[j] = tmp
-
-
-static func _shuffle_dicts(arr: Array[Dictionary], rng: RandomNumberGenerator) -> void:
-	for i: int in range(arr.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp := arr[i]
+		var tmp: Variant = arr[i]
 		arr[i] = arr[j]
 		arr[j] = tmp
