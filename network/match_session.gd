@@ -956,6 +956,14 @@ func _server_handle_game_action(sender: int, action: Dictionary) -> void:
 		_sync_player_to_roster(sender)
 	if res.has("broadcast_event") and res["broadcast_event"] is Dictionary:
 		_broadcast_game_event(res["broadcast_event"] as Dictionary)
+	if bool(res.get("end_round", false)):
+		_round_resolved = true
+		_round_active = false
+		_peer_lockout_left.clear()
+		var w_pid := int(res.get("winner_id", 0))
+		var w_name := str(res.get("winner_name", str(players.get(w_pid, {}).get("name", "Winner"))))
+		var w_pts := int(res.get("winner_points", 0))
+		_broadcast_round_finished(w_pid, w_name, w_pts, str(res.get("reason", "knockout")))
 
 
 func _server_handle_skip(sender: int) -> void:

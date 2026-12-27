@@ -21,6 +21,7 @@ static func _ensure_initialized() -> void:
 		PatternSparkModule.new(),
 		GridHuntModule.new(),
 		CollocationsModule.new(),
+		WordStackModule.new(),
 		FamilyMedleyModule.new(),
 	]
 	for mod: GameModule in mods:

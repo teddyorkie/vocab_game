@@ -1,0 +1,567 @@
+class_name WordStackLogic
+extends RefCounted
+## Pure deterministic core engine for WordStack Arena: bare-anchor collocation
+## decomposition, single-valid-partner Smart Word Bank, Power/Boss block rhythm,
+## leader auto-targeting, tie-breaking, and AI rival profiles.
+
+const MAX_STACK_ROWS := 8
+const BANK_SIZE := 6
+const BASE_DROP_SEC := 4.0
+const LOCKOUT_SEC := 1.5
+const POWER_EVERY := 6
+const BOSS_OFFSET := 3 # 9, 15, 21... (never collides with 6, 12, 18...)
+const SLOW_MO_FACTOR := 0.50
+const SURVIVAL_MAX_SPEED := 1.4
+const SURVIVAL_HEARTS := 3
+const SURVIVAL_RECOVER_CLEAR := 4
+const GARBAGE_MIN_WARNING_SEC := 1.8
+const STREAK_GARBAGE_AT := 3
+const MAX_REMEDIATION_CARDS := 5
+const REMEDIATION_COOLDOWN_SEC := 3.0
+const DEFAULT_DECK_SIZE := 64
+
+const SPEED_TIERS := {
+	"chill": 5.5,
+	"standard": 4.0,
+	"turbo": 3.0,
+}
+
+const AI_PROFILES := {
+	"ai_easy": {"name": "Bot Sam", "interval": 4.8, "accuracy": 0.80},
+	"ai_normal": {"name": "Bot Alex", "interval": 3.6, "accuracy": 0.88},
+	"ai_pro": {"name": "Bot Maya", "interval": 2.7, "accuracy": 0.94},
+}
+
+
+static func get_speed_tier_drop_sec(speed_id: String) -> float:
+	if SPEED_TIERS.has(speed_id):
+		return float(SPEED_TIERS[speed_id])
+	return BASE_DROP_SEC
+
+
+static func get_ai_profile(diff_id: String) -> Dictionary:
+	if AI_PROFILES.has(diff_id):
+		return (AI_PROFILES[diff_id] as Dictionary).duplicate(true)
+	return (AI_PROFILES["ai_normal"] as Dictionary).duplicate(true)
+
+
+static func is_power_slot(one_based_index: int) -> bool:
+	return one_based_index > 0 and (one_based_index % POWER_EVERY == 0)
+
+
+static func is_boss_slot(one_based_index: int) -> bool:
+	return one_based_index >= (POWER_EVERY + BOSS_OFFSET) and ((one_based_index - BOSS_OFFSET) % POWER_EVERY == 0)
+
+
+static func decompose_entry(entry: Dictionary) -> Dictionary:
+	var target := str(entry.get("word", "")).strip_edges()
+	var phrase := str(entry.get("phrase", "")).strip_edges()
+	var anchor := phrase
+	if not target.is_empty() and not phrase.is_empty():
+		var tokens := phrase.split(" ", false)
+		var low_target := target.to_lower()
+		var found_idx := -1
+		for i: int in range(tokens.size()):
+			if tokens[i].to_lower() == low_target:
+				found_idx = i
+				break
+		if found_idx >= 0:
+			var parts: PackedStringArray = []
+			for i: int in range(tokens.size()):
+				parts.append("___" if i == found_idx else tokens[i])
+			anchor = " ".join(parts)
+		else:
+			anchor = "___ %s" % phrase
+	var out := entry.duplicate(true)
+	out["word"] = target
+	out["anchor"] = anchor
+	out["anchor_key"] = anchor.to_lower()
+	return out
+
+
+static func build_anchor_index(collocations: Array[Dictionary]) -> Dictionary:
+	var index: Dictionary = {}
+	for raw: Dictionary in collocations:
+		var d := decompose_entry(raw)
+		var akey := str(d.get("anchor_key", "")).strip_edges()
+		if akey.is_empty():
+			continue
+		var list_v: Variant = index.get(akey, [])
+		var list: Array[String] = []
+		if list_v is Array:
+			for x: Variant in (list_v as Array):
+				var sx := str(x).strip_edges().to_lower()
+				if not sx.is_empty() and not list.has(sx):
+					list.append(sx)
+		var w := str(d.get("word", "")).strip_edges().to_lower()
+		if not w.is_empty() and not list.has(w):
+			list.append(w)
+		var alts_v: Variant = d.get("alt_answers", [])
+		if alts_v is Array:
+			for av: Variant in (alts_v as Array):
+				var sa := str(av).strip_edges().to_lower()
+				if not sa.is_empty() and not list.has(sa):
+					list.append(sa)
+		index[akey] = list
+	return index
+
+
+static func get_valid_words_for_block(block: Dictionary, anchor_index: Dictionary) -> Array[String]:
+	var kind := str(block.get("kind", "col"))
+	if kind == "power_wf" or kind == "power_ana":
+		var w := str(block.get("word", "")).strip_edges().to_lower()
+		return [w] if not w.is_empty() else []
+	var akey := str(block.get("anchor_key", str(block.get("anchor", "")).to_lower())).strip_edges()
+	var out: Array[String] = []
+	if anchor_index.has(akey) and anchor_index[akey] is Array:
+		for item: Variant in (anchor_index[akey] as Array):
+			var s := str(item).strip_edges().to_lower()
+			if not s.is_empty() and not out.has(s):
+				out.append(s)
+	var canonical := str(block.get("word", "")).strip_edges().to_lower()
+	if not canonical.is_empty() and not out.has(canonical):
+		out.append(canonical)
+	var alts_v: Variant = block.get("alt_answers", [])
+	if alts_v is Array:
+		for av: Variant in (alts_v as Array):
+			var sa := str(av).strip_edges().to_lower()
+			if not sa.is_empty() and not out.has(sa):
+				out.append(sa)
+	return out
+
+
+static func collect_all_targets(collocations: Array[Dictionary]) -> Array[String]:
+	var seen: Dictionary = {}
+	var out: Array[String] = []
+	for c: Dictionary in collocations:
+		var w := str(c.get("word", "")).strip_edges()
+		var low := w.to_lower()
+		if not low.is_empty() and not seen.has(low):
+			seen[low] = true
+			out.append(w)
+	return out
+
+
+static func enforce_smart_bank(
+	bank_in: Array[String],
+	ages_in: Array[int],
+	age_tick_in: int,
+	block: Dictionary,
+	anchor_index: Dictionary,
+	all_targets: Array[String],
+	rng: RandomNumberGenerator = null
+) -> Dictionary:
+	var r := rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		r.randomize()
+
+	var bank: Array[String] = []
+	var ages: Array[int] = []
+	for i: int in range(BANK_SIZE):
+		bank.append(bank_in[i] if i < bank_in.size() else "")
+		ages.append(ages_in[i] if i < ages_in.size() else 0)
+	var age_tick := age_tick_in
+
+	var kind := str(block.get("kind", "col"))
+	if kind == "power_wf" or kind == "power_ana":
+		return {"bank": bank, "ages": ages, "age_tick": age_tick, "valid_count": 0}
+
+	var valid_list := get_valid_words_for_block(block, anchor_index)
+	var valid_set: Dictionary = {}
+	for vw: String in valid_list:
+		valid_set[vw] = true
+
+	var pref_choices: Array[String] = []
+	var raw_choices: Variant = block.get("choices", [])
+	if raw_choices is Array:
+		for cv: Variant in (raw_choices as Array):
+			pref_choices.append(str(cv).strip_edges())
+
+	# Remove duplicates (keep newest slot)
+	var seen_slot: Dictionary = {}
+	for i: int in range(BANK_SIZE):
+		var low := bank[i].strip_edges().to_lower()
+		if low.is_empty():
+			continue
+		if seen_slot.has(low):
+			var prev_i := int(seen_slot[low])
+			if ages[i] >= ages[prev_i]:
+				bank[prev_i] = ""
+				seen_slot[low] = i
+			else:
+				bank[i] = ""
+		else:
+			seen_slot[low] = i
+
+	# Gather all slots that are valid for this bare anchor
+	var valid_indices: Array[int] = []
+	for i: int in range(BANK_SIZE):
+		var low := bank[i].strip_edges().to_lower()
+		if not low.is_empty() and valid_set.has(low):
+			valid_indices.append(i)
+
+	# HARD INVARIANT: keep AT MOST 1 valid partner (replace extras with non-matching distractors)
+	if valid_indices.size() > 1:
+		for k: int in range(1, valid_indices.size()):
+			var idx := valid_indices[k]
+			var used := _used_lower_set(bank)
+			bank[idx] = _pick_distractor(valid_set, used, pref_choices, all_targets, r)
+			age_tick += 1
+			ages[idx] = age_tick
+		valid_indices = [valid_indices[0]]
+
+	# Ensure EXACTLY 1 valid partner exists in the bank
+	if valid_indices.is_empty():
+		var target_idx := -1
+		for i: int in range(BANK_SIZE):
+			if bank[i].strip_edges().is_empty():
+				target_idx = i
+				break
+		if target_idx == -1:
+			target_idx = 0
+			for i: int in range(1, BANK_SIZE):
+				if ages[i] < ages[target_idx]:
+					target_idx = i
+		bank[target_idx] = str(block.get("word", "")).strip_edges()
+		age_tick += 1
+		ages[target_idx] = age_tick
+
+	# Fill any remaining empty slots with non-valid unique distractors
+	for i: int in range(BANK_SIZE):
+		if bank[i].strip_edges().is_empty():
+			var used := _used_lower_set(bank)
+			bank[i] = _pick_distractor(valid_set, used, pref_choices, all_targets, r)
+			age_tick += 1
+			ages[i] = age_tick
+
+	var final_valid := 0
+	for w: String in bank:
+		if valid_set.has(w.strip_edges().to_lower()):
+			final_valid += 1
+	return {"bank": bank, "ages": ages, "age_tick": age_tick, "valid_count": final_valid}
+
+
+static func _used_lower_set(bank: Array[String]) -> Dictionary:
+	var s: Dictionary = {}
+	for w: String in bank:
+		var low := w.strip_edges().to_lower()
+		if not low.is_empty():
+			s[low] = true
+	return s
+
+
+static func _pick_distractor(
+	forbidden: Dictionary,
+	used: Dictionary,
+	prefer_choices: Array[String],
+	all_targets: Array[String],
+	rng: RandomNumberGenerator
+) -> String:
+	var pref_copy := prefer_choices.duplicate()
+	_shuffle_strings(pref_copy, rng)
+	for cand: String in pref_copy:
+		var low := cand.strip_edges().to_lower()
+		if not low.is_empty() and not forbidden.has(low) and not used.has(low):
+			return cand.strip_edges()
+	var pool := all_targets.duplicate()
+	_shuffle_strings(pool, rng)
+	for cand: String in pool:
+		var low := cand.strip_edges().to_lower()
+		if not low.is_empty() and not forbidden.has(low) and not used.has(low):
+			return cand.strip_edges()
+	return "time"
+
+
+static func _parse_allowed_cefrs(cefr_filter: Variant) -> Dictionary:
+	var allowed: Dictionary = {}
+	if cefr_filter is Array:
+		for c: Variant in (cefr_filter as Array):
+			var cs := str(c).strip_edges()
+			if cs == "All" or cs == "All Levels":
+				allowed.clear()
+				break
+			if not cs.is_empty():
+				allowed[cs] = true
+	elif cefr_filter is String:
+		var cs := str(cefr_filter).strip_edges()
+		if cs != "All" and cs != "All Levels" and not cs.is_empty():
+			allowed[cs] = true
+	return allowed
+
+
+static func is_a2_only_filter(cefr_filter: Variant) -> bool:
+	var allowed := _parse_allowed_cefrs(cefr_filter)
+	return allowed.size() == 1 and allowed.has("A2")
+
+
+static func _expand_anagram_cefrs(allowed_cefrs: Dictionary) -> Dictionary:
+	if allowed_cefrs.is_empty():
+		return {}
+	var expanded := allowed_cefrs.duplicate()
+	if allowed_cefrs.has("A2"):
+		expanded["A1"] = true
+	if allowed_cefrs.has("C2"):
+		expanded["C1"] = true
+	return expanded
+
+
+static func build_deck(
+	count: int,
+	collocations: Array[Dictionary],
+	wf_bank: Array[Dictionary],
+	anagram_bank: Array[Dictionary],
+	cefr_filter: Variant = "All",
+	type_filter: String = "all",
+	seed_val: int = 0
+) -> Array[Dictionary]:
+	var rng := RandomNumberGenerator.new()
+	if seed_val != 0:
+		rng.seed = seed_val
+	else:
+		rng.randomize()
+
+	var allowed_cefrs := _parse_allowed_cefrs(cefr_filter)
+	var type_key := type_filter.strip_edges()
+	var filter_by_type := not type_key.is_empty() and type_key != "all"
+
+	var col_pool: Array[Dictionary] = []
+	var boss_pool: Array[Dictionary] = []
+	for raw: Dictionary in collocations:
+		var d := decompose_entry(raw)
+		var c := str(d.get("cefr", ""))
+		var t := str(d.get("type", ""))
+		if not allowed_cefrs.is_empty() and not allowed_cefrs.has(c):
+			continue
+		if filter_by_type and t != type_key:
+			continue
+		col_pool.append(d)
+		if c == "B2" or c == "C1":
+			boss_pool.append(d)
+
+	if col_pool.is_empty():
+		for raw: Dictionary in collocations:
+			col_pool.append(decompose_entry(raw))
+	if boss_pool.is_empty():
+		for raw: Dictionary in collocations:
+			var d := decompose_entry(raw)
+			if str(d.get("cefr", "")) in ["B2", "C1"]:
+				boss_pool.append(d)
+	if boss_pool.is_empty():
+		boss_pool = col_pool.duplicate()
+
+	# Word Forge pool: strictly entries with a valid 4-item `choices` array
+	var wf_pool: Array[Dictionary] = []
+	var a2_only := is_a2_only_filter(cefr_filter)
+	if not a2_only:
+		for raw_wf: Dictionary in wf_bank:
+			var ch_v: Variant = raw_wf.get("choices", [])
+			if not (ch_v is Array) or (ch_v as Array).size() != 4:
+				continue
+			if not allowed_cefrs.is_empty() and not allowed_cefrs.has(str(raw_wf.get("cefr", ""))):
+				continue
+			wf_pool.append(raw_wf.duplicate(true))
+		if wf_pool.is_empty():
+			for raw_wf: Dictionary in wf_bank:
+				var ch_v: Variant = raw_wf.get("choices", [])
+				if ch_v is Array and (ch_v as Array).size() == 4:
+					wf_pool.append(raw_wf.duplicate(true))
+
+	# Anagram pool: 4-6 letter words with adjacent-CEFR fallback for A2/C2
+	var ana_cefrs := _expand_anagram_cefrs(allowed_cefrs)
+	var ana_pool: Array[Dictionary] = []
+	for raw_a: Dictionary in anagram_bank:
+		var w := str(raw_a.get("word", "")).strip_edges()
+		if w.length() < 4 or w.length() > 6:
+			continue
+		if not ana_cefrs.is_empty() and not ana_cefrs.has(str(raw_a.get("cefr", ""))):
+			continue
+		ana_pool.append(raw_a.duplicate(true))
+	if ana_pool.is_empty():
+		for raw_a: Dictionary in anagram_bank:
+			var w := str(raw_a.get("word", "")).strip_edges()
+			if w.length() >= 4 and w.length() <= 6:
+				ana_pool.append(raw_a.duplicate(true))
+
+	_shuffle_dicts(col_pool, rng)
+	_shuffle_dicts(boss_pool, rng)
+	_shuffle_dicts(wf_pool, rng)
+	_shuffle_dicts(ana_pool, rng)
+
+	var col_idx := 0
+	var boss_idx := 0
+	var wf_idx := 0
+	var ana_idx := 0
+	var power_toggle := true # alternated: WF -> Anagram -> WF...
+
+	var deck: Array[Dictionary] = []
+	for i: int in range(maxi(1, count)):
+		var slot := i + 1
+		var block: Dictionary = {}
+		if is_power_slot(slot):
+			var want_wf := power_toggle and not wf_pool.is_empty()
+			if not a2_only:
+				power_toggle = not power_toggle
+			if want_wf:
+				var wf_src := wf_pool[wf_idx % wf_pool.size()]
+				wf_idx += 1
+				var ch_list: Array[String] = []
+				for cv: Variant in (wf_src.get("choices", []) as Array):
+					ch_list.append(str(cv))
+				_shuffle_strings(ch_list, rng)
+				block = {
+					"uid": slot,
+					"kind": "power_wf",
+					"id": str(wf_src.get("id", "wf_%d" % slot)),
+					"word": str(wf_src.get("word", "")).strip_edges(),
+					"stem": str(wf_src.get("stem", "")).strip_edges().to_upper(),
+					"sentence": str(wf_src.get("sentence", "")),
+					"cefr": str(wf_src.get("cefr", "B1")),
+					"choices": ch_list,
+					"grammar_note": str(wf_src.get("grammar_note", "")),
+				}
+			elif not ana_pool.is_empty():
+				var a_src := ana_pool[ana_idx % ana_pool.size()]
+				ana_idx += 1
+				var target_up := str(a_src.get("word", "")).strip_edges().to_upper()
+				var letters: Array[String] = []
+				for ch_i: int in range(target_up.length()):
+					letters.append(target_up.substr(ch_i, 1))
+				_shuffle_strings(letters, rng)
+				if "".join(letters) == target_up and letters.size() > 1:
+					var tmp := letters[0]
+					letters[0] = letters[1]
+					letters[1] = tmp
+				block = {
+					"uid": slot,
+					"kind": "power_ana",
+					"id": str(a_src.get("id", "ana_%d" % slot)),
+					"word": target_up,
+					"cefr": str(a_src.get("cefr", "A1")),
+					"hint": str(a_src.get("synonym_hint", a_src.get("definition", ""))),
+					"scrambled": letters,
+				}
+		elif is_boss_slot(slot) and not boss_pool.is_empty():
+			block = boss_pool[boss_idx % boss_pool.size()].duplicate(true)
+			boss_idx += 1
+			block["uid"] = slot
+			block["kind"] = "boss"
+		else:
+			if col_pool.is_empty():
+				continue
+			block = col_pool[col_idx % col_pool.size()].duplicate(true)
+			col_idx += 1
+			block["uid"] = slot
+			block["kind"] = "col"
+
+		if not block.is_empty():
+			deck.append(block)
+	return deck
+
+
+static func validate_block_submission(block: Dictionary, chosen: String, anchor_index: Dictionary) -> bool:
+	var clean := chosen.strip_edges().to_lower()
+	if clean.is_empty():
+		return false
+	var kind := str(block.get("kind", "col"))
+	if kind == "power_wf" or kind == "power_ana":
+		return clean == str(block.get("word", "")).strip_edges().to_lower()
+	var valid_words := get_valid_words_for_block(block, anchor_index)
+	return valid_words.has(clean)
+
+
+static func pick_leader_rival(wells: Dictionary, sender_id: int) -> int:
+	var best_pid := 0
+	var best_score := -1
+	var best_stack := 999
+	for pid_v: Variant in wells.keys():
+		var pid := int(pid_v)
+		if pid == sender_id:
+			continue
+		var w: Dictionary = wells[pid_v] as Dictionary
+		if not bool(w.get("alive", true)):
+			continue
+		var sc := int(w.get("score", 0))
+		var st := int(w.get("stack_height", 0))
+		if sc > best_score or (sc == best_score and st < best_stack) or (sc == best_score and st == best_stack and (best_pid == 0 or pid < best_pid)):
+			best_score = sc
+			best_stack = st
+			best_pid = pid
+	return best_pid
+
+
+static func resolve_winner(wells: Dictionary) -> Dictionary:
+	# Tie-break order: alive first -> highest score -> lowest stack height -> most cleared -> shared win
+	var candidates: Array[Dictionary] = []
+	for pid_v: Variant in wells.keys():
+		var w: Dictionary = wells[pid_v] as Dictionary
+		candidates.append({
+			"pid": int(pid_v),
+			"name": str(w.get("name", "Player")),
+			"alive": bool(w.get("alive", true)),
+			"score": int(w.get("score", 0)),
+			"stack_height": int(w.get("stack_height", 0)),
+			"cleared_count": int(w.get("cleared_count", 0)),
+		})
+	if candidates.is_empty():
+		return {"winner_id": 0, "winner_name": "Draw", "points": 0, "shared": true}
+
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if bool(a["alive"]) != bool(b["alive"]):
+			return bool(a["alive"])
+		if int(a["score"]) != int(b["score"]):
+			return int(a["score"]) > int(b["score"])
+		if int(a["stack_height"]) != int(b["stack_height"]):
+			return int(a["stack_height"]) < int(b["stack_height"])
+		if int(a["cleared_count"]) != int(b["cleared_count"]):
+			return int(a["cleared_count"]) > int(b["cleared_count"])
+		return int(a["pid"]) < int(b["pid"])
+	)
+	var top := candidates[0]
+	var is_shared := false
+	if candidates.size() >= 2:
+		var runner := candidates[1]
+		is_shared = (
+			bool(top["alive"]) == bool(runner["alive"])
+			and int(top["score"]) == int(runner["score"])
+			and int(top["stack_height"]) == int(runner["stack_height"])
+			and int(top["cleared_count"]) == int(runner["cleared_count"])
+		)
+	return {
+		"winner_id": 0 if is_shared else int(top["pid"]),
+		"winner_name": "Shared Win!" if is_shared else str(top["name"]),
+		"points": int(top["score"]),
+		"shared": is_shared,
+	}
+
+
+static func dedupe_remediation_items(items: Array[Dictionary], max_cards: int = MAX_REMEDIATION_CARDS) -> Array[Dictionary]:
+	var seen: Dictionary = {}
+	var out: Array[Dictionary] = []
+	for item: Dictionary in items:
+		var kind := str(item.get("kind", "col"))
+		if kind == "power_wf" or kind == "power_ana":
+			continue
+		var key := str(item.get("id", item.get("phrase", item.get("word", "")))).strip_edges().to_lower()
+		if key.is_empty() or seen.has(key):
+			continue
+		seen[key] = true
+		out.append(item.duplicate(true))
+		if out.size() >= max_cards:
+			break
+	return out
+
+
+static func _shuffle_strings(arr: Array[String], rng: RandomNumberGenerator) -> void:
+	for i: int in range(arr.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp
+
+
+static func _shuffle_dicts(arr: Array[Dictionary], rng: RandomNumberGenerator) -> void:
+	for i: int in range(arr.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp

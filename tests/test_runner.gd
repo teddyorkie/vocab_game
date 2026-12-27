@@ -44,6 +44,7 @@ func _initialize() -> void:
 		"test_game_module_and_all_arcade_boards",
 		"test_word_bank_and_modal_focus",
 		"test_collocations_module_and_compact_hub_cards",
+		"test_wordstack_arena_module_and_multiplayer",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -1274,7 +1275,7 @@ func test_word_formation_hub_mode() -> bool:
 
 func test_dry_registry_and_shared_widgets() -> bool:
 	var ids := GameRegistry.get_all_ids()
-	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"], "GameRegistry exposes all 7 hub cards including Collocations and Family Medley")
+	assert_eq(ids, ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations", "wordstack", "family_medley"], "GameRegistry exposes all 8 hub cards including Collocations, WordStack Arena, and Family Medley")
 	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_junior"), "Junior Archer (10–99)", "Math Forge junior tier renamed to Junior Archer")
 	assert_eq(GameRegistry.get_difficulty_label("math_forge", "countdown_pro"), "Pro Shooter (100–999)", "Math Forge pro tier renamed to Pro Shooter")
 	assert_eq(GameRegistry.get_next_label("math_forge"), "Next Target", "Math Forge uses Next Target")
@@ -2007,8 +2008,8 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	await process_frame
 	await process_frame
 
-	assert_eq(scene.game_cards_grid.get_child_count(), 7, "Hub displays all 7 game cards")
-	assert_eq(scene.game_cards_grid.columns, 3, "Hub lays out 7 games into 3 rows (3 columns)")
+	assert_eq(scene.game_cards_grid.get_child_count(), 8, "Hub displays all 8 game cards")
+	assert_eq(scene.game_cards_grid.columns, 3, "Hub lays out 8 games into 3 rows (3 columns)")
 	for card_idx: int in range(scene.game_cards_grid.get_child_count()):
 		var card := scene.game_cards_grid.get_child(card_idx) as PanelContainer
 		assert_true(card.size.y > 0.0 and card.size.y <= 150.0, "Hub card #%d compact 3-row height (actual %.1f)" % [card_idx, card.size.y])
@@ -2146,6 +2147,141 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	await process_frame
 	assert_true(not scene._remediation_overlay.visible and scene.summary_view.visible, "Summary opens after Post-Match Remediation")
 	assert_true(scene.rematch_confirm_overlay.visible, "Queued rematch popup appears cleanly after Post-Match Remediation")
+
+	mp_s.call("leave_room")
+	lb.queue_free()
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_wordstack_arena_module_and_multiplayer() -> bool:
+	var wb := WordBank.new()
+	wb.load_default_banks()
+	var col_bank := wb.get_collocations_bank()
+	var wf_bank := wb.get_word_formation_bank()
+	var ana_bank := wb.get_anagram_bank()
+
+	# 1. Word Forge offline choices present on all 554 entries
+	var wf_with_choices := 0
+	for it: Dictionary in wf_bank:
+		var ch_v: Variant = it.get("choices", [])
+		if ch_v is Array and (ch_v as Array).size() == 4:
+			wf_with_choices += 1
+	assert_eq(wf_with_choices, wf_bank.size(), "All word_formation.json entries have 4 authored choices")
+
+	# 2. Bare-anchor index & Smart Word Bank single-valid-partner invariant
+	var anchor_index := WordStackLogic.build_anchor_index(col_bank)
+	var all_targets := WordStackLogic.collect_all_targets(col_bank)
+	assert_true(anchor_index.has("___ up"), "Anchor index contains shared anchor ___ up")
+	assert_true(anchor_index.has("___ cold"), "Anchor index contains shared anchor ___ cold")
+	var cold_valid := anchor_index["___ cold"] as Array
+	assert_true(cold_valid.has("bitter") and cold_valid.has("bitterly"), "___ cold accepts both bitter and bitterly")
+
+	# Force BOTH bitter and bitterly into the bank and verify enforce_smart_bank trims to EXACTLY 1 valid partner
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var bank_dirty: Array[String] = ["bitter", "bitterly", "freezing", "rain", "coffee", "notes"]
+	var ages_dirty: Array[int] = [1, 2, 3, 4, 5, 6]
+	var blk_cold := WordStackLogic.decompose_entry({"word": "bitter", "phrase": "bitter cold", "choices": ["bitter", "sour", "spicy", "sharp"]})
+	var res_clean := WordStackLogic.enforce_smart_bank(bank_dirty, ages_dirty, 6, blk_cold, anchor_index, all_targets, rng)
+	assert_eq(int(res_clean["valid_count"]), 1, "Smart Word Bank keeps EXACTLY 1 valid partner on shared anchor ___ cold")
+
+	# 3. Deterministic deck rhythm: Power every 6th (6,12,18), Boss offset mid-cycle (9,15,21), zero collision
+	var deck := WordStackLogic.build_deck(24, col_bank, wf_bank, ana_bank, "All", "all", 12345)
+	assert_eq(deck.size(), 24, "build_deck returns requested count")
+	for slot: int in [6, 12, 18, 24]:
+		var b_kind := str(deck[slot - 1].get("kind", ""))
+		assert_true(b_kind == "power_wf" or b_kind == "power_ana", "Slot %d is a Power Block (%s)" % [slot, b_kind])
+	for slot: int in [9, 15, 21]:
+		assert_eq(str(deck[slot - 1].get("kind", "")), "boss", "Slot %d is a Boss Block" % slot)
+
+	# A2-only session uses Anagram Power Blocks only
+	var a2_deck := WordStackLogic.build_deck(18, col_bank, wf_bank, ana_bank, "A2", "all", 777)
+	for slot: int in [6, 12, 18]:
+		assert_eq(str(a2_deck[slot - 1].get("kind", "")), "power_ana", "A2-only slot %d uses Anagram Power Block" % slot)
+
+	# 4. Excluded from Family Medley
+	assert_true(not FamilyMedleyModule.get_medley_subgames("all_games").has("wordstack"), "WordStack Arena excluded from Family Medley")
+
+	# 5. Setup dropdown switches Arena Mode (Solo) <-> Speed Tier (MP) + Hint hidden
+	var scene: Control = load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	scene._select_game_from_hub("wordstack")
+	await process_frame
+	var diff_lbl := scene.difficulty_cell.get_node_or_null("DifficultyLabel") as Label
+	assert_eq(diff_lbl.text, "Arena Mode", "Solo Setup shows Arena Mode")
+	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	await process_frame
+	assert_eq(diff_lbl.text, "Speed Tier", "MP Setup shows Speed Tier")
+	scene._set_play_mode(scene.PlayMode.SOLO)
+	await process_frame
+
+	# Start Solo VS AI & verify lockout freezes drop progress
+	scene._on_start_pressed()
+	await process_frame
+	assert_true(scene._active_board is WordStackBoard, "Mounts WordStackBoard")
+	assert_true(not scene.hint_button.visible, "WordStack Arena hides Hint button")
+	var wsb := scene._active_board as WordStackBoard
+	var active_blk: Dictionary = wsb._active_block
+	var wrong_slot := -1
+	for i: int in range(wsb.get_active_bank().size()):
+		if not WordStackLogic.validate_block_submission(active_blk, wsb.get_active_bank()[i], wsb._anchor_index):
+			wrong_slot = i
+			break
+	assert_true(wrong_slot >= 0, "Finds a wrong bank slot for lockout test")
+	wsb._on_bank_slot_pressed(wrong_slot)
+	assert_true(wsb.get_lockout_left() >= 1.4, "Wrong tap triggers 1.5s lockout")
+	var prog_before := wsb.get_block_progress()
+	wsb.step_simulation(0.5)
+	assert_true(is_equal_approx(wsb.get_block_progress(), prog_before), "Falling block freezes during 1.5s lockout")
+
+	# 6. Tie-breaker ordering
+	var tied := {
+		1: {"name": "A", "alive": true, "score": 300, "stack_height": 4, "cleared_count": 3},
+		2: {"name": "B", "alive": true, "score": 300, "stack_height": 2, "cleared_count": 3},
+	}
+	assert_eq(int(WordStackLogic.resolve_winner(tied)["winner_id"]), 2, "Tie-break prefers lowest stack height")
+
+	# 7. Deduplication & 5-card cap on remediation
+	var dup_list: Array[Dictionary] = []
+	for i: int in range(8):
+		dup_list.append({"id": "col_00%d" % (i % 6 + 1), "word": "make", "phrase": "make a mistake"})
+	assert_eq(WordStackLogic.dedupe_remediation_items(dup_list, 5).size(), 5, "Remediation caps at 5 deduplicated cards")
+
+	# 8. 3-player LoopbackMatchTransport: leader targeting + KO early end_round
+	var mp_s: Node = root.get_node("MatchSession")
+	var lb := LoopbackMatchTransport.new()
+	root.add_child(lb)
+	var ws_settings := {"game_type": "wordstack", "difficulty": "standard", "session_length": 1, "timer_enabled": true, "timer_seconds": 90}
+	mp_s.call("host_with_transport", lb, "Host", ws_settings, "WSARNA")
+	var p_map := mp_s.get("players") as Dictionary
+	p_map[2] = mp_s.call("_make_player_record", "RivalA")
+	p_map[3] = mp_s.call("_make_player_record", "RivalB")
+	mp_s.set("players", p_map)
+	var ws_mod := GameRegistry.get_module("wordstack")
+	var ws_q := ws_mod.build_queue(1, ws_settings, {"word_bank": wb})
+	mp_s.call("start_match", ws_q, ws_settings)
+	await process_frame
+
+	# Score points for RivalA (2) so RivalA is the leader
+	var blk0: Dictionary = (ws_q[0]["blocks"] as Array)[0] as Dictionary
+	var blk1: Dictionary = (ws_q[0]["blocks"] as Array)[1] as Dictionary
+	var blk2: Dictionary = (ws_q[0]["blocks"] as Array)[2] as Dictionary
+	mp_s.call("_server_handle_game_action", 2, {"kind": "ws_match", "uid": int(blk0["uid"]), "chosen": str(blk0["word"])})
+	# Host gets 3-streak -> sends +1 garbage to leader (RivalA)
+	mp_s.call("_server_handle_game_action", 1, {"kind": "ws_match", "uid": int(blk0["uid"]), "chosen": str(blk0["word"])})
+	mp_s.call("_server_handle_game_action", 1, {"kind": "ws_match", "uid": int(blk1["uid"]), "chosen": str(blk1["word"])})
+	mp_s.call("_server_handle_game_action", 1, {"kind": "ws_match", "uid": int(blk2["uid"]), "chosen": str(blk2["word"])})
+	var wells_now: Dictionary = (mp_s.get("_round_state") as Dictionary).get("wells", {}) as Dictionary
+	assert_eq(int((wells_now[2] as Dictionary).get("pending_garbage", 0)), 1, "3-streak auto-targets leader with +1 pending garbage")
+
+	# KO RivalA and RivalB -> ends round immediately with Host as survivor
+	mp_s.call("_server_handle_game_action", 2, {"kind": "ws_ko"})
+	assert_true(bool(mp_s.call("is_round_active")), "2 survivors remain -> round stays active")
+	mp_s.call("_server_handle_game_action", 3, {"kind": "ws_ko"})
+	assert_true(not bool(mp_s.call("is_round_active")), "1 survivor remains -> early end_round fires")
 
 	mp_s.call("leave_room")
 	lb.queue_free()

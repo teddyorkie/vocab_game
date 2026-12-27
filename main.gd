@@ -938,6 +938,7 @@ func _set_play_mode(mode: PlayMode) -> void:
 	host_controls_vbox.visible = (mode == PlayMode.HOST_MP)
 	join_controls_hbox.visible = (mode == PlayMode.JOIN_MP)
 	_refresh_length_options(mode == PlayMode.SOLO)
+	_rebuild_difficulty_options_for_game(GameRegistry.get_spec(_game_id))
 	_refresh_setup_game_header()
 
 	var editable := (mode != PlayMode.JOIN_MP)
@@ -1067,15 +1068,19 @@ func _rebuild_timer_options_for_game(spec: Dictionary) -> void:
 
 
 func _rebuild_difficulty_options_for_game(spec: Dictionary) -> void:
+	var use_mp_opts := (_play_mode != PlayMode.SOLO) and spec.has("mp_difficulty_options")
+	var lbl_key := "mp_difficulty_label" if use_mp_opts else "difficulty_label"
+	var opts_key := "mp_difficulty_options" if use_mp_opts else "difficulty_options"
+	var def_key := "mp_default_difficulty" if use_mp_opts else "default_difficulty"
 	if is_instance_valid(difficulty_cell):
 		var lbl_node := difficulty_cell.get_node_or_null("DifficultyLabel") as Label
 		if lbl_node != null:
-			lbl_node.text = str(spec.get("difficulty_label", "Difficulty"))
+			lbl_node.text = str(spec.get(lbl_key, spec.get("difficulty_label", "Difficulty")))
 	if difficulty_option == null:
 		return
 	difficulty_option.clear()
-	var d_opts: Variant = spec.get("difficulty_options", [])
-	var def_id := str(spec.get("default_difficulty", ""))
+	var d_opts: Variant = spec.get(opts_key, [])
+	var def_id := str(spec.get(def_key, spec.get("default_difficulty", "")))
 	var def_sel := 0
 	if d_opts is Array:
 		for i: int in range((d_opts as Array).size()):
@@ -1542,8 +1547,13 @@ func _mount_board_for_game(gid: String) -> void:
 			_active_board.sfx_requested.connect(_on_board_sfx_requested)
 			_active_board.best_attempt_updated.connect(_on_board_best_attempt_updated)
 			_active_board.timer_pause_changed.connect(_on_board_timer_pause_changed)
+			_active_board.action_requested.connect(_on_board_action_requested)
 			mini_game_mount.add_child(_active_board)
 	mini_game_mount.visible = is_instance_valid(_active_board)
+
+
+func _on_board_action_requested(action: Dictionary) -> void:
+	MatchSession.send_game_action(action)
 
 
 func _on_board_submit_requested(payload: String) -> void:
@@ -1611,6 +1621,8 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_apply_word_clues(_current_entry, mod)
 	_mount_board_for_game(gid)
 	if is_instance_valid(_active_board):
+		if _active_board.has_method("set_session_context"):
+			_active_board.call("set_session_context", not MatchSession.is_mp_active, MatchSession.get_local_peer_id())
 		_active_board.apply_responsive_scale(_last_font_scale, _tile_min_size, _tile_font_size)
 		_active_board.setup_round(_current_entry, is_boss, settings)
 	_update_hint_button_state()
@@ -2231,6 +2243,18 @@ func _on_solo_remediation_dismissed() -> void:
 func _on_session_game_event_received(event: Dictionary) -> void:
 	if is_instance_valid(_active_board):
 		_active_board.on_server_event(event)
+	if bool(event.get("suppress_generic_banner", false)):
+		if MatchSession.is_mp_active:
+			_refresh_mp_strip()
+		var sc_ev: Variant = event.get("scores", {})
+		var my_pid := MatchSession.get_local_peer_id()
+		if sc_ev is Dictionary and (sc_ev as Dictionary).has(my_pid):
+			_score = int((sc_ev as Dictionary)[my_pid])
+		if MatchSession.players.has(my_pid):
+			_streak = int((MatchSession.players[my_pid] as Dictionary).get("streak", _streak))
+			_best_streak = maxi(_best_streak, _streak)
+		_refresh_hud_counters()
+		return
 	if bool(event.get("accepted", false)):
 		if MatchSession.is_mp_active:
 			_refresh_mp_strip()
@@ -2367,6 +2391,11 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	_score = int(scores.get(my_id, _score))
 	_best_streak = maxi(_best_streak, int(streaks.get(my_id, _best_streak)))
 	if not is_mp:
+		if str(_active_settings.get("game_type", "")) == "wordstack" and not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+			var ws_cards := WordStackLogic.dedupe_remediation_items(_mp_personal_missed, WordStackLogic.MAX_REMEDIATION_CARDS)
+			_remediation_overlay.show_post_match_queue(ws_cards, WordStackLogic.REMEDIATION_COOLDOWN_SEC)
+			_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
+			return
 		_show_solo_summary()
 		return
 	_record_best_stats(_score, _best_streak)
@@ -2421,7 +2450,9 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	_populate_summary_words(final_players)
 	play_again_button.visible = MatchSession.is_authority_host()
 	if not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
-		_remediation_overlay.show_post_match_queue(_mp_personal_missed, MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC)
+		var is_ws := (str(_active_settings.get("game_type", "")) == "wordstack")
+		var cd := WordStackLogic.REMEDIATION_COOLDOWN_SEC if is_ws else MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC
+		_remediation_overlay.show_post_match_queue(_mp_personal_missed, cd)
 		_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
 		return
 	_show_screen(&"summary")
@@ -2431,6 +2462,9 @@ func _on_mp_remediation_queue_finished() -> void:
 	if _modal_focus != null:
 		_modal_focus.pop(&"post_match_remediation", null, false)
 	_mp_personal_missed.clear()
+	if not MatchSession.is_mp_active:
+		_show_solo_summary()
+		return
 	_show_screen(&"summary")
 	if not _queued_rematch_invite.is_empty():
 		var inv := _queued_rematch_invite.duplicate(true)

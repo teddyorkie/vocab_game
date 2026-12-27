@@ -12,6 +12,8 @@ signal sfx_requested(sfx_name: StringName, jitter: float)
 signal best_attempt_updated(payload: String)
 @warning_ignore("unused_signal")
 signal timer_pause_changed(paused: bool)
+@warning_ignore("unused_signal")
+signal action_requested(action: Dictionary)
 
 var _entry: Dictionary = {}
 var _is_boss := false
