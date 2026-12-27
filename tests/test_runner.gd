@@ -2070,9 +2070,26 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	assert_eq(wb.get_collocations_bank().size(), 280, "WordBank loads all 280 collocations entries")
 
 	var by_type := {}
+	var dup_word_re := RegEx.new()
+	dup_word_re.compile("(?i)\\b([a-z']+)\\s+\\1\\b")
+	var bad_col_entries := 0
 	for item: Dictionary in wb.get_collocations_bank():
 		var tk := str(item.get("type", ""))
 		by_type[tk] = int(by_type.get(tk, 0)) + 1
+		var w_low := str(item.get("word", "")).strip_edges().to_lower()
+		var sent := str(item.get("sentence", ""))
+		var sec := str(item.get("second_example", ""))
+		var c_low: Array[String] = []
+		for c_v: Variant in (item.get("choices", []) as Array):
+			c_low.append(str(c_v).strip_edges().to_lower())
+		var bc_low: Array[String] = []
+		for bc_v: Variant in (item.get("boss_choices", []) as Array):
+			bc_low.append(str(bc_v).strip_edges().to_lower())
+		var filled_s := sent.replace("______", w_low)
+		var filled_2 := sec.replace("______", w_low)
+		if not c_low.has(w_low) or not bc_low.has(w_low) or not sent.contains("______") or not sec.contains("______") or dup_word_re.search(filled_s) != null or dup_word_re.search(filled_2) != null:
+			bad_col_entries += 1
+	assert_eq(bad_col_entries, 0, "All 280 collocations have valid blanks, matching choices, and no double-word fills")
 	assert_eq(int(by_type.get("verb_noun", 0)), 55, "55 verb_noun")
 	assert_eq(int(by_type.get("adj_noun", 0)), 55, "55 adj_noun")
 	assert_eq(int(by_type.get("adverbs", 0)), 55, "55 adverbs")
