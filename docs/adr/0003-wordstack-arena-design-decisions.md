@@ -15,5 +15,5 @@ For **WordStack Arena** (`id: "wordstack"`), we chose three interlocking trade-o
 - `word_formation.json` gains an offline-authored `choices` field (3 distractors per entry, reviewed for obvious errors) before shipping **WordStack Arena**.
 - **WordStack Arena** stays excluded from **Family Medley** and uses `MatchSession`'s existing `send_game_action` / `_broadcast_game_event` seam (plus an `end_round` flag for early KO resolution).
 - Every **Smart Word Bank** refill enforces the **exactly 1 valid partner** invariant for shared bare anchors (replacing any extra valid partner with a non-matching distractor) and must be covered by a unit test.
-- Playtest-validated baseline pacing: `4.0s` drop, `1.5s` lockout, **Power Block** every `6` blocks, `0.50×` Slow-Mo.
+- Playtest-validated baseline pacing: `5.0s` drop (`6.5s` Chill / `4.0s` Turbo / `3.5s` Survival floor), `1.5s` lockout, **Power Block** every `6` blocks, `0.50×` Slow-Mo.
 - Naming deliberately avoids "Duel" everywhere in UI, IDs, and docs because rooms support 2–4 **Players**.

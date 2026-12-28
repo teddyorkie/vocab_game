@@ -36,9 +36,9 @@ const SPEC := {
 	"mp_difficulty_label": "Speed Tier",
 	"mp_default_difficulty": "standard",
 	"mp_difficulty_options": [
-		{"id": "chill", "label": "Chill (5.5s)"},
-		{"id": "standard", "label": "Standard (4.0s)"},
-		{"id": "turbo", "label": "Turbo (3.0s)"},
+		{"id": "chill", "label": "Chill (6.5s)"},
+		{"id": "standard", "label": "Standard (5.0s)"},
+		{"id": "turbo", "label": "Turbo (4.0s)"},
 	],
 	"setup_features": {"cefr": true, "topic": false, "length": true, "timer": true, "auto_assist": false, "difficulty": true},
 	"multi_claim": true,
