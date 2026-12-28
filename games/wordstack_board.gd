@@ -1005,7 +1005,7 @@ func _get_stack_top_y(well_h: float) -> float:
 func _update_falling_block_pos() -> void:
 	var well_h := _get_well_height()
 	var stack_top_y := _get_stack_top_y(well_h)
-	var blk_h := 62.0
+	var blk_h := maxf(62.0, _falling_panel.get_combined_minimum_size().y)
 	var top_pad := 8.0
 	if _pending_garbage > 0:
 		top_pad = 38.0

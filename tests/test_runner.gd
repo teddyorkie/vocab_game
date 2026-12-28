@@ -2471,18 +2471,20 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var missed_col := missed_colors.get("font", Color.WHITE) as Color
 	assert_true(missed_bg.r < 0.1 and missed_bg.g < 0.1 and missed_bg.b < 0.1, "Missed block row uses black background")
 	assert_true(missed_col.r < 0.65 and missed_col.g < 0.65 and missed_col.b < 0.65, "Missed block row uses greyed-out text")
-	# Drop 2 more missed blocks (total 3 > 2), then step next block right up to landing (~0.98 progress) and verify visual contact with stack top
+	# Drop 2 more missed blocks (total 3 > 2), then step next block right up to landing (~0.99 progress) and verify visual contact with stack top
 	surv_wsb.step_simulation(drop_step)
 	surv_wsb.step_simulation(drop_step)
 	assert_eq(surv_wsb.get_stack_height(), 3, "3 missed blocks stacked")
-	for _s: int in range(100):
-		if surv_wsb.get_block_progress() >= 0.97:
+	surv_wsb.set_process(false)
+	for _s: int in range(600):
+		if surv_wsb.get_block_progress() >= 0.99:
 			break
-		surv_wsb.step_simulation(0.05)
+		surv_wsb.step_simulation(0.01)
 	await process_frame
 	assert_eq(surv_wsb.get_stack_height(), 3, "Block #4 has not landed yet before touching stack")
-	assert_true(surv_wsb.get_block_progress() >= 0.97, "Block #4 progressed >=97% down the well")
+	assert_true(surv_wsb.get_block_progress() >= 0.99, "Block #4 progressed >=99% down the well")
 	var touch_rects := surv_wsb.get_layout_rects()
+	surv_wsb.set_process(true)
 	var fall_bot := (touch_rects["falling"] as Rect2).end.y
 	var stack_top := (touch_rects["stack"] as Rect2).position.y
 	assert_true(absf(fall_bot - stack_top) < 12.0, "Falling block descends all the way down to touch >2 missed stack rows (bot=%.1f top=%.1f)" % [fall_bot, stack_top])
