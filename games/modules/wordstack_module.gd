@@ -453,12 +453,14 @@ func _apply_ko(sender: int, entry: Dictionary, wells: Dictionary, players: Dicti
 	wells[sender] = w
 	round_state["wells"] = wells
 
+	var is_survival := bool(entry.get("is_survival", false))
+	var is_solo_human_ko := (is_survival or wells.has(AI_PEER_ID)) and sender != AI_PEER_ID
 	var alive_count := 0
 	for pid_v: Variant in wells.keys():
 		if bool((wells[pid_v] as Dictionary).get("alive", true)):
 			alive_count += 1
 	var total_players := wells.size()
-	var end_round := alive_count <= (0 if total_players <= 1 else 1)
+	var end_round := (not is_solo_human_ko) and (alive_count <= (0 if total_players <= 1 else 1))
 
 	var res := {
 		"accepted": false,
@@ -474,7 +476,7 @@ func _apply_ko(sender: int, entry: Dictionary, wells: Dictionary, players: Dicti
 	if end_round:
 		var win := WordStackLogic.resolve_winner(wells)
 		res["end_round"] = true
-		res["finish_match"] = bool(entry.get("is_survival", false))
+		res["finish_match"] = is_survival
 		res["winner_id"] = int(win["winner_id"])
 		res["winner_name"] = str(win["winner_name"])
 		res["winner_points"] = int(win["points"])

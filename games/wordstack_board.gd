@@ -58,6 +58,7 @@ var _is_survival := false
 var _mode_id := "ai_normal"
 var _hearts := WordStackLogic.SURVIVAL_HEARTS
 var _alive := true
+var _ko_timer_paused := false
 var _lockout_left := 0.0
 var _streak := 0
 var _pending_garbage := 0
@@ -172,6 +173,7 @@ func _init() -> void:
 	_stack_box.offset_bottom = -STACK_BOTTOM_PAD_PX
 	_stack_box.alignment = BoxContainer.ALIGNMENT_END
 	_stack_box.add_theme_constant_override("separation", int(STACK_SEP_PX))
+	_stack_box.sort_children.connect(_update_falling_block_pos)
 	_well_frame.add_child(_stack_box)
 
 	_falling_panel = PanelContainer.new()
@@ -389,6 +391,9 @@ func _on_setup_round() -> void:
 	_elapsed = 0.0
 	_hearts = WordStackLogic.SURVIVAL_HEARTS
 	_alive = true
+	if _ko_timer_paused:
+		_ko_timer_paused = false
+		timer_pause_changed.emit(false)
 	_lockout_left = 0.0
 	_streak = 0
 	_pending_garbage = 0
@@ -441,6 +446,8 @@ func _process(delta: float) -> void:
 
 func step_simulation(delta: float) -> void:
 	if _round_finished:
+		return
+	if _is_solo_mode and not _alive:
 		return
 	_elapsed += delta
 	if _pending_garbage > 0:
@@ -539,23 +546,37 @@ func _clear_rows(count: int, garbage_only: bool = false) -> int:
 	return removed
 
 
+func _enter_ko_state(is_hearts_out: bool = false) -> void:
+	_alive = false
+	_pending_garbage = 0
+	_pending_warning_elapsed = 0.0
+	if _is_solo_mode:
+		_ko_lbl.text = "Out of Hearts — Press Skip to continue!" if is_hearts_out else "KO — Press Skip to continue!"
+		if not _ko_timer_paused:
+			_ko_timer_paused = true
+			timer_pause_changed.emit(true)
+	else:
+		_ko_lbl.text = "KO — Spectating survivors!"
+	_ko_lbl.visible = true
+	_falling_panel.visible = false
+	_refresh_deck_ui()
+	_refresh_hud_line()
+
+
 func _handle_overflow_if_needed() -> bool:
 	if _stack_rows.size() < WordStackLogic.MAX_STACK_ROWS:
 		return false
 	if _is_survival:
 		_hearts -= 1
 		if _hearts <= 0:
-			_alive = false
-			_ko_lbl.text = "Out of Hearts!"
-			_ko_lbl.visible = true
+			_enter_ko_state(true)
 			action_requested.emit({"kind": WordStackLogic.ACT_KO})
 			return true
 		for _r: int in range(mini(WordStackLogic.SURVIVAL_RECOVER_CLEAR, _stack_rows.size())):
 			_stack_rows.pop_back()
 		banner_requested.emit("Heart lost! Cleared 4 rows (%d♥ left)" % _hearts)
 		return false
-	_alive = false
-	_ko_lbl.visible = true
+	_enter_ko_state(false)
 	return true
 
 
@@ -708,7 +729,7 @@ func _handle_wrong_choice(slot_idx: int, chosen: String) -> void:
 
 
 func _tick_solo_ai(delta: float) -> void:
-	if not bool(_solo_ai.get("alive", true)):
+	if _round_finished or (_is_solo_mode and not _alive) or not bool(_solo_ai.get("alive", true)):
 		return
 	var cd := float(_solo_ai.get("cd", 3.5)) - delta
 	if cd > 0.0:
@@ -759,6 +780,8 @@ func set_round_skipped() -> void:
 
 
 func on_server_event(event: Dictionary) -> void:
+	if _round_finished:
+		return
 	if str(event.get("kind", "")) != "ws_state":
 		return
 	var w_map: Variant = event.get("wells", {})
@@ -768,13 +791,12 @@ func on_server_event(event: Dictionary) -> void:
 	if _wells_remote.has(my_id):
 		var mine: Dictionary = _wells_remote[my_id] as Dictionary
 		var srv_pending := int(mine.get("pending_garbage", 0))
-		if srv_pending > _pending_garbage:
+		if _alive and srv_pending > _pending_garbage:
 			_pending_garbage = srv_pending
 			_pending_warning_elapsed = 0.0
 			banner_requested.emit("⚠️ Incoming +%d Garbage!" % srv_pending)
 		if not bool(mine.get("alive", true)) and _alive:
-			_alive = false
-			_ko_lbl.visible = true
+			_enter_ko_state(false)
 	if int(event.get("peer_id", 0)) == my_id and int(event.get("outgoing", 0)) > 0:
 		var t_id := int(event.get("target_id", 0))
 		var t_name := str((_wells_remote.get(t_id, {}) as Dictionary).get("name", "leader"))
@@ -823,6 +845,9 @@ func handle_key_input(key_ev: InputEventKey) -> bool:
 func on_round_finished(_won: bool, _entry_data: Dictionary) -> void:
 	_round_finished = true
 	_skip_btn.disabled = true
+	if _ko_timer_paused:
+		_ko_timer_paused = false
+		timer_pause_changed.emit(false)
 	_refresh_deck_ui()
 
 
@@ -840,6 +865,14 @@ func get_lockout_left() -> float:
 
 func get_block_progress() -> float:
 	return _block_progress
+
+
+func is_alive() -> bool:
+	return _alive
+
+
+func get_ko_label_text() -> String:
+	return _ko_lbl.text if _ko_lbl.visible else ""
 
 
 func get_hearts_left() -> int:
@@ -1005,7 +1038,7 @@ func _get_stack_top_y(well_h: float) -> float:
 func _update_falling_block_pos() -> void:
 	var well_h := _get_well_height()
 	var stack_top_y := _get_stack_top_y(well_h)
-	var blk_h := 62.0
+	var blk_h := maxf(62.0, _falling_panel.get_combined_minimum_size().y)
 	var top_pad := 8.0
 	if _pending_garbage > 0:
 		top_pad = 38.0
@@ -1048,7 +1081,7 @@ func _refresh_deck_ui() -> void:
 	var b_kind := str(pres["kind"])
 	var is_wf := (b_kind == WordStackLogic.KIND_POWER_WF)
 	var is_ana := (b_kind == WordStackLogic.KIND_POWER_ANA)
-	var tile_h := 44.0 if _is_compact else 54.0
+	var tile_h := 40.0 if _is_compact else 54.0
 	_clue_anchor_lbl.visible = not is_wf and not is_ana
 	_wf_sent_lbl.visible = is_wf
 	_ana_clue_box.visible = is_ana
@@ -1197,11 +1230,13 @@ func _refresh_layout() -> void:
 	var compact_changed := (compact != _is_compact)
 	_is_compact = compact
 	_arena_split.vertical = compact
+	_arena_split.add_theme_constant_override("separation", 6 if compact else 10)
+	_right_col.add_theme_constant_override("separation", 6 if compact else 10)
 	_rivals_box.vertical = false
 	_left_col.move_child(_status_strip, 0 if compact else 1)
-	var min_h := 180.0 if compact else (290.0 if vp_sz.y < 680.0 else 360.0)
+	var min_h := 160.0 if compact else (290.0 if vp_sz.y < 680.0 else 360.0)
 	_well_frame.custom_minimum_size = Vector2(180.0 if compact else 240.0, min_h)
-	_skip_btn.custom_minimum_size = Vector2(120, 42 if compact else 48)
+	_skip_btn.custom_minimum_size = Vector2(120, 40 if compact else 48)
 	if compact_changed and not _active_block.is_empty():
 		_refresh_falling_block_visuals()
 		_refresh_deck_ui()
