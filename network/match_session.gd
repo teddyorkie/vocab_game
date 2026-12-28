@@ -937,6 +937,12 @@ func _broadcast_round_finished(winner_id: int, winner_name: String, points: int,
 				if not _peer_personal_missed.has(missed_pid):
 					_peer_personal_missed[missed_pid] = []
 				(_peer_personal_missed[missed_pid] as Array).append(missed_item)
+	for pid: int in players.keys():
+		var extra_rem := active_mod.extract_post_match_remediation(round_entry, pid)
+		if not extra_rem.is_empty():
+			if not _peer_personal_missed.has(pid):
+				_peer_personal_missed[pid] = []
+			(_peer_personal_missed[pid] as Array).append_array(extra_rem)
 	_round_missed_choice_by_peer.clear()
 
 	var scores := {}

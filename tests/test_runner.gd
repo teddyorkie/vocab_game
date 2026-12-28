@@ -2371,7 +2371,7 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	scene._select_game_from_hub("wordstack")
+	scene.select_game("wordstack")
 	await process_frame
 	var diff_lbl := scene.difficulty_cell.get_node_or_null("DifficultyLabel") as Label
 	assert_eq(diff_lbl.text, "Arena Mode", "Solo Setup shows Arena Mode")
@@ -2380,13 +2380,13 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	scene._on_length_option_selected(0) # 1 Match (90s)
 	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 90, "Selecting 1 Match selects 90s timer")
 
-	scene._set_play_mode(scene.PlayMode.HOST_MP)
+	scene.set_play_mode(scene.PlayMode.HOST_MP)
 	await process_frame
 	assert_eq(diff_lbl.text, "Speed Tier", "MP Setup shows Speed Tier")
-	scene._set_play_mode(scene.PlayMode.SOLO)
+	scene.set_play_mode(scene.PlayMode.SOLO)
 	await process_frame
 
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 	assert_true(scene._active_board is WordStackBoard, "Mounts WordStackBoard")
 	assert_true(not scene.hint_button.visible, "WordStack Arena hides Hint button")
@@ -2416,7 +2416,7 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 		if str(scene.difficulty_option.get_item_metadata(idx)) == "survival":
 			scene.difficulty_option.select(idx)
 			break
-	scene._on_start_pressed()
+	scene.start_session()
 	await process_frame
 	assert_true(not scene.timer_hbox.visible, "Survival hides countdown timer")
 	var mp_s: Node = root.get_node("MatchSession")
