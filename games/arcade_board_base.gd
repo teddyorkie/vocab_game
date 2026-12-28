@@ -14,6 +14,8 @@ signal best_attempt_updated(payload: String)
 signal timer_pause_changed(paused: bool)
 @warning_ignore("unused_signal")
 signal action_requested(action: Dictionary)
+@warning_ignore("unused_signal")
+signal skip_requested
 
 var _entry: Dictionary = {}
 var _is_boss := false
@@ -85,6 +87,10 @@ func on_server_event(_event: Dictionary) -> void:
 
 
 func on_penalty(_event: Dictionary) -> void:
+	pass
+
+
+func set_round_skipped() -> void:
 	pass
 
 

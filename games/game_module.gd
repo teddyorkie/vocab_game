@@ -44,6 +44,14 @@ func shows_hint_button() -> bool:
 	return true
 
 
+func shows_global_clue_panel() -> bool:
+	return true
+
+
+func shows_global_action_bar() -> bool:
+	return true
+
+
 func get_hint_button_text() -> String:
 	return "💡 Hint"
 

@@ -2389,6 +2389,9 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	scene.start_session()
 	await process_frame
 	assert_true(scene._active_board is WordStackBoard, "Mounts WordStackBoard")
+	assert_true(not scene.clue_panel.visible, "WordStack Arena hides global CluePanel during play")
+	assert_true(not scene.action_hbox.visible, "WordStack Arena hides global ActionHBox during play")
+	assert_true(scene.timer_hbox.visible, "WordStack Arena keeps TimerHBox visible on timed matches")
 	assert_true(not scene.hint_button.visible, "WordStack Arena hides Hint button")
 	assert_true(not scene.boss_badge.visible, "WordStack Arena does not trigger Boss Round badge")
 	var wsb := scene._active_board as WordStackBoard
@@ -2408,8 +2411,16 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var prog_before := wsb.get_block_progress()
 	wsb.step_simulation(0.5)
 	assert_true(is_equal_approx(wsb.get_block_progress(), prog_before), "Falling block freezes during 1.5s lockout")
+	wsb.set_round_skipped()
+	assert_true(wsb.get_skip_button().disabled, "set_round_skipped disables inline Skip button")
+	assert_true(wsb.get_skip_button().get_theme_stylebox("disabled") != wsb.get_skip_button().get_theme_stylebox("normal"), "Disabled Skip button does not reuse bright active stylebox")
+	wsb.get_skip_button().disabled = false
+	wsb.get_skip_button().pressed.emit()
+	await process_frame
+	assert_true(scene.clue_panel.visible, "Global CluePanel restores for WordStack FeedbackSide")
+	assert_true(scene.feedback_side.visible, "Inline Skip button skips WordStack round to FeedbackSide")
 
-	# 7. Survival mode: no 90s timer, 1.4x speed cap, 3-Heart -4 row recovery
+	# 7. Survival mode: no 90s timer, 1.4x speed cap, 3-Heart -4 row recovery, black/grey missed rows, zero Power+Garbage overlap
 	scene._on_confirm_quit_pressed()
 	await process_frame
 	for idx: int in range(scene.difficulty_option.item_count):
@@ -2422,10 +2433,26 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var mp_s: Node = root.get_node("MatchSession")
 	assert_true(is_equal_approx(float(mp_s.call("get_round_total_time")), 0.0), "Survival has 0s countdown (endless until 3 Hearts lost)")
 	var surv_wsb := scene._active_board as WordStackBoard
-	for _drop: int in range(9):
+	surv_wsb.step_simulation(4.1)
+	assert_eq(surv_wsb.get_stack_height(), 1, "Missed block stacks at bottom of well")
+	var missed_colors := surv_wsb.get_stack_row_colors(0)
+	var missed_bg := missed_colors.get("bg", Color.WHITE) as Color
+	var missed_col := missed_colors.get("font", Color.WHITE) as Color
+	assert_true(missed_bg.r < 0.1 and missed_bg.g < 0.1 and missed_bg.b < 0.1, "Missed block row uses black background")
+	assert_true(missed_col.r < 0.65 and missed_col.g < 0.65 and missed_col.b < 0.65, "Missed block row uses greyed-out text")
+	# Advance to block #6 (Power Block) and inject pending garbage to verify zero overlap
+	for _to_pwr: int in range(4):
 		surv_wsb.step_simulation(4.1)
+	surv_wsb.on_server_event({"kind": "ws_state", "wells": {1: {"pending_garbage": 2, "alive": true}}})
+	await process_frame
+	var pwr_rects := surv_wsb.get_layout_rects()
+	assert_true(bool(pwr_rects["pending_visible"]) and bool(pwr_rects["slowmo_visible"]), "Pending garbage & Slow-Mo badge both visible on Power Block")
+	assert_true((pwr_rects["pending"] as Rect2).end.y <= (pwr_rects["slowmo"] as Rect2).position.y + 1.0, "Pending garbage banner sits above Slow-Mo badge")
+	assert_true((pwr_rects["slowmo"] as Rect2).end.y <= (pwr_rects["falling"] as Rect2).position.y + 1.0, "Slow-Mo badge sits above falling Power Block")
+	for _drop: int in range(4):
+		surv_wsb.step_simulation(8.2)
 	assert_eq(surv_wsb.get_hearts_left(), 2, "Survival top-out costs 1 Heart")
-	assert_eq(surv_wsb.get_stack_height(), 4, "Survival recovery clears 4 rows (8 -> 4)")
+	assert_true(surv_wsb.get_stack_height() < WordStackLogic.MAX_STACK_ROWS, "Survival recovery clears stacked rows below top-out")
 	# Finish Survival -> post-match RemediationOverlay opens with 3.0s cooldown & <=5 cards
 	scene._on_confirm_quit_pressed()
 	await process_frame

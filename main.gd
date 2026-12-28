@@ -80,7 +80,9 @@ enum PlayMode { SOLO, HOST_MP, JOIN_MP }
 @onready var timer_bar: ProgressBar = %TimerBar
 @onready var timer_label: Label = %TimerLabel
 @onready var boss_badge: Label = %BossBadge
+@onready var clue_panel: PanelContainer = %CluePanel
 @onready var clue_split: GridContainer = %ClueSplit
+@onready var clue_vbox: VBoxContainer = %ClueVBox
 @onready var meta_label: Label = %MetaLabel
 @onready var definition_label: Label = %DefinitionLabel
 @onready var sentence_clue_rich: RichTextLabel = %SentenceClueRich
@@ -807,8 +809,18 @@ func _update_hub_cards_layout(vp_w: float, vp_h: float) -> void:
 			help_btn.text = "? Guide" if compact_port else "?"
 
 
+func _set_global_clue_visibility(panel_visible: bool, clue_visible: bool) -> void:
+	if clue_panel != null:
+		clue_panel.visible = panel_visible
+	if clue_vbox != null:
+		clue_vbox.visible = clue_visible
+
+
 func _update_clue_split_columns() -> void:
 	if clue_split == null:
+		return
+	if clue_vbox != null and not clue_vbox.visible:
+		clue_split.columns = 1
 		return
 	var vp := get_viewport()
 	var w := vp.get_visible_rect().size.x if vp != null else 1280.0
@@ -1606,6 +1618,7 @@ func _mount_board_for_game(gid: String) -> void:
 			_active_board.best_attempt_updated.connect(_on_board_best_attempt_updated)
 			_active_board.timer_pause_changed.connect(_on_board_timer_pause_changed)
 			_active_board.action_requested.connect(_on_board_action_requested)
+			_active_board.skip_requested.connect(skip_round)
 			mini_game_mount.add_child(_active_board)
 	mini_game_mount.visible = is_instance_valid(_active_board)
 
@@ -1660,6 +1673,11 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_refresh_hud_counters()
 	boss_badge.visible = is_boss
 	timer_hbox.visible = not bool(entry.get("disable_timer", false))
+	var show_global_clue := mod.shows_global_clue_panel()
+	var show_global_actions := mod.shows_global_action_bar()
+	_set_global_clue_visibility(show_global_clue, show_global_clue)
+	game_view.size_flags_vertical = Control.SIZE_EXPAND_FILL if not show_global_clue else Control.SIZE_SHRINK_BEGIN
+	mini_game_mount.size_flags_vertical = Control.SIZE_EXPAND_FILL if not show_global_clue else Control.SIZE_SHRINK_BEGIN
 	clear_button.visible = mod.shows_clear_button()
 	hint_button.visible = mod.shows_hint_button()
 	hint_button.text = mod.get_hint_button_text()
@@ -1667,7 +1685,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	check_button.text = mod.get_submit_button_text()
 	feedback_side.hide()
 	next_word_button.hide()
-	action_hbox.show()
+	action_hbox.visible = show_global_actions
 	status_banner_label.hide()
 	check_button.disabled = false
 	skip_button.disabled = false
@@ -1745,6 +1763,8 @@ func skip_round() -> void:
 		return
 	if MatchSession.is_mp_active:
 		skip_button.disabled = true
+		if is_instance_valid(_active_board):
+			_active_board.set_round_skipped()
 		status_banner_label.text = "Skipped — waiting for opponent or timer..."
 		status_banner_label.show()
 	MatchSession.submit_skip()
@@ -1771,6 +1791,13 @@ func submit_answer() -> void:
 
 
 func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celebrate: bool = false) -> void:
+	var gid := _get_current_game_id({}, entry)
+	var mod := GameRegistry.get_module(gid)
+	var show_global_clue := mod.shows_global_clue_panel()
+	_set_global_clue_visibility(true, show_global_clue)
+	if not show_global_clue:
+		mini_game_mount.hide()
+		game_view.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	action_hbox.hide()
 	feedback_side.show()
 	next_word_button.show()
@@ -1785,8 +1812,6 @@ func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celeb
 	else:
 		feedback_side.modulate.a = 1.0
 	result_title_label.text = headline
-	var gid := _get_current_game_id({}, entry)
-	var mod := GameRegistry.get_module(gid)
 	var fb := mod.format_feedback(entry)
 	if is_instance_valid(feedback_audio_button):
 		feedback_audio_button.visible = bool(fb.get("show_audio", false))

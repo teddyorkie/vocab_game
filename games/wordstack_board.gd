@@ -5,15 +5,16 @@ extends ArcadeBoardBase
 ## leader-targeted pending-garbage batching, Rival Mini-Wells, and Solo AI / Survival.
 
 var _arena_split: BoxContainer
+var _left_col: VBoxContainer
+var _right_col: VBoxContainer
+var _status_strip: VBoxContainer
+var _survival_hud: HBoxContainer
 var _rivals_box: BoxContainer
-var _main_col: VBoxContainer
-var _top_hud: HFlowContainer
 var _hearts_lbl: Label
 var _speed_lbl: Label
+var _pending_panel: PanelContainer
 var _pending_lbl: Label
 var _pending_bar: ProgressBar
-var _next_lbl: Label
-var _well_deck_split: BoxContainer
 var _well_frame: Panel
 var _danger_line: ColorRect
 var _slowmo_badge: Label
@@ -21,17 +22,23 @@ var _falling_panel: PanelContainer
 var _falling_tag: Label
 var _falling_prompt: Label
 var _stack_box: VBoxContainer
+var _clue_panel: PanelContainer
+var _clue_badge_lbl: Label
+var _next_lbl: Label
+var _clue_anchor_lbl: Label
+var _wf_sent_lbl: RichTextLabel
+var _ana_clue_box: VBoxContainer
+var _ana_hint_lbl: Label
+var _ana_built_lbl: Label
 var _deck_col: VBoxContainer
 var _deck_title: Label
 var _bank_grid: GridContainer
 var _wf_box: VBoxContainer
-var _wf_sent_lbl: RichTextLabel
 var _wf_grid: GridContainer
 var _ana_box: VBoxContainer
-var _ana_hint_lbl: Label
-var _ana_built_lbl: Label
 var _ana_flow: HFlowContainer
 var _ana_clear_btn: Button
+var _skip_btn: Button
 var _ko_lbl: Label
 
 var _blocks: Array[Dictionary] = []
@@ -63,6 +70,7 @@ var _ana_picked: Array[int] = []
 var _wells_remote: Dictionary = {}
 var _solo_ai: Dictionary = {}
 var _is_solo_mode := true
+var _is_compact := false
 var _local_peer_id := 1
 var _rng := RandomNumberGenerator.new()
 
@@ -75,72 +83,33 @@ func set_session_context(is_solo: bool, local_peer_id: int) -> void:
 func _init() -> void:
 	_rng.randomize()
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
-
-	_top_hud = HFlowContainer.new()
-	_top_hud.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_hud.add_theme_constant_override("h_separation", 12)
-	_top_hud.add_theme_constant_override("v_separation", 4)
-	add_child(_top_hud)
-
-	_hearts_lbl = Label.new()
-	_hearts_lbl.text = "♥♥♥"
-	_hearts_lbl.add_theme_color_override("font_color", Color(1.0, 0.44, 0.56))
-	_hearts_lbl.visible = false
-	_top_hud.add_child(_hearts_lbl)
-
-	_speed_lbl = Label.new()
-	_speed_lbl.text = "Speed: 1.0×"
-	_speed_lbl.add_theme_color_override("font_color", Color(0.72, 0.90, 1.0))
-	_speed_lbl.visible = false
-	_top_hud.add_child(_speed_lbl)
-
-	_pending_lbl = Label.new()
-	_pending_lbl.text = ""
-	_pending_lbl.visible = false
-	_pending_lbl.add_theme_color_override("font_color", Color(1.0, 0.40, 0.40))
-	_top_hud.add_child(_pending_lbl)
-
-	_pending_bar = ProgressBar.new()
-	_pending_bar.max_value = WordStackLogic.GARBAGE_MIN_WARNING_SEC
-	_pending_bar.value = 0.0
-	_pending_bar.show_percentage = false
-	_pending_bar.custom_minimum_size = Vector2(72, 12)
-	_pending_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pending_bar.visible = false
-	_top_hud.add_child(_pending_bar)
-
-	_next_lbl = Label.new()
-	_next_lbl.text = "NEXT: —"
-	_next_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
-	_top_hud.add_child(_next_lbl)
+	resized.connect(_refresh_layout)
 
 	_arena_split = BoxContainer.new()
 	_arena_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_arena_split.add_theme_constant_override("separation", 10)
+	_arena_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_arena_split.add_theme_constant_override("separation", 12)
 	add_child(_arena_split)
 
-	_rivals_box = BoxContainer.new()
-	_rivals_box.add_theme_constant_override("separation", 6)
-	_arena_split.add_child(_rivals_box)
-
-	_main_col = VBoxContainer.new()
-	_main_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_main_col.add_theme_constant_override("separation", 8)
-	_arena_split.add_child(_main_col)
-
-	_well_deck_split = BoxContainer.new()
-	_well_deck_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_well_deck_split.add_theme_constant_override("separation", 10)
-	_main_col.add_child(_well_deck_split)
+	# Left column (50% on desktop): Falling well + Rival / Survival status strip
+	_left_col = VBoxContainer.new()
+	_left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_left_col.size_flags_stretch_ratio = 1.0
+	_left_col.add_theme_constant_override("separation", 8)
+	_arena_split.add_child(_left_col)
 
 	# 8-row falling well
 	_well_frame = Panel.new()
-	_well_frame.custom_minimum_size = Vector2(210, 260)
+	_well_frame.custom_minimum_size = Vector2(240, 320)
 	_well_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_well_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_well_frame.clip_contents = true
 	_well_frame.add_theme_stylebox_override("panel", GameUITheme._make_box(Color(0.07, 0.14, 0.28), Color(0.38, 0.72, 0.96), 2, 12, 0))
-	_well_deck_split.add_child(_well_frame)
+	_well_frame.resized.connect(_update_falling_block_pos)
+	_left_col.add_child(_well_frame)
 
 	_danger_line = ColorRect.new()
 	_danger_line.color = Color(1.0, 0.34, 0.42, 0.65)
@@ -152,10 +121,40 @@ func _init() -> void:
 	_danger_line.offset_bottom = 2.0
 	_well_frame.add_child(_danger_line)
 
+	_pending_panel = PanelContainer.new()
+	_pending_panel.visible = false
+	_pending_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pending_panel.anchor_left = 0.04
+	_pending_panel.anchor_right = 0.96
+	_pending_panel.anchor_top = 0.0
+	_pending_panel.offset_top = 6.0
+	_pending_panel.offset_bottom = 34.0
+	_pending_panel.add_theme_stylebox_override("panel", GameUITheme._make_box(Color(0.28, 0.08, 0.11, 0.92), Color(1.0, 0.40, 0.44), 1, 8, 4))
+	_well_frame.add_child(_pending_panel)
+
+	var pend_hb := HBoxContainer.new()
+	pend_hb.add_theme_constant_override("separation", 8)
+	_pending_panel.add_child(pend_hb)
+
+	_pending_lbl = Label.new()
+	_pending_lbl.text = ""
+	_pending_lbl.add_theme_font_size_override("font_size", 13)
+	_pending_lbl.add_theme_color_override("font_color", Color(1.0, 0.56, 0.56))
+	pend_hb.add_child(_pending_lbl)
+
+	_pending_bar = ProgressBar.new()
+	_pending_bar.max_value = WordStackLogic.GARBAGE_MIN_WARNING_SEC
+	_pending_bar.value = 0.0
+	_pending_bar.show_percentage = false
+	_pending_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pending_bar.custom_minimum_size = Vector2(60, 10)
+	_pending_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pend_hb.add_child(_pending_bar)
+
 	_slowmo_badge = Label.new()
 	_slowmo_badge.text = "SLOW-MO 0.5×"
 	_slowmo_badge.visible = false
-	_slowmo_badge.position = Vector2(8, 6)
+	_slowmo_badge.position = Vector2(10, 8)
 	_slowmo_badge.add_theme_font_size_override("font_size", 13)
 	_slowmo_badge.add_theme_color_override("font_color", Color(1.0, 0.88, 0.30))
 	_well_frame.add_child(_slowmo_badge)
@@ -167,7 +166,7 @@ func _init() -> void:
 	_stack_box.anchor_top = 0.0
 	_stack_box.anchor_bottom = 0.98
 	_stack_box.alignment = BoxContainer.ALIGNMENT_END
-	_stack_box.add_theme_constant_override("separation", 2)
+	_stack_box.add_theme_constant_override("separation", 3)
 	_well_frame.add_child(_stack_box)
 
 	_falling_panel = PanelContainer.new()
@@ -203,11 +202,109 @@ func _init() -> void:
 	_ko_lbl.add_theme_color_override("font_color", Color(1.0, 0.45, 0.50))
 	_well_frame.add_child(_ko_lbl)
 
+	# Status strip (Rival Mini-Wells or Survival Hearts/Speed): bottom of left column on desktop, top on portrait
+	_status_strip = VBoxContainer.new()
+	_status_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_strip.add_theme_constant_override("separation", 6)
+	_left_col.add_child(_status_strip)
+
+	_survival_hud = HBoxContainer.new()
+	_survival_hud.visible = false
+	_survival_hud.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_survival_hud.add_theme_constant_override("separation", 14)
+	_status_strip.add_child(_survival_hud)
+
+	_hearts_lbl = Label.new()
+	_hearts_lbl.text = "♥♥♥"
+	_hearts_lbl.add_theme_font_size_override("font_size", 18)
+	_hearts_lbl.add_theme_color_override("font_color", Color(1.0, 0.44, 0.56))
+	_survival_hud.add_child(_hearts_lbl)
+
+	_speed_lbl = Label.new()
+	_speed_lbl.text = "Speed: 1.0×"
+	_speed_lbl.add_theme_font_size_override("font_size", 16)
+	_speed_lbl.add_theme_color_override("font_color", Color(0.72, 0.90, 1.0))
+	_survival_hud.add_child(_speed_lbl)
+
+	_rivals_box = BoxContainer.new()
+	_rivals_box.vertical = false
+	_rivals_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rivals_box.add_theme_constant_override("separation", 6)
+	_status_strip.add_child(_rivals_box)
+
+	# Right column (50% on desktop): Clue Panel + Word Bank / Power Deck + Skip Button
+	_right_col = VBoxContainer.new()
+	_right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right_col.size_flags_stretch_ratio = 1.0
+	_right_col.add_theme_constant_override("separation", 10)
+	_arena_split.add_child(_right_col)
+
+	_clue_panel = PanelContainer.new()
+	_clue_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clue_panel.add_theme_stylebox_override("panel", GameUITheme._make_box(Color(0.08, 0.16, 0.32), Color(0.35, 0.62, 0.92), 2, 12, 12))
+	_right_col.add_child(_clue_panel)
+
+	var clue_vb := VBoxContainer.new()
+	clue_vb.add_theme_constant_override("separation", 6)
+	_clue_panel.add_child(clue_vb)
+
+	var clue_hdr := HBoxContainer.new()
+	clue_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clue_hdr.add_theme_constant_override("separation", 8)
+	clue_vb.add_child(clue_hdr)
+
+	_clue_badge_lbl = Label.new()
+	_clue_badge_lbl.text = "COLLOCATION"
+	_clue_badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clue_badge_lbl.add_theme_font_size_override("font_size", 13)
+	_clue_badge_lbl.add_theme_color_override("font_color", Color(0.84, 0.94, 1.0))
+	clue_hdr.add_child(_clue_badge_lbl)
+
+	_next_lbl = Label.new()
+	_next_lbl.text = "NEXT: —"
+	_next_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_next_lbl.add_theme_font_size_override("font_size", 13)
+	_next_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+	clue_hdr.add_child(_next_lbl)
+
+	_clue_anchor_lbl = Label.new()
+	_clue_anchor_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_clue_anchor_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_clue_anchor_lbl.add_theme_font_size_override("font_size", 24)
+	_clue_anchor_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.68))
+	clue_vb.add_child(_clue_anchor_lbl)
+
+	_wf_sent_lbl = RichTextLabel.new()
+	_wf_sent_lbl.bbcode_enabled = true
+	_wf_sent_lbl.fit_content = true
+	_wf_sent_lbl.scroll_active = false
+	_wf_sent_lbl.visible = false
+	_wf_sent_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clue_vb.add_child(_wf_sent_lbl)
+
+	_ana_clue_box = VBoxContainer.new()
+	_ana_clue_box.visible = false
+	_ana_clue_box.add_theme_constant_override("separation", 6)
+	clue_vb.add_child(_ana_clue_box)
+
+	_ana_hint_lbl = Label.new()
+	_ana_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ana_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ana_hint_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+	_ana_clue_box.add_child(_ana_hint_lbl)
+
+	var ana_strip := make_pill_strip("", 42, Color(0.32, 0.88, 1.0))
+	_ana_built_lbl = ana_strip["label"] as Label
+	_ana_built_lbl.add_theme_font_size_override("font_size", 20)
+	_ana_clue_box.add_child(ana_strip["panel"] as PanelContainer)
+
 	# Contextual control deck (Smart Word Bank / WF 4-Choice / Anagram tiles)
 	_deck_col = VBoxContainer.new()
 	_deck_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_deck_col.add_theme_constant_override("separation", 8)
-	_well_deck_split.add_child(_deck_col)
+	_right_col.add_child(_deck_col)
 
 	_deck_title = Label.new()
 	_deck_title.text = "Smart Word Bank (1–6)"
@@ -221,6 +318,7 @@ func _init() -> void:
 	_bank_grid = GridContainer.new()
 	_bank_grid.columns = 2
 	_bank_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bank_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_bank_grid.add_theme_constant_override("h_separation", 8)
 	_bank_grid.add_theme_constant_override("v_separation", 8)
 	_deck_col.add_child(_bank_grid)
@@ -229,16 +327,14 @@ func _init() -> void:
 	_wf_box = VBoxContainer.new()
 	_wf_box.visible = false
 	_wf_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wf_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_wf_box.add_theme_constant_override("separation", 8)
 	_deck_col.add_child(_wf_box)
-
-	var wf_strip := make_pill_strip("", 52, Color(1.0, 0.84, 0.25), true)
-	_wf_sent_lbl = wf_strip["label"] as RichTextLabel
-	_wf_box.add_child(wf_strip["panel"] as PanelContainer)
 
 	_wf_grid = GridContainer.new()
 	_wf_grid.columns = 2
 	_wf_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wf_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_wf_grid.add_theme_constant_override("h_separation", 8)
 	_wf_grid.add_theme_constant_override("v_separation", 8)
 	_wf_box.add_child(_wf_grid)
@@ -247,19 +343,9 @@ func _init() -> void:
 	_ana_box = VBoxContainer.new()
 	_ana_box.visible = false
 	_ana_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ana_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_ana_box.add_theme_constant_override("separation", 8)
 	_deck_col.add_child(_ana_box)
-
-	_ana_hint_lbl = Label.new()
-	_ana_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ana_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_ana_hint_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
-	_ana_box.add_child(_ana_hint_lbl)
-
-	var ana_strip := make_pill_strip("", 46, Color(0.32, 0.88, 1.0))
-	_ana_built_lbl = ana_strip["label"] as Label
-	_ana_built_lbl.add_theme_font_size_override("font_size", 22)
-	_ana_box.add_child(ana_strip["panel"] as PanelContainer)
 
 	_ana_flow = make_centered_flow(6, 6)
 	_ana_box.add_child(_ana_flow)
@@ -267,6 +353,15 @@ func _init() -> void:
 	_ana_clear_btn = make_chunky_tile("Clear", 3, Vector2(96, 40), 16, GameUITheme.make_skip_button_style())
 	_ana_clear_btn.pressed.connect(_on_ana_clear_pressed)
 	_ana_box.add_child(_ana_clear_btn)
+
+	_skip_btn = Button.new()
+	_skip_btn.text = "⏭ Skip"
+	_skip_btn.custom_minimum_size = Vector2(120, 46)
+	_skip_btn.add_theme_font_size_override("font_size", 18)
+	_skip_btn.add_theme_stylebox_override("normal", GameUITheme.make_skip_button_style())
+	_skip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skip_btn.pressed.connect(_on_skip_pressed)
+	_right_col.add_child(_skip_btn)
 
 
 func _on_setup_round() -> void:
@@ -304,9 +399,11 @@ func _on_setup_round() -> void:
 		_bank.append("")
 		_bank_ages.append(0)
 
+	_survival_hud.visible = _is_survival
 	_hearts_lbl.visible = _is_survival
 	_speed_lbl.visible = _is_survival
 	_ko_lbl.visible = false
+	_skip_btn.disabled = false
 
 	_solo_ai.clear()
 	if _is_solo_mode and not _is_survival:
@@ -646,6 +743,16 @@ func _tick_solo_ai(delta: float) -> void:
 	_refresh_rivals_ui()
 
 
+func _on_skip_pressed() -> void:
+	if _round_finished:
+		return
+	skip_requested.emit()
+
+
+func set_round_skipped() -> void:
+	_skip_btn.disabled = true
+
+
 func on_server_event(event: Dictionary) -> void:
 	if str(event.get("kind", "")) != "ws_state":
 		return
@@ -710,6 +817,8 @@ func handle_key_input(key_ev: InputEventKey) -> bool:
 
 func on_round_finished(_won: bool, _entry_data: Dictionary) -> void:
 	_round_finished = true
+	_skip_btn.disabled = true
+	_refresh_deck_ui()
 
 
 func get_active_block() -> Dictionary:
@@ -740,38 +849,116 @@ func get_pending_garbage() -> int:
 	return _pending_garbage
 
 
-func _refresh_falling_block_visuals() -> void:
-	var b_kind := str(_active_block.get("kind", WordStackLogic.KIND_COL))
-	var is_power := WordStackLogic.is_power_kind(b_kind)
-	_slowmo_badge.visible = is_power
-	_falling_panel.visible = not _round_finished and _alive
+func is_vertical_layout() -> bool:
+	return _arena_split.vertical
 
-	var border_col := Color(0.28, 0.90, 0.72)
+
+func get_well_rect() -> Rect2:
+	return _well_frame.get_global_rect()
+
+
+func get_skip_button() -> Button:
+	return _skip_btn
+
+
+func get_layout_rects() -> Dictionary:
+	return {
+		"vertical": _arena_split.vertical,
+		"left": _left_col.get_global_rect(),
+		"right": _right_col.get_global_rect(),
+		"status": _status_strip.get_global_rect(),
+		"well": _well_frame.get_global_rect(),
+		"clue": _clue_panel.get_global_rect(),
+		"deck": _deck_col.get_global_rect(),
+		"skip": _skip_btn.get_global_rect(),
+		"pending": _pending_panel.get_global_rect(),
+		"slowmo": _slowmo_badge.get_global_rect(),
+		"falling": _falling_panel.get_global_rect(),
+		"pending_visible": _pending_panel.visible,
+		"slowmo_visible": _slowmo_badge.visible,
+	}
+
+
+func get_stack_row_colors(idx: int) -> Dictionary:
+	if idx < 0 or idx >= _stack_box.get_child_count():
+		return {}
+	var chip := _stack_box.get_child(idx) as PanelContainer
+	if chip == null:
+		return {}
+	var sb := chip.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl := chip.get_child(0) as Label if chip.get_child_count() > 0 else null
+	return {
+		"bg": sb.bg_color if sb != null else Color.WHITE,
+		"font": lbl.get_theme_color("font_color") if lbl != null else Color.WHITE,
+	}
+
+
+func _get_block_presentation(blk: Dictionary) -> Dictionary:
+	var b_kind := str(blk.get("kind", WordStackLogic.KIND_COL))
 	if b_kind == WordStackLogic.KIND_POWER_WF:
-		border_col = Color(1.0, 0.84, 0.25)
-		_falling_tag.text = "⚡ WORD FORGE POWER"
-		_falling_prompt.text = "[%s]" % str(_active_block.get("stem", ""))
-	elif b_kind == WordStackLogic.KIND_POWER_ANA:
-		border_col = Color(0.32, 0.88, 1.0)
-		_falling_tag.text = "⚡ ANAGRAM POWER"
-		_falling_prompt.text = " ".join(_ana_tiles)
-	elif b_kind == WordStackLogic.KIND_BOSS:
-		border_col = GameUITheme.COL_BOSS
-		_falling_tag.text = "★ BOSS • 2× PTS & -1 GARBAGE"
-		_falling_prompt.text = str(_active_block.get("anchor", ""))
-	else:
-		_falling_tag.text = "COLLOCATION"
-		_falling_prompt.text = str(_active_block.get("anchor", ""))
+		return {
+			"kind": b_kind,
+			"color": Color(1.0, 0.84, 0.25),
+			"badge": "⚡ WORD FORGE POWER",
+			"prompt": "[%s]" % str(blk.get("stem", "")),
+			"deck_title": "Word Forge Power Block (1–4)",
+			"next_label": "NEXT: ⚡ Word Forge",
+		}
+	if b_kind == WordStackLogic.KIND_POWER_ANA:
+		return {
+			"kind": b_kind,
+			"color": Color(0.32, 0.88, 1.0),
+			"badge": "⚡ ANAGRAM POWER",
+			"prompt": " ".join(_ana_tiles),
+			"deck_title": "Anagram Power Block (Tap Tiles)",
+			"next_label": "NEXT: ⚡ Anagram",
+		}
+	if b_kind == WordStackLogic.KIND_BOSS:
+		return {
+			"kind": b_kind,
+			"color": GameUITheme.COL_BOSS,
+			"badge": "★ BOSS • 2× PTS & -1 GARBAGE",
+			"prompt": str(blk.get("anchor", "")),
+			"deck_title": "★ Boss Block — 2× pts & -1 Garbage!",
+			"next_label": "NEXT: ★ %s" % str(blk.get("anchor", "")),
+		}
+	return {
+		"kind": b_kind,
+		"color": Color(0.28, 0.90, 0.72),
+		"badge": "COLLOCATION",
+		"prompt": str(blk.get("anchor", "—")),
+		"deck_title": "Smart Word Bank (1–6)",
+		"next_label": "NEXT: %s" % str(blk.get("anchor", "—")),
+	}
+
+
+func _refresh_falling_block_visuals() -> void:
+	var pres := _get_block_presentation(_active_block)
+	var b_kind := str(pres["kind"])
+	var border_col := pres["color"] as Color
+	var badge_txt := str(pres["badge"])
+	_slowmo_badge.visible = WordStackLogic.is_power_kind(b_kind)
+	_falling_panel.visible = not _round_finished and _alive
+	_falling_tag.text = badge_txt
+	_falling_prompt.text = str(pres["prompt"])
+	_clue_badge_lbl.text = badge_txt
+	_clue_badge_lbl.add_theme_color_override("font_color", border_col)
+	_clue_panel.add_theme_stylebox_override("panel", GameUITheme._make_box(Color(0.08, 0.16, 0.32), border_col, 2, 12, 8 if _is_compact else 12))
 	_falling_panel.add_theme_stylebox_override("panel", GameUITheme._make_chunky_box(Color(0.11, 0.20, 0.40), border_col, 3, 4, 12, 8))
 	_update_falling_block_pos()
 
 
 func _update_falling_block_pos() -> void:
-	var well_h := _well_frame.size.y if _well_frame.size.y > 0.0 else 260.0
+	var well_h := _well_frame.size.y if _well_frame.size.y > 0.0 else 320.0
 	var stack_px := float(_stack_rows.size()) * (well_h / float(WordStackLogic.MAX_STACK_ROWS))
 	var blk_h := 62.0
-	var travel := maxf(10.0, well_h - stack_px - blk_h - 8.0)
-	_falling_panel.offset_top = 6.0 + _block_progress * travel
+	var top_pad := 8.0
+	if _pending_garbage > 0:
+		top_pad = 38.0
+	if _slowmo_badge.visible:
+		top_pad = _slowmo_badge.position.y + 22.0
+	var travel := maxf(10.0, well_h - stack_px - blk_h - top_pad - 6.0)
+	_falling_panel.offset_top = top_pad + _block_progress * travel
 	_falling_panel.offset_bottom = _falling_panel.offset_top + blk_h
 
 
@@ -784,42 +971,49 @@ func _refresh_stack_ui() -> void:
 		var chip := PanelContainer.new()
 		chip.custom_minimum_size = Vector2(0, 26)
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bg := Color(0.46, 0.14, 0.18) if is_garb else Color(0.18, 0.28, 0.48)
-		var bd := Color(1.0, 0.36, 0.42) if is_garb else Color(0.42, 0.64, 0.88)
+		var bg := Color(0.46, 0.14, 0.18) if is_garb else Color(0.05, 0.05, 0.07)
+		var bd := Color(1.0, 0.36, 0.42) if is_garb else Color(0.16, 0.17, 0.21)
 		chip.add_theme_stylebox_override("panel", GameUITheme._make_box(bg, bd, 1, 6, 3))
 		var lbl := Label.new()
 		lbl.text = str(row.get("label", ""))
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 13)
+		if not is_garb:
+			lbl.add_theme_color_override("font_color", Color(0.50, 0.53, 0.58))
 		chip.add_child(lbl)
 		_stack_box.add_child(chip)
 
 
 func _refresh_deck_ui() -> void:
-	var b_kind := str(_active_block.get("kind", WordStackLogic.KIND_COL))
+	var pres := _get_block_presentation(_active_block)
+	var b_kind := str(pres["kind"])
 	var is_wf := (b_kind == WordStackLogic.KIND_POWER_WF)
 	var is_ana := (b_kind == WordStackLogic.KIND_POWER_ANA)
+	var tile_h := 44.0 if _is_compact else 54.0
+	_clue_anchor_lbl.visible = not is_wf and not is_ana
+	_wf_sent_lbl.visible = is_wf
+	_ana_clue_box.visible = is_ana
 	_bank_grid.visible = not is_wf and not is_ana
 	_wf_box.visible = is_wf
 	_ana_box.visible = is_ana
+	_deck_title.text = str(pres["deck_title"])
 
 	if is_wf:
-		_deck_title.text = "Word Forge Power Block (1–4)"
 		var sent := str(_active_block.get("sentence", "")).replace("______", "[color=#FDE047][b]______[/b][/color]")
 		_wf_sent_lbl.text = "[center]%s  [b][color=#FFD166][%s][/color][/b][/center]" % [sent, str(_active_block.get("stem", ""))]
 		for c: Node in _wf_grid.get_children():
 			c.queue_free()
 		for i: int in range(_wf_options.size()):
 			var bad := _crossed_slots.has(i)
-			var btn := make_chunky_tile("%s%d. %s" % ["✕ " if bad else "", i + 1, _wf_options[i]], i, Vector2(110, 52), 18)
+			var btn := make_chunky_tile("%s%d. %s" % ["✕ " if bad else "", i + 1, _wf_options[i]], i, Vector2(100.0, tile_h), 18)
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			btn.disabled = _round_finished or not _alive or _lockout_left > 0.0 or bad
 			btn.pressed.connect(_on_wf_choice_pressed.bind(i))
 			_wf_grid.add_child(btn)
 		return
 
 	if is_ana:
-		_deck_title.text = "Anagram Power Block (Tap Tiles)"
 		_ana_hint_lbl.text = "Clue: %s (%s)" % [str(_active_block.get("hint", "")), str(_active_block.get("cefr", ""))]
 		var built := ""
 		for p: int in _ana_picked:
@@ -831,20 +1025,21 @@ func _refresh_deck_ui() -> void:
 			c.queue_free()
 		for i: int in range(_ana_tiles.size()):
 			var used := _ana_used[i]
-			var btn := make_chunky_tile(_ana_tiles[i], i % 4, Vector2(46, 46), 20)
+			var btn := make_chunky_tile(_ana_tiles[i], i % 4, Vector2(44, 44), 20)
 			btn.disabled = _round_finished or not _alive or _lockout_left > 0.0 or used
 			btn.modulate.a = 0.3 if used else 1.0
 			btn.pressed.connect(_on_ana_tile_pressed.bind(i))
 			_ana_flow.add_child(btn)
 		return
 
-	_deck_title.text = "★ Boss Block — 2× pts & -1 Garbage!" if b_kind == WordStackLogic.KIND_BOSS else "Smart Word Bank (1–6)"
+	_clue_anchor_lbl.text = str(pres["prompt"])
 	for c: Node in _bank_grid.get_children():
 		c.queue_free()
 	for i: int in range(_bank.size()):
 		var bad := _crossed_slots.has(i)
-		var btn := make_chunky_tile("%s%d. %s" % ["✕ " if bad else "", i + 1, _bank[i]], i % 4, Vector2(110, 56), 19)
+		var btn := make_chunky_tile("%s%d. %s" % ["✕ " if bad else "", i + 1, _bank[i]], i % 4, Vector2(100.0, tile_h), 19)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		btn.disabled = _round_finished or not _alive or _lockout_left > 0.0 or bad
 		btn.pressed.connect(_on_bank_slot_pressed.bind(i))
 		_bank_grid.add_child(btn)
@@ -863,12 +1058,30 @@ func _refresh_rivals_ui() -> void:
 				continue
 			list.append(_wells_remote[pid_v] as Dictionary)
 
-	_rivals_box.visible = not list.is_empty()
+	var show_rivals := not list.is_empty() or not _is_solo_mode
+	_rivals_box.visible = show_rivals
+	_status_strip.visible = _is_survival or show_rivals
+	if list.is_empty() and not _is_solo_mode:
+		var wait_card := PanelContainer.new()
+		wait_card.custom_minimum_size = Vector2(0, 56)
+		wait_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wait_card.add_theme_stylebox_override("panel", GameUITheme._make_box(Color(0.10, 0.19, 0.36), Color(0.42, 0.82, 1.0), 2, 10, 6))
+		var wait_lbl := Label.new()
+		wait_lbl.text = "Rivals ready — waiting for first move..."
+		wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wait_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		wait_lbl.clip_text = true
+		wait_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		wait_lbl.add_theme_font_size_override("font_size", 12)
+		wait_lbl.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
+		wait_card.add_child(wait_lbl)
+		_rivals_box.add_child(wait_card)
+		return
 	for r: Dictionary in list:
 		var alive_r := bool(r.get("alive", true))
 		var st_h := int(r.get("stack_height", 0))
 		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(118, 68)
+		card.custom_minimum_size = Vector2(0, 56)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var bd := Color(1.0, 0.36, 0.42) if st_h >= 6 else (Color(1.0, 0.80, 0.25) if st_h >= 4 else Color(0.42, 0.82, 1.0))
 		card.add_theme_stylebox_override("panel", GameUITheme._make_box(Color(0.10, 0.19, 0.36), bd, 2, 10, 6))
@@ -879,10 +1092,14 @@ func _refresh_rivals_ui() -> void:
 		var name_l := Label.new()
 		var pend_r := int(r.get("pending_garbage", 0))
 		name_l.text = "%s%s" % [str(r.get("name", "Rival")), (" ⚠️+%d" % pend_r) if pend_r > 0 else ""]
+		name_l.clip_text = true
+		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_l.add_theme_font_size_override("font_size", 13)
 		vb.add_child(name_l)
 		var stat_l := Label.new()
 		stat_l.text = "KO" if not alive_r else "%d pts • 🔥%d • %d/8" % [int(r.get("score", 0)), int(r.get("streak", 0)), st_h]
+		stat_l.clip_text = true
+		stat_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		stat_l.add_theme_font_size_override("font_size", 12)
 		stat_l.add_theme_color_override("font_color", GameUITheme.COL_TEXT_MUTED)
 		vb.add_child(stat_l)
@@ -900,21 +1117,14 @@ func _refresh_hud_line() -> void:
 		_hearts_lbl.text = "♥".repeat(maxi(0, _hearts)) + "♡".repeat(maxi(0, WordStackLogic.SURVIVAL_HEARTS - _hearts))
 		var spd := minf(WordStackLogic.SURVIVAL_MAX_SPEED, 1.0 + _elapsed / 90.0)
 		_speed_lbl.text = "Speed: %.1f×" % spd
-	_pending_lbl.visible = _pending_garbage > 0
-	_pending_bar.visible = _pending_garbage > 0
+	_pending_panel.visible = _pending_garbage > 0
+	_slowmo_badge.position = Vector2(10, 38 if _pending_garbage > 0 else 8)
 	if _pending_garbage > 0:
 		_pending_lbl.text = "⚠️ +%d Garbage" % _pending_garbage
 		_pending_bar.max_value = WordStackLogic.GARBAGE_MIN_WARNING_SEC
 		_pending_bar.value = clampf(_pending_warning_elapsed, 0.0, WordStackLogic.GARBAGE_MIN_WARNING_SEC)
-	var n_kind := str(_next_block.get("kind", ""))
-	if n_kind == WordStackLogic.KIND_POWER_WF:
-		_next_lbl.text = "NEXT: ⚡ Word Forge"
-	elif n_kind == WordStackLogic.KIND_POWER_ANA:
-		_next_lbl.text = "NEXT: ⚡ Anagram"
-	elif n_kind == WordStackLogic.KIND_BOSS:
-		_next_lbl.text = "NEXT: ★ %s" % str(_next_block.get("anchor", ""))
-	else:
-		_next_lbl.text = "NEXT: %s" % str(_next_block.get("anchor", "—"))
+	_next_lbl.text = str(_get_block_presentation(_next_block)["next_label"])
+	_update_falling_block_pos()
 
 
 func _on_apply_responsive_scale() -> void:
@@ -922,9 +1132,17 @@ func _on_apply_responsive_scale() -> void:
 
 
 func _refresh_layout() -> void:
-	var vp_w := get_viewport_rect().size.x if is_inside_tree() else 1280.0
-	var compact := vp_w < 780.0
+	var vp_sz := get_viewport_rect().size if is_inside_tree() else Vector2(1280.0, 720.0)
+	var compact := vp_sz.x < 780.0 or vp_sz.y > vp_sz.x
+	var compact_changed := (compact != _is_compact)
+	_is_compact = compact
 	_arena_split.vertical = compact
-	_rivals_box.vertical = not compact
-	_well_deck_split.vertical = compact
-	_well_frame.custom_minimum_size = Vector2(180, 220) if compact else Vector2(230, 280)
+	_rivals_box.vertical = false
+	_left_col.move_child(_status_strip, 0 if compact else 1)
+	var min_h := 180.0 if compact else (290.0 if vp_sz.y < 680.0 else 360.0)
+	_well_frame.custom_minimum_size = Vector2(180.0 if compact else 240.0, min_h)
+	_skip_btn.custom_minimum_size = Vector2(120, 42 if compact else 48)
+	if compact_changed and not _active_block.is_empty():
+		_refresh_falling_block_visuals()
+		_refresh_deck_ui()
+	_update_falling_block_pos()
