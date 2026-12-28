@@ -159,21 +159,49 @@ func _initialize() -> void:
 			if gid == "wordstack" and ui.get_active_board() is WordStackBoard:
 				var wboard := ui.get_active_board() as WordStackBoard
 				await process_frame
+				var rects := wboard.get_layout_rects()
+				var ws_vbar: VScrollBar = (ui.scroll_wrap as ScrollContainer).get_v_scroll_bar()
+				if ws_vbar != null and ws_vbar.max_value > ws_vbar.page + 2.0:
+					failed += 1
+					push_error("[wordstackView] needs vertical scrolling at %s (max=%.1f > page=%.1f)" % [size, ws_vbar.max_value, ws_vbar.page])
+				var l_rect := rects["left"] as Rect2
+				var r_rect := rects["right"] as Rect2
+				var st_rect := rects["status"] as Rect2
+				var w_rect := rects["well"] as Rect2
+				var c_rect := rects["clue"] as Rect2
+				var d_rect := rects["deck"] as Rect2
+				var sk_rect := rects["skip"] as Rect2
 				if is_portrait:
-					if not wboard.is_vertical_layout():
+					if not bool(rects["vertical"]):
 						failed += 1
 						push_error("[wordstackView] Must stack vertically on mobile portrait %s" % size)
+					if st_rect.end.y > w_rect.position.y + 1.0 or w_rect.end.y > c_rect.position.y + 1.0 or c_rect.end.y > d_rect.position.y + 1.0 or d_rect.end.y > sk_rect.position.y + 1.0:
+						failed += 1
+						push_error("[wordstackView] Portrait vertical order broken at %s" % size)
 				else:
-					if wboard.is_vertical_layout():
+					if bool(rects["vertical"]):
 						failed += 1
 						push_error("[wordstackView] Must use 2-column layout on landscape %s" % size)
-					var wrect := wboard.get_well_rect()
-					if wrect.size.x < float(size.x) * 0.42:
+					if l_rect.end.x >= r_rect.position.x + 1.0 or absf(l_rect.size.x - r_rect.size.x) > 12.0:
 						failed += 1
-						push_error("[wordstackView] Left well too narrow at %s: %s" % [size, wrect])
-					if size == Vector2i(1280, 720) and wrect.size.y < 360.0:
+						push_error("[wordstackView] Columns must be 50/50 side-by-side at %s (left=%s right=%s)" % [size, l_rect, r_rect])
+					if w_rect.size.x < float(size.x) * 0.42:
 						failed += 1
-						push_error("[wordstackView] Left well too short at %s: %s" % [size, wrect])
+						push_error("[wordstackView] Left well too narrow at %s: %s" % [size, w_rect])
+					if size == Vector2i(1280, 720) and w_rect.size.y < 360.0:
+						failed += 1
+						push_error("[wordstackView] Left well too short at %s: %s" % [size, w_rect])
+					if size == Vector2i(1280, 720):
+						vp.size = Vector2i(540, 960)
+						await process_frame
+						if not wboard.is_vertical_layout():
+							failed += 1
+							push_error("[wordstackView] Live resize to portrait did not switch to vertical stack")
+						vp.size = size
+						await process_frame
+						if wboard.is_vertical_layout():
+							failed += 1
+							push_error("[wordstackView] Live resize back to landscape did not restore 2 columns")
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
 			if gid == "collocations" and ui.get_active_board() is CollocationsBoard:
 				ui.get_remediation_overlay().show_single_remediation(ui.get_current_entry(), "wrong", 3.0)
