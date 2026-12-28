@@ -89,6 +89,7 @@ enum PlayMode { SOLO, HOST_MP, JOIN_MP }
 @onready var secondary_clue_label: Label = %SecondaryClueLabel
 @onready var clear_button: Button = %ClearButton
 @onready var mini_game_mount: VBoxContainer = %MiniGameMount
+@onready var status_banner_slot: MarginContainer = %StatusBannerSlot
 @onready var status_banner_label: Label = %StatusBannerLabel
 @onready var action_hbox: HFlowContainer = %ActionHBox
 @onready var hint_button: Button = %HintButton
@@ -180,6 +181,7 @@ var _kb_focus_target_ref: WeakRef
 var _decline_exit_timer: Timer
 var _is_mp_reconnecting := false
 var _showing_conn_banner := false
+var _reserve_banner_slot := false
 var _remediation_overlay: RemediationOverlay
 var _round_had_miss := false
 var _queued_rematch_invite: Dictionary = {}
@@ -269,6 +271,7 @@ func _ready() -> void:
 	_populate_setup_options()
 	_connect_ui_signals()
 	_connect_platform_and_network()
+	status_banner_label.visibility_changed.connect(_sync_status_banner_slot)
 
 	_stats = Platform.profile.load_stats()
 	player_name_edit.text = Platform.profile.get_saved_player_name()
@@ -364,6 +367,8 @@ func _apply_responsive_sizing(scale_val: float) -> void:
 
 	if is_instance_valid(_active_board):
 		_active_board.apply_responsive_scale(scale_val, _tile_min_size, _tile_font_size)
+	if _reserve_banner_slot:
+		_configure_status_banner_slot(true)
 
 
 func _process(delta: float) -> void:
@@ -859,6 +864,8 @@ func _on_length_option_selected(idx: int) -> void:
 
 
 func _show_screen(which: StringName) -> void:
+	if which != &"game":
+		_clear_status_banner(true)
 	if hub_view != null:
 		hub_view.visible = (which == &"hub")
 	setup_view.visible = (which == &"setup")
@@ -1631,7 +1638,43 @@ func _on_board_submit_requested(_payload: String) -> void:
 	submit_answer()
 
 
+func _sync_status_banner_slot() -> void:
+	if is_instance_valid(status_banner_slot) and is_instance_valid(status_banner_label):
+		status_banner_slot.visible = _reserve_banner_slot or status_banner_label.visible
+
+
+func _configure_status_banner_slot(reserve_slot: bool) -> void:
+	_reserve_banner_slot = reserve_slot
+	if not is_instance_valid(status_banner_slot) or not is_instance_valid(status_banner_label):
+		return
+	if reserve_slot:
+		var f := status_banner_label.get_theme_font("font")
+		var fs := status_banner_label.get_theme_font_size("font_size")
+		var line_h := f.get_height(fs) if f != null else 24.0
+		status_banner_slot.custom_minimum_size = Vector2(0, maxf(30.0, ceilf(line_h + 4.0)))
+		status_banner_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		status_banner_label.clip_text = true
+		status_banner_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	else:
+		status_banner_slot.custom_minimum_size = Vector2.ZERO
+		status_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		status_banner_label.clip_text = false
+		status_banner_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_sync_status_banner_slot()
+
+
+func _clear_status_banner(release_slot: bool = true) -> void:
+	if release_slot:
+		_configure_status_banner_slot(false)
+	if is_instance_valid(status_banner_label):
+		status_banner_label.text = ""
+		status_banner_label.hide()
+	_sync_status_banner_slot()
+
+
 func _on_board_banner_requested(msg: String) -> void:
+	if not _round_active:
+		return
 	status_banner_label.text = msg
 	status_banner_label.show()
 
@@ -1686,7 +1729,8 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	feedback_side.hide()
 	next_word_button.hide()
 	action_hbox.visible = show_global_actions
-	status_banner_label.hide()
+	_configure_status_banner_slot(not show_global_clue)
+	_clear_status_banner(false)
 	check_button.disabled = false
 	skip_button.disabled = false
 	_update_clue_split_columns()
@@ -1791,6 +1835,7 @@ func submit_answer() -> void:
 
 
 func _show_turn_feedback(headline: String, entry: Dictionary, is_mp: bool, celebrate: bool = false) -> void:
+	_clear_status_banner(true)
 	var gid := _get_current_game_id({}, entry)
 	var mod := GameRegistry.get_module(gid)
 	var show_global_clue := mod.shows_global_clue_panel()
@@ -1839,6 +1884,7 @@ func _on_next_word_pressed() -> void:
 
 func show_summary(summary_data: Dictionary = {}, open_screen: bool = true) -> void:
 	_round_active = false
+	_clear_status_banner(true)
 	var data := MatchSession.get_session_summary() if summary_data.is_empty() else summary_data
 	var is_mp := bool(data.get("is_mp", false))
 	var is_endless := bool(data.get("is_endless", _is_endless_mode))

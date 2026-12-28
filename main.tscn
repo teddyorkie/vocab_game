@@ -583,6 +583,23 @@ visible = false
 layout_mode = 2
 text = "⚡ BOSS 2x"
 
+[node name="StatusBannerSlot" type="MarginContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=1492817301]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="StatusBannerLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView/StatusBannerSlot" unique_id=691171592]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+text = "Try again!"
+horizontal_alignment = 1
+autowrap_mode = 3
+
 [node name="CluePanel" type="PanelContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=767535014]
 unique_name_in_owner = true
 layout_mode = 2
@@ -691,16 +708,6 @@ visible = false
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
-
-[node name="StatusBannerLabel" type="Label" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=691171592]
-unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(180, 0)
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Try again!"
-horizontal_alignment = 1
-autowrap_mode = 3
 
 [node name="ActionHBox" type="HFlowContainer" parent="SafeMargin/ScrollWrap/ScrollPad/ContentCenter/GameView" unique_id=1539152861]
 unique_name_in_owner = true

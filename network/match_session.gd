@@ -591,6 +591,10 @@ func set_solo_watch_paused(paused: bool) -> void:
 		_solo_watch_paused = paused
 
 
+func is_solo_watch_paused() -> bool:
+	return _solo_watch_paused
+
+
 func request_hint() -> bool:
 	if not _solo_active or not _round_active or _round_resolved:
 		return false
@@ -1179,6 +1183,8 @@ func _server_handle_skip(sender: int) -> void:
 		if not bool(players[pid].get("reconnecting", false)):
 			active_peers += 1
 	if _peer_skipped.size() >= maxi(1, active_peers):
+		if bool(_active_word_entry.get("is_survival", false)):
+			_solo_endless = false
 		_round_resolved = true
 		_round_active = false
 		_broadcast_round_finished(0, "Skipped", 0, "skipped")

@@ -160,6 +160,18 @@ func _initialize() -> void:
 				var wboard := ui.get_active_board() as WordStackBoard
 				await process_frame
 				var rects := wboard.get_layout_rects()
+				wboard.banner_requested.emit("⚠️ Bot Sam sent +1 Garbage!")
+				await process_frame
+				var rects_banner := wboard.get_layout_rects()
+				if not ui.status_banner_slot.visible or not ui.status_banner_label.visible:
+					failed += 1
+					push_error("[wordstackView] Top notification banner not visible at %s" % size)
+				if ui.status_banner_slot.get_global_rect().position.y < ui.timer_hbox.get_global_rect().end.y - 1.0 or ui.status_banner_slot.get_global_rect().end.y > ui.mini_game_mount.get_global_rect().position.y + 1.0:
+					failed += 1
+					push_error("[wordstackView] StatusBannerSlot out of top band order at %s" % size)
+				if absf((rects["well"] as Rect2).position.y - (rects_banner["well"] as Rect2).position.y) > 1.0 or absf((rects["deck"] as Rect2).position.y - (rects_banner["deck"] as Rect2).position.y) > 1.0:
+					failed += 1
+					push_error("[wordstackView] Top notification shifted well/deck at %s" % size)
 				var ws_vbar: VScrollBar = (ui.scroll_wrap as ScrollContainer).get_v_scroll_bar()
 				if ws_vbar != null and ws_vbar.max_value > ws_vbar.page + 2.0:
 					failed += 1
@@ -211,6 +223,9 @@ func _initialize() -> void:
 				await process_frame
 			ui.skip_round()
 			await process_frame
+			if gid == "wordstack" and (ui.status_banner_label.visible or ui.status_banner_slot.visible):
+				failed += 1
+				push_error("[wordstackFeedback] Stale status banner stayed visible on FeedbackSide at %s" % size)
 			failed += _check_viewport_ui(vp, ui, size, "%sFeedback" % gid)
 
 		# Verify SummaryView with mixed solved/unsolved session words

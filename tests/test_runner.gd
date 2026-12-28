@@ -2425,6 +2425,7 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	assert_true(not scene.hint_button.visible, "WordStack Arena hides Hint button")
 	assert_true(not scene.boss_badge.visible, "WordStack Arena does not trigger Boss Round badge")
 	var wsb := scene.get_active_board() as WordStackBoard
+	var mp_s: Node = root.get_node("MatchSession")
 	var active_blk := wsb.get_active_block()
 	var wrong_slot := -1
 	var bank_now := wsb.get_active_bank()
@@ -2441,6 +2442,29 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var prog_before := wsb.get_block_progress()
 	wsb.step_simulation(0.5)
 	assert_true(is_equal_approx(wsb.get_block_progress(), prog_before), "Falling block freezes during lockout")
+	# Top notification slot stays above well & deck with zero vertical shift
+	await process_frame
+	var rects_before_banner := wsb.get_layout_rects()
+	wsb.banner_requested.emit("⚠️ Bot Sam sent +1 Garbage!")
+	await process_frame
+	var rects_after_banner := wsb.get_layout_rects()
+	assert_true(scene.status_banner_slot.visible and scene.status_banner_label.visible, "Top notification banner shows in StatusBannerSlot")
+	assert_true(scene.status_banner_slot.get_global_rect().position.y >= scene.timer_hbox.get_global_rect().end.y - 1.0, "StatusBannerSlot sits below TimerHBox")
+	assert_true(scene.status_banner_slot.get_global_rect().end.y <= scene.mini_game_mount.get_global_rect().position.y + 1.0, "StatusBannerSlot sits above MiniGameMount")
+	assert_true((rects_before_banner["well"] as Rect2).is_equal_approx(rects_after_banner["well"] as Rect2), "Garbage notification causes 0px shift on falling well")
+	assert_true((rects_before_banner["deck"] as Rect2).is_equal_approx(rects_after_banner["deck"] as Rect2), "Garbage notification causes 0px shift on word bank")
+	# Solo VS AI KO freezes timer & AI and waits for Skip, then clears banner on FeedbackSide
+	var std_drop_step := WordStackLogic.BASE_DROP_SEC + 0.1
+	for _ko_drop: int in range(WordStackLogic.MAX_STACK_ROWS):
+		wsb.step_simulation(WordStackLogic.LOCKOUT_SEC + 0.1)
+		wsb.step_simulation(std_drop_step)
+	await process_frame
+	assert_true(not wsb.is_alive(), "Solo VS AI reaching 8/8 enters KO state")
+	assert_true(wsb.get_ko_label_text().contains("Skip"), "Solo KO prompts player to press Skip")
+	assert_true(bool(mp_s.call("is_solo_watch_paused")), "Solo KO pauses MatchSession countdown timer")
+	assert_true(scene.is_round_active() and not scene.feedback_side.visible, "Solo KO waits for Skip before showing Results")
+	wsb.step_simulation(6.0)
+	assert_true(scene.is_round_active() and not scene.feedback_side.visible, "Solo AI simulation stays frozen after Solo KO")
 	wsb.set_round_skipped()
 	assert_true(wsb.get_skip_button().disabled, "set_round_skipped disables inline Skip button")
 	assert_true(wsb.get_skip_button().get_theme_stylebox("disabled") != wsb.get_skip_button().get_theme_stylebox("normal"), "Disabled Skip button does not reuse bright active stylebox")
@@ -2448,9 +2472,10 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	wsb.get_skip_button().pressed.emit()
 	await process_frame
 	assert_true(scene.clue_panel.visible, "Global CluePanel restores for WordStack FeedbackSide")
-	assert_true(scene.feedback_side.visible, "Inline Skip button skips WordStack round to FeedbackSide")
+	assert_true(scene.feedback_side.visible, "Inline Skip button skips Solo KO WordStack round to FeedbackSide")
+	assert_true(not scene.status_banner_label.visible and not scene.status_banner_slot.visible, "Mid-round garbage banner clears before WordStack Results")
 
-	# 7. Survival mode: no 90s timer, 5.0s drop / 3.5s min floor, 3-Heart -4 row recovery, black/grey missed rows, exact stack touch after >2 misses
+	# 7. Survival mode: no 90s timer, 5.0s drop / 3.5s min floor, 3-Heart -4 row recovery, black/grey missed rows, exact stack touch after >2 misses, 0-Heart Skip -> Summary
 	scene.confirm_quit_btn.pressed.emit()
 	await process_frame
 	for idx: int in range(scene.difficulty_option.item_count):
@@ -2460,7 +2485,6 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	scene.start_session()
 	await process_frame
 	assert_true(not scene.timer_hbox.visible, "Survival hides countdown timer")
-	var mp_s: Node = root.get_node("MatchSession")
 	assert_true(is_equal_approx(float(mp_s.call("get_round_total_time")), 0.0), "Survival has 0s countdown (endless until 3 Hearts lost)")
 	var surv_wsb := scene.get_active_board() as WordStackBoard
 	var drop_step := WordStackLogic.BASE_DROP_SEC + 0.1
@@ -2471,20 +2495,22 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var missed_col := missed_colors.get("font", Color.WHITE) as Color
 	assert_true(missed_bg.r < 0.1 and missed_bg.g < 0.1 and missed_bg.b < 0.1, "Missed block row uses black background")
 	assert_true(missed_col.r < 0.65 and missed_col.g < 0.65 and missed_col.b < 0.65, "Missed block row uses greyed-out text")
-	# Drop 2 more missed blocks (total 3 > 2), then step next block right up to landing (~0.98 progress) and verify visual contact with stack top
+	# Drop 2 more missed blocks (total 3 > 2), then step next block right up to landing (~0.99 progress) and verify visual contact with stack top
 	surv_wsb.step_simulation(drop_step)
 	surv_wsb.step_simulation(drop_step)
 	assert_eq(surv_wsb.get_stack_height(), 3, "3 missed blocks stacked")
-	for _s: int in range(100):
-		if surv_wsb.get_block_progress() >= 0.97:
+	surv_wsb.set_process(false)
+	for _s: int in range(500):
+		if surv_wsb.get_block_progress() >= 0.99:
 			break
-		surv_wsb.step_simulation(0.05)
+		surv_wsb.step_simulation(0.01)
 	await process_frame
 	assert_eq(surv_wsb.get_stack_height(), 3, "Block #4 has not landed yet before touching stack")
-	assert_true(surv_wsb.get_block_progress() >= 0.97, "Block #4 progressed >=97% down the well")
+	assert_true(surv_wsb.get_block_progress() >= 0.99, "Block #4 progressed >=99% down the well")
 	var touch_rects := surv_wsb.get_layout_rects()
 	var fall_bot := (touch_rects["falling"] as Rect2).end.y
 	var stack_top := (touch_rects["stack"] as Rect2).position.y
+	surv_wsb.set_process(true)
 	assert_true(absf(fall_bot - stack_top) < 12.0, "Falling block descends all the way down to touch >2 missed stack rows (bot=%.1f top=%.1f)" % [fall_bot, stack_top])
 	# Finish dropping block #4 and #5 to reach block #6 (Power Block), then verify zero Power+Garbage overlap
 	surv_wsb.step_simulation(1.0)
@@ -2499,8 +2525,19 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 		surv_wsb.step_simulation(drop_step * 2.0)
 	assert_eq(surv_wsb.get_hearts_left(), 2, "Survival top-out costs 1 Heart")
 	assert_true(surv_wsb.get_stack_height() < WordStackLogic.MAX_STACK_ROWS, "Survival recovery clears stacked rows below top-out")
-	# Finish Survival -> post-match RemediationOverlay opens with "You didn't answer ___ [word]" and 3.0s cooldown
-	scene.confirm_quit_btn.pressed.emit()
+	# Lose remaining 2 Hearts -> Survival freezes at 0 Hearts and waits for Skip before Remediation -> Summary
+	for _ko_s: int in range(16):
+		if not surv_wsb.is_alive():
+			break
+		surv_wsb.step_simulation(drop_step * 2.0)
+	await process_frame
+	assert_eq(surv_wsb.get_hearts_left(), 0, "Survival loses final Heart")
+	assert_true(not surv_wsb.is_alive() and surv_wsb.get_ko_label_text().contains("Out of Hearts"), "Survival 0 Hearts shows Out of Hearts Skip prompt")
+	assert_true(scene.is_round_active() and not surv_wsb.get_skip_button().disabled, "Survival KO waits for Skip before finishing")
+	surv_wsb.get_skip_button().pressed.emit()
+	await process_frame
+	assert_true(scene.feedback_side.visible and not scene.status_banner_label.visible, "Survival Skip shows FeedbackSide with cleared status banner")
+	scene.next_word_button.pressed.emit()
 	await process_frame
 	var rem_overlay: RemediationOverlay = scene.get_remediation_overlay()
 	assert_true(rem_overlay.visible, "Survival missed collocations open post-match RemediationOverlay")
@@ -2514,7 +2551,7 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 		await process_frame
 		rem_steps += 1
 	assert_true(rem_steps >= 1 and rem_steps <= 5, "WordStack remediation shows 1..5 deduplicated cards")
-	assert_true(scene.summary_view.visible, "Solo Summary opens after WordStack remediation")
+	assert_true(scene.summary_view.visible and not scene.status_banner_label.visible, "Solo Summary opens after WordStack remediation with no lingering status banner")
 	rem_overlay.show_single_remediation({"word": "secretword", "phrase": ""}, WordStackLogic.DROPPED_CHOICE_SENTINEL, 0.0)
 	assert_eq(rem_overlay.get_wrong_label_text(), "You didn't answer this word", "Dropped fallback never leaks target answer when anchor/phrase missing")
 	rem_overlay.hide()
