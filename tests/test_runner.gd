@@ -2455,7 +2455,9 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	assert_true((rects_before_banner["deck"] as Rect2).is_equal_approx(rects_after_banner["deck"] as Rect2), "Garbage notification causes 0px shift on word bank")
 	# Solo VS AI KO freezes timer & AI and waits for Skip, then clears banner on FeedbackSide
 	var std_drop_step := WordStackLogic.BASE_DROP_SEC + 0.1
-	for _ko_drop: int in range(WordStackLogic.MAX_STACK_ROWS):
+	for _ko_drop: int in range(20):
+		if not wsb.is_alive():
+			break
 		wsb.step_simulation(WordStackLogic.LOCKOUT_SEC + 0.1)
 		wsb.step_simulation(std_drop_step)
 	await process_frame
