@@ -180,11 +180,15 @@ func _populate_card(entry: Dictionary, chosen_wrong: String) -> void:
 	_badge_lbl.text = "%s • CEFR %s" % [type_lbl, cefr]
 
 	var trimmed_wrong := chosen_wrong.strip_edges()
-	if trimmed_wrong == "(dropped)":
+	var is_dropped := bool(entry.get("was_dropped", false)) or trimmed_wrong == WordStackLogic.DROPPED_CHOICE_SENTINEL
+	if is_dropped:
 		var prompt_anchor := str(entry.get("anchor", "")).strip_edges()
-		if prompt_anchor.is_empty():
-			prompt_anchor = "___ %s" % str(entry.get("word", "")).strip_edges()
-		_wrong_lbl.text = "You didn't answer %s" % prompt_anchor
+		if prompt_anchor.is_empty() and not str(entry.get("phrase", "")).strip_edges().is_empty():
+			prompt_anchor = str(WordStackLogic.decompose_entry(entry).get("anchor", "")).strip_edges()
+		if prompt_anchor.contains("___"):
+			_wrong_lbl.text = "You didn't answer %s" % prompt_anchor
+		else:
+			_wrong_lbl.text = "You didn't answer this word"
 		_wrong_lbl.show()
 	elif not trimmed_wrong.is_empty():
 		_wrong_lbl.text = "Your choice: \"%s\" — not the natural pair" % trimmed_wrong

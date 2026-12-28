@@ -50,7 +50,13 @@ func get_id() -> String:
 
 
 func get_spec() -> Dictionary:
-	return SPEC
+	var out := SPEC.duplicate(true)
+	out["mp_difficulty_options"] = [
+		{"id": "chill", "label": "Chill (%.1fs)" % WordStackLogic.get_speed_tier_drop_sec("chill")},
+		{"id": "standard", "label": "Standard (%.1fs)" % WordStackLogic.get_speed_tier_drop_sec("standard")},
+		{"id": "turbo", "label": "Turbo (%.1fs)" % WordStackLogic.get_speed_tier_drop_sec("turbo")},
+	]
+	return out
 
 
 func create_board() -> ArcadeBoardBase:
@@ -393,7 +399,7 @@ func handle_peer_action(sender: int, action: Dictionary, entry: Dictionary, roun
 		else:
 			w["stack_height"] = clampi(int(w.get("stack_height", 0)) + 1 + garbage_applied, 0, WordStackLogic.MAX_STACK_ROWS)
 		if not block.is_empty():
-			_record_miss(w, block, "(dropped)")
+			_record_miss(w, block, WordStackLogic.DROPPED_CHOICE_SENTINEL)
 		wells[sender] = w
 		round_state["wells"] = wells
 
@@ -590,20 +596,20 @@ func get_guide_spec() -> Dictionary:
 			{
 				"num": "1",
 				"color": Color(0.98, 0.56, 0.24),
-				"label": "Bare-Anchor Falling Blocks (4.0s)",
-				"text": "Tap the 1 valid partner in your 6-word Smart Word Bank (or press 1-6) before the block lands. Wrong taps freeze the drop for 1.5s!",
+				"label": "Bare-Anchor Falling Blocks (%.1fs)" % WordStackLogic.BASE_DROP_SEC,
+				"text": "Tap the 1 valid partner in your 6-word Smart Word Bank (or press 1-6) before the block lands. Wrong taps freeze the drop for %.1fs!" % WordStackLogic.LOCKOUT_SEC,
 			},
 			{
 				"num": "2",
 				"color": Color(1.0, 0.86, 0.30),
-				"label": "Power Blocks (6, 12...) & Boss (9, 15...)",
-				"text": "Every 6th block triggers 0.5× Slow-Mo (Word Forge 4-choice or Anagram tiles, no typing!), clearing 2 rows & sending +2 Garbage. Boss Blocks score 2× and clear 1 Garbage row!",
+				"label": "Power Blocks (%d, %d...) & Boss (%d, %d...)" % [WordStackLogic.POWER_EVERY, WordStackLogic.POWER_EVERY * 2, WordStackLogic.POWER_EVERY + WordStackLogic.BOSS_OFFSET, WordStackLogic.POWER_EVERY * 2 + WordStackLogic.BOSS_OFFSET],
+				"text": "Every %dth block triggers %.1f× Slow-Mo (Word Forge 4-choice or Anagram tiles, no typing!), clearing 2 rows & sending +2 Garbage. Boss Blocks score 2× and clear 1 Garbage row!" % [WordStackLogic.POWER_EVERY, WordStackLogic.SLOW_MO_FACTOR],
 			},
 			{
 				"num": "3",
 				"color": Color(1.0, 0.45, 0.72),
 				"label": "Rival Mini-Wells & Garbage Canceling",
-				"text": "3-streaks (+1) and Power clears (+2) auto-target the leading rival. Clear a block during the 1.8s warning to cancel incoming Garbage!",
+				"text": "%d-streaks (+1) and Power clears (+2) auto-target the leading rival. Clear a block during the %.1fs warning to cancel incoming Garbage!" % [WordStackLogic.STREAK_GARBAGE_AT, WordStackLogic.GARBAGE_MIN_WARNING_SEC],
 			},
 		],
 	}
@@ -634,6 +640,7 @@ func _record_miss(well: Dictionary, block: Dictionary, chosen_wrong: String) -> 
 		return
 	var copy := block.duplicate(true)
 	copy["chosen_wrong"] = chosen_wrong
+	copy["was_dropped"] = (chosen_wrong == WordStackLogic.DROPPED_CHOICE_SENTINEL)
 	var arr: Array = well.get("missed_items", []) as Array
 	arr.append(copy)
 	well["missed_items"] = arr

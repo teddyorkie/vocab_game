@@ -31,6 +31,7 @@ const ACT_MISS := "ws_miss"
 const ACT_LANDED := "ws_landed"
 const ACT_KO := "ws_ko"
 const ACT_AI_SYNC := "ws_ai_sync"
+const DROPPED_CHOICE_SENTINEL := "(dropped)"
 
 const SPEED_TIERS := {
 	"chill": 6.5,
@@ -292,12 +293,7 @@ static func enforce_smart_bank(
 					break
 			if cur_valid == cleared_slot:
 				var swap_idx := (cleared_slot + r.randi_range(1, BANK_SIZE - 1)) % BANK_SIZE
-				var tmp_w := bank[cur_valid]
-				var tmp_a := ages[cur_valid]
-				bank[cur_valid] = bank[swap_idx]
-				ages[cur_valid] = ages[swap_idx]
-				bank[swap_idx] = tmp_w
-				ages[swap_idx] = tmp_a
+				_swap_bank_slots(bank, ages, cur_valid, swap_idx)
 
 	var final_valid := 0
 	for w: String in bank:
@@ -306,16 +302,21 @@ static func enforce_smart_bank(
 	return {"bank": bank, "ages": ages, "age_tick": age_tick, "valid_count": final_valid}
 
 
+static func _swap_bank_slots(bank: Array[String], ages: Array[int], i: int, j: int) -> void:
+	if i == j:
+		return
+	var tmp_w := bank[i]
+	var tmp_a := ages[i]
+	bank[i] = bank[j]
+	ages[i] = ages[j]
+	bank[j] = tmp_w
+	ages[j] = tmp_a
+
+
 static func _shuffle_bank_with_ages(bank: Array[String], ages: Array[int], rng: RandomNumberGenerator) -> void:
 	for i: int in range(bank.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
-		if i != j:
-			var tmp_w := bank[i]
-			var tmp_a := ages[i]
-			bank[i] = bank[j]
-			ages[i] = ages[j]
-			bank[j] = tmp_w
-			ages[j] = tmp_a
+		_swap_bank_slots(bank, ages, i, j)
 
 
 static func _used_lower_set(bank: Array[String]) -> Dictionary:

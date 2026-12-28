@@ -4,6 +4,10 @@ extends ArcadeBoardBase
 ## tap-only Word Forge & Anagram Power Blocks (0.5× Slow-Mo), 1.5s drop-freeze lockout,
 ## leader-targeted pending-garbage batching, Rival Mini-Wells, and Solo AI / Survival.
 
+const STACK_SEP_PX := 3.0
+const STACK_BOTTOM_PAD_PX := 4.0
+const DEFAULT_WELL_HEIGHT_PX := 320.0
+
 var _arena_split: BoxContainer
 var _left_col: VBoxContainer
 var _right_col: VBoxContainer
@@ -165,9 +169,9 @@ func _init() -> void:
 	_stack_box.anchor_right = 0.97
 	_stack_box.anchor_top = 0.0
 	_stack_box.anchor_bottom = 1.0
-	_stack_box.offset_bottom = -4.0
+	_stack_box.offset_bottom = -STACK_BOTTOM_PAD_PX
 	_stack_box.alignment = BoxContainer.ALIGNMENT_END
-	_stack_box.add_theme_constant_override("separation", 3)
+	_stack_box.add_theme_constant_override("separation", int(STACK_SEP_PX))
 	_well_frame.add_child(_stack_box)
 
 	_falling_panel = PanelContainer.new()
@@ -863,13 +867,22 @@ func get_skip_button() -> Button:
 
 
 func get_layout_rects() -> Dictionary:
-	var well_h := _well_frame.size.y if _well_frame.size.y > 0.0 else 320.0
+	var well_rect := _well_frame.get_global_rect()
+	var well_h := _get_well_height()
+	var stack_top_local := _get_stack_top_y(well_h)
+	var stack_rect := Rect2(
+		well_rect.position.x,
+		well_rect.position.y + stack_top_local,
+		well_rect.size.x,
+		maxf(0.0, well_h - STACK_BOTTOM_PAD_PX - stack_top_local)
+	)
 	return {
 		"vertical": _arena_split.vertical,
 		"left": _left_col.get_global_rect(),
 		"right": _right_col.get_global_rect(),
 		"status": _status_strip.get_global_rect(),
-		"well": _well_frame.get_global_rect(),
+		"well": well_rect,
+		"stack": stack_rect,
 		"clue": _clue_panel.get_global_rect(),
 		"deck": _deck_col.get_global_rect(),
 		"skip": _skip_btn.get_global_rect(),
@@ -878,16 +891,11 @@ func get_layout_rects() -> Dictionary:
 		"falling": _falling_panel.get_global_rect(),
 		"pending_visible": _pending_panel.visible,
 		"slowmo_visible": _slowmo_badge.visible,
-		"falling_bottom_local": _falling_panel.offset_bottom,
-		"stack_top_local": _get_stack_top_y(well_h),
 	}
 
 
 func get_stack_row_colors(idx: int) -> Dictionary:
-	var live_chips: Array[PanelContainer] = []
-	for c: Node in _stack_box.get_children():
-		if not c.is_queued_for_deletion() and c is PanelContainer:
-			live_chips.append(c as PanelContainer)
+	var live_chips := _get_live_stack_chips()
 	if idx < 0 or idx >= live_chips.size():
 		return {}
 	var chip := live_chips[idx]
@@ -897,6 +905,18 @@ func get_stack_row_colors(idx: int) -> Dictionary:
 		"bg": sb.bg_color if sb != null else Color.WHITE,
 		"font": lbl.get_theme_color("font_color") if lbl != null else Color.WHITE,
 	}
+
+
+func _get_well_height() -> float:
+	return _well_frame.size.y if _well_frame.size.y > 0.0 else DEFAULT_WELL_HEIGHT_PX
+
+
+func _get_live_stack_chips() -> Array[PanelContainer]:
+	var live_chips: Array[PanelContainer] = []
+	for c: Node in _stack_box.get_children():
+		if not c.is_queued_for_deletion() and c is PanelContainer:
+			live_chips.append(c as PanelContainer)
+	return live_chips
 
 
 func _get_block_presentation(blk: Dictionary) -> Dictionary:
@@ -961,33 +981,29 @@ func _on_well_resized() -> void:
 
 
 func _compute_stack_chip_height(well_h: float) -> float:
-	var sep := 3.0
-	var playable_h := well_h * 0.82 - float(WordStackLogic.MAX_STACK_ROWS - 1) * sep
+	var playable_h := well_h * 0.82 - float(WordStackLogic.MAX_STACK_ROWS - 1) * STACK_SEP_PX
 	return maxf(18.0, floorf(playable_h / float(WordStackLogic.MAX_STACK_ROWS)))
 
 
 func _get_stack_top_y(well_h: float) -> float:
-	var stack_bottom := well_h - 4.0
+	var stack_bottom := well_h - STACK_BOTTOM_PAD_PX
 	if _stack_rows.is_empty():
 		return stack_bottom
 	var chip_h := _compute_stack_chip_height(well_h)
-	var live_chips: Array[Control] = []
-	for c: Node in _stack_box.get_children():
-		if not c.is_queued_for_deletion() and c is Control:
-			live_chips.append(c as Control)
+	var live_chips := _get_live_stack_chips()
 	var actual_stack_h := 0.0
 	if live_chips.size() == _stack_rows.size():
 		for i: int in range(live_chips.size()):
 			actual_stack_h += maxf(chip_h, live_chips[i].size.y)
 			if i > 0:
-				actual_stack_h += 3.0
+				actual_stack_h += STACK_SEP_PX
 	else:
-		actual_stack_h = float(_stack_rows.size()) * chip_h + float(maxi(0, _stack_rows.size() - 1)) * 3.0
+		actual_stack_h = float(_stack_rows.size()) * chip_h + float(maxi(0, _stack_rows.size() - 1)) * STACK_SEP_PX
 	return stack_bottom - actual_stack_h
 
 
 func _update_falling_block_pos() -> void:
-	var well_h := _well_frame.size.y if _well_frame.size.y > 0.0 else 320.0
+	var well_h := _get_well_height()
 	var stack_top_y := _get_stack_top_y(well_h)
 	var blk_h := 62.0
 	var top_pad := 8.0
@@ -1003,7 +1019,7 @@ func _update_falling_block_pos() -> void:
 func _refresh_stack_ui() -> void:
 	for c: Node in _stack_box.get_children():
 		c.queue_free()
-	var well_h := _well_frame.size.y if _well_frame.size.y > 0.0 else 320.0
+	var well_h := _get_well_height()
 	var chip_h := _compute_stack_chip_height(well_h)
 	var pad_v := 1 if chip_h < 22.0 else 3
 	var font_sz := 11 if chip_h < 22.0 else 13
@@ -1078,7 +1094,7 @@ func _refresh_deck_ui() -> void:
 	_clue_anchor_lbl.text = str(pres["prompt"])
 	for c: Node in _bank_grid.get_children():
 		c.queue_free()
-	var bank_font := 29
+	var bank_font := 24 if _is_compact else 29
 	for i: int in range(_bank.size()):
 		var bad := _crossed_slots.has(i)
 		var btn := make_chunky_tile("%s%d. %s" % ["✕ " if bad else "", i + 1, _bank[i]], i % 4, Vector2(100.0, tile_h), bank_font)
