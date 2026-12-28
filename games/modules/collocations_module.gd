@@ -74,33 +74,27 @@ func preserves_hearts_on_penalty() -> bool:
 
 
 func build_queue(count: int, settings: Dictionary, context: Dictionary = {}) -> Array[Dictionary]:
+	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 10)) == 0))
+	var mastery_map := context.get("mastery_map", {}) as Dictionary
 	var wb: Variant = context.get("word_bank")
-	var bank: Array[Dictionary] = []
-	var recent: Array[String] = []
 	if wb is WordBank:
-		bank = (wb as WordBank).get_collocations_bank()
-		recent = (wb as WordBank).get_recent_ids()
-	elif context.has("collocations_bank") and context["collocations_bank"] is Array:
+		return (wb as WordBank).select_words("collocations", count, settings, mastery_map, is_endless, context)
+	var bank: Array[Dictionary] = []
+	if context.has("collocations_bank") and context["collocations_bank"] is Array:
 		bank = WordBank.to_typed_entries(context["collocations_bank"] as Array)
 	if bank.is_empty():
 		bank = CollocationsLogic.load_from_file()
-	if context.has("recent_ids") and context["recent_ids"] is Array:
-		recent = WordBank.to_string_array(context["recent_ids"] as Array)
-	var is_endless := bool(context.get("is_endless", int(settings.get("session_length", 10)) == 0))
-	var round_offset := int(context.get("round_offset", 0))
-	var picked := CollocationsLogic.select_entries(
+	var recent: Array[String] = WordBank.to_string_array(context["recent_ids"] as Array) if (context.has("recent_ids") and context["recent_ids"] is Array) else ([] as Array[String])
+	return CollocationsLogic.select_entries(
 		bank,
 		count,
 		settings.get("cefr", "All"),
 		str(settings.get("difficulty", "all")),
-		context.get("mastery_map", {}) as Dictionary,
+		mastery_map,
 		recent,
 		is_endless,
-		round_offset
+		int(context.get("round_offset", 0))
 	)
-	if wb is WordBank:
-		(wb as WordBank).record_recent_entries(picked)
-	return picked
 
 
 func create_round_state(_entry: Dictionary, players: Dictionary, _is_boss: bool) -> Dictionary:
@@ -135,7 +129,7 @@ func validate_submission(entry: Dictionary, payload: String) -> Dictionary:
 
 func handle_wrong_submission(
 	sender: int,
-	_guess: String,
+	guess: String,
 	_entry: Dictionary,
 	round_state: Dictionary,
 	players: Dictionary,
@@ -151,23 +145,61 @@ func handle_wrong_submission(
 	if players.has(sender):
 		players[sender]["streak"] = 0
 
-	var all_exhausted := not players.is_empty()
-	for pid_k: Variant in players.keys():
-		var rec: Dictionary = players[pid_k]
-		if bool(rec.get("left", false)) or bool(rec.get("reconnecting", false)):
-			continue
-		if int(attempts_map.get(int(pid_k), MAX_ATTEMPTS)) > 0:
-			all_exhausted = false
-			break
+	var all_exhausted := _are_all_players_exhausted(attempts_map, players)
+	var eliminated := (rem <= 0)
+	var lockout := 0.0 if is_solo else MatchSession.WRONG_LOCKOUT_SECONDS
+	var banner_msg := ""
+	if not is_solo:
+		banner_msg = "Wrong twice — watching others finish this round!" if eliminated else ("Wrong! Locked %.1fs (1 try left)" % lockout)
 
 	return {
 		"ignore": false,
 		"attempts_left": rem,
 		"hearts_param": rem,
-		"lockout": 0.0 if is_solo else MatchSession.WRONG_LOCKOUT_SECONDS,
+		"wrong_choice": guess.strip_edges(),
+		"eliminated": eliminated,
+		"remediate_solo": is_solo and not eliminated,
+		"track_personal_miss": not is_solo,
+		"lockout": lockout,
 		"end_round_all_missed": all_exhausted,
 		"reason": "Wrong choice! 1 try left" if rem > 0 else "No attempts left this round",
+		"banner_msg": banner_msg,
 	}
+
+
+func on_peer_left(round_state: Dictionary, players: Dictionary) -> Dictionary:
+	var attempts_v: Variant = round_state.get("attempts_left", {})
+	if not (attempts_v is Dictionary) or players.is_empty():
+		return {}
+	if _are_all_players_exhausted(attempts_v as Dictionary, players):
+		return {"end_round_all_missed": true}
+	return {}
+
+
+func _are_all_players_exhausted(attempts_map: Dictionary, players: Dictionary) -> bool:
+	if players.is_empty():
+		return false
+	for pid_k: Variant in players.keys():
+		var rec: Dictionary = players[pid_k]
+		if bool(rec.get("left", false)) or bool(rec.get("reconnecting", false)):
+			continue
+		if int(attempts_map.get(int(pid_k), MAX_ATTEMPTS)) > 0:
+			return false
+	return true
+
+
+func should_schedule_repeat_round(winner_id: int, reason: String, is_solo: bool, _round_entry: Dictionary) -> bool:
+	return (not is_solo) and winner_id <= 0 and (reason == "timeout" or reason == "all_missed")
+
+
+func build_repeat_round(entry: Dictionary) -> Dictionary:
+	var rep_entry := CollocationsLogic.prepare_round_entry(entry, false, true)
+	if entry.has("round_game_id"):
+		rep_entry["round_game_id"] = str(entry["round_game_id"])
+	if entry.has("round_timer"):
+		rep_entry["round_timer"] = int(entry.get("round_timer", 10))
+	rep_entry["round_is_boss"] = false
+	return rep_entry
 
 
 func get_round_feedback_hold_sec(winner_id: int, reason: String, _round_entry: Dictionary) -> float:

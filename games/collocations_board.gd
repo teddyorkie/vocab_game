@@ -156,6 +156,28 @@ func _on_choice_pressed(idx: int) -> void:
 	submit_requested.emit(choice_txt)
 
 
+func on_penalty(event: Dictionary) -> void:
+	var wrong_pick := str(event.get("wrong_choice", "")).strip_edges()
+	if not wrong_pick.is_empty():
+		mark_wrong_choice(wrong_pick)
+	if bool(event.get("eliminated", false)):
+		set_eliminated()
+	elif float(event.get("lockout", 0.0)) > 0.0:
+		set_locked_out(float(event["lockout"]))
+
+
+func get_choice_buttons() -> Array[Button]:
+	return _buttons.duplicate()
+
+
+func is_choice_crossed(choice_txt: String) -> bool:
+	return _crossed.has(choice_txt.strip_edges().to_lower())
+
+
+func is_choice_eliminated_5050(choice_txt: String) -> bool:
+	return _eliminated_5050.has(choice_txt.strip_edges().to_lower())
+
+
 func mark_wrong_choice(choice_txt: String) -> void:
 	var low := choice_txt.strip_edges().to_lower()
 	if not low.is_empty():

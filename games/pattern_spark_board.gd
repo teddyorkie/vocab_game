@@ -164,6 +164,22 @@ func _on_pad_pressed(pad_idx: int) -> void:
 		submit_requested.emit(get_submission_payload())
 
 
+func skip_watch_phase_for_test() -> void:
+	_finish_watch_phase(_watch_token)
+
+
+func tap_pad(pad_idx: int) -> void:
+	_on_pad_pressed(pad_idx)
+
+
+func get_pad_buttons() -> Array[Button]:
+	return _pad_btns.duplicate()
+
+
+func get_progress_text() -> String:
+	return _progress_lbl.text
+
+
 func clear_input() -> void:
 	_taps.clear()
 	_update_progress_strip()

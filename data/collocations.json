@@ -4967,8 +4967,8 @@
       "cefr": "B1",
       "type": "phrasal_verbs",
       "type_label": "Phrasal Verbs",
-      "sentence": "While our neighbors travel, we'll ______ after their orange tabby cat.",
-      "second_example": "Older siblings often help ______ after younger kids at the playground.",
+      "sentence": "While our neighbors travel, we'll look ______ their orange tabby cat.",
+      "second_example": "Older siblings often help look ______ younger kids at the playground.",
       "choices": [
         "after",
         "for",
@@ -5050,8 +5050,8 @@
       "cefr": "B1",
       "type": "phrasal_verbs",
       "type_label": "Phrasal Verbs",
-      "sentence": "Please ______ down the speaker volume—everyone is studying nearby.",
-      "second_example": "It took courage to ______ down an invitation that didn't feel right.",
+      "sentence": "Please turn ______ the speaker volume—everyone is studying nearby.",
+      "second_example": "It took courage to turn ______ an invitation that didn't feel right.",
       "choices": [
         "down",
         "off",
@@ -6473,8 +6473,8 @@
       "cefr": "A2",
       "type": "fixed_phrases",
       "type_label": "Fixed Phrases",
-      "sentence": "A fallen branch caused a huge morning ______ jam on Elm Street.",
-      "second_example": "Taking the train lets commuters skip the Friday evening ______ jam.",
+      "sentence": "A fallen branch caused a huge morning traffic ______ on Elm Street.",
+      "second_example": "Taking the train lets commuters skip the Friday evening traffic ______.",
       "choices": [
         "jam",
         "crowd",
@@ -6716,7 +6716,7 @@
       "cefr": "B1",
       "type": "fixed_phrases",
       "type_label": "Fixed Phrases",
-      "sentence": "Sorry—the upstairs water fountain is temporarily ______ of order today.",
+      "sentence": "Sorry—the upstairs water fountain is temporarily out ______ order today.",
       "second_example": "Put a sign on the printer whenever it is out ______ order.",
       "choices": [
         "of",
@@ -7013,8 +7013,8 @@
       "cefr": "B2",
       "type": "fixed_phrases",
       "type_label": "Fixed Phrases",
-      "sentence": "Sturdy canvas backpacks handle daily school ______ and tear far better.",
-      "second_example": "Check bike tires every month for normal ______ and tear.",
+      "sentence": "Sturdy canvas backpacks handle daily school wear and ______ far better.",
+      "second_example": "Check bike tires every month for normal wear and ______.",
       "choices": [
         "tear",
         "rip",
@@ -7094,8 +7094,8 @@
       "cefr": "B2",
       "type": "fixed_phrases",
       "type_label": "Fixed Phrases",
-      "sentence": "When the doorbell rang, it completely broke my ______ of thought.",
-      "second_example": "Wait a second so she can finish her ______ of thought cleanly.",
+      "sentence": "When the doorbell rang, it completely broke my train of ______.",
+      "second_example": "Wait a second so she can finish her train of ______ cleanly.",
       "choices": [
         "thought",
         "mind",
@@ -7830,7 +7830,7 @@
       "type": "fixed_phrases",
       "type_label": "Fixed Phrases",
       "sentence": "This vibrant arcade hub is a far ______ from dull paper drills.",
-      "second_example": "Calm lakeside mornings feel a ______ cry from crowded city rush hours.",
+      "second_example": "Calm lakeside mornings feel a far ______ from crowded city rush hours.",
       "choices": [
         "cry",
         "call",

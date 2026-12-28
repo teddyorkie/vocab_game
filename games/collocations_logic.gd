@@ -128,11 +128,7 @@ static func select_entries(
 
 	for item: Dictionary in filtered:
 		var id_s := str(item.get("id", ""))
-		var m_info: Variant = mastery_map.get(id_s, {})
-		var needs_review := false
-		if m_info is Dictionary:
-			var status := str((m_info as Dictionary).get("status", ""))
-			needs_review = (status == "missed") or int((m_info as Dictionary).get("wrong", 0)) > int((m_info as Dictionary).get("correct", 0))
+		var needs_review := WordBank.is_entry_needs_review(mastery_map, id_s)
 		var is_rec := recent_set.has(id_s)
 		if needs_review and not is_rec:
 			review_fresh.append(item)

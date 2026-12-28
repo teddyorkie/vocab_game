@@ -129,6 +129,22 @@ func _on_op_pressed(token: String, display_tok: String) -> void:
 	_refresh_expression_ui()
 
 
+func get_number_tile_count() -> int:
+	return _num_tiles.size()
+
+
+func press_number_tile(idx: int) -> void:
+	_on_number_tile_pressed(idx)
+
+
+func press_operator(token: String, display_tok: String) -> void:
+	_on_op_pressed(token, display_tok)
+
+
+func get_preview_text() -> String:
+	return _preview_lbl.text
+
+
 func _on_undo_pressed() -> void:
 	if _round_finished:
 		return
