@@ -77,6 +77,14 @@ func shows_hint_button() -> bool:
 	return false
 
 
+func shows_global_clue_panel() -> bool:
+	return false
+
+
+func shows_global_action_bar() -> bool:
+	return false
+
+
 func get_round_unit_label() -> String:
 	return "Match"
 

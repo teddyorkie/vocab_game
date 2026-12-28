@@ -2389,6 +2389,9 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	scene.start_session()
 	await process_frame
 	assert_true(scene._active_board is WordStackBoard, "Mounts WordStackBoard")
+	assert_true(not (scene.clue_split.get_parent() as Control).visible, "WordStack Arena hides global CluePanel during play")
+	assert_true(not scene.action_hbox.visible, "WordStack Arena hides global ActionHBox during play")
+	assert_true(scene.timer_hbox.visible, "WordStack Arena keeps TimerHBox visible on timed matches")
 	assert_true(not scene.hint_button.visible, "WordStack Arena hides Hint button")
 	assert_true(not scene.boss_badge.visible, "WordStack Arena does not trigger Boss Round badge")
 	var wsb := scene._active_board as WordStackBoard
@@ -2408,6 +2411,10 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var prog_before := wsb.get_block_progress()
 	wsb.step_simulation(0.5)
 	assert_true(is_equal_approx(wsb.get_block_progress(), prog_before), "Falling block freezes during 1.5s lockout")
+	wsb.get_skip_button().pressed.emit()
+	await process_frame
+	assert_true((scene.clue_split.get_parent() as Control).visible, "Global CluePanel restores for WordStack FeedbackSide")
+	assert_true(scene.feedback_side.visible, "Inline Skip button skips WordStack round to FeedbackSide")
 
 	# 7. Survival mode: no 90s timer, 1.4x speed cap, 3-Heart -4 row recovery
 	scene._on_confirm_quit_pressed()
@@ -2422,7 +2429,15 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var mp_s: Node = root.get_node("MatchSession")
 	assert_true(is_equal_approx(float(mp_s.call("get_round_total_time")), 0.0), "Survival has 0s countdown (endless until 3 Hearts lost)")
 	var surv_wsb := scene._active_board as WordStackBoard
-	for _drop: int in range(9):
+	surv_wsb.step_simulation(4.1)
+	assert_eq(surv_wsb.get_stack_box().get_child_count(), 1, "Missed block stacks at bottom of well")
+	var missed_chip := surv_wsb.get_stack_box().get_child(0) as PanelContainer
+	var missed_sb := missed_chip.get_theme_stylebox("panel") as StyleBoxFlat
+	assert_true(missed_sb != null and missed_sb.bg_color.r < 0.1 and missed_sb.bg_color.g < 0.1 and missed_sb.bg_color.b < 0.1, "Missed block row uses black background")
+	var missed_lbl := missed_chip.get_child(0) as Label
+	var missed_col := missed_lbl.get_theme_color("font_color")
+	assert_true(missed_col.r < 0.65 and missed_col.g < 0.65 and missed_col.b < 0.65, "Missed block row uses greyed-out text")
+	for _drop: int in range(8):
 		surv_wsb.step_simulation(4.1)
 	assert_eq(surv_wsb.get_hearts_left(), 2, "Survival top-out costs 1 Heart")
 	assert_eq(surv_wsb.get_stack_height(), 4, "Survival recovery clears 4 rows (8 -> 4)")

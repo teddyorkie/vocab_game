@@ -139,8 +139,8 @@ func _initialize() -> void:
 		await process_frame
 		failed += _check_viewport_ui(vp, ui, size, "WordForgeFeedback")
 
-		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, Collocations, and Family Medley across Setup, Board, Feedback, and 1-page Guides
-		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]:
+		# Verify Math Forge, Pattern Spark, SparkGrid 4x4, Collocations, WordStack Arena, and Family Medley across Setup, Board, Feedback, and 1-page Guides
+		for gid: String in ["math_forge", "pattern_spark", "grid_hunt", "collocations", "wordstack", "family_medley"]:
 			ui.back_to_hub_btn.pressed.emit()
 			ui.select_game(gid)
 			await process_frame
@@ -156,6 +156,24 @@ func _initialize() -> void:
 				var pboard := ui.get_active_board() as PatternSparkBoard
 				pboard.skip_watch_phase_for_test()
 				await process_frame
+			if gid == "wordstack" and ui.get_active_board() is WordStackBoard:
+				var wboard := ui.get_active_board() as WordStackBoard
+				await process_frame
+				if is_portrait:
+					if not wboard.is_vertical_layout():
+						failed += 1
+						push_error("[wordstackView] Must stack vertically on mobile portrait %s" % size)
+				else:
+					if wboard.is_vertical_layout():
+						failed += 1
+						push_error("[wordstackView] Must use 2-column layout on landscape %s" % size)
+					var wrect := wboard.get_well_rect()
+					if wrect.size.x < float(size.x) * 0.42:
+						failed += 1
+						push_error("[wordstackView] Left well too narrow at %s: %s" % [size, wrect])
+					if size == Vector2i(1280, 720) and wrect.size.y < 360.0:
+						failed += 1
+						push_error("[wordstackView] Left well too short at %s: %s" % [size, wrect])
 			failed += _check_viewport_ui(vp, ui, size, "%sView" % gid)
 			if gid == "collocations" and ui.get_active_board() is CollocationsBoard:
 				ui.get_remediation_overlay().show_single_remediation(ui.get_current_entry(), "wrong", 3.0)
