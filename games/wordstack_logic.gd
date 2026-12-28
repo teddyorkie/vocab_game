@@ -6,7 +6,8 @@ extends RefCounted
 
 const MAX_STACK_ROWS := 8
 const BANK_SIZE := 6
-const BASE_DROP_SEC := 4.0
+const BASE_DROP_SEC := 5.0
+const MIN_DROP_SEC := 3.5
 const LOCKOUT_SEC := 1.5
 const POWER_EVERY := 6
 const BOSS_OFFSET := 3 # 9, 15, 21... (never collides with 6, 12, 18...)
@@ -30,11 +31,12 @@ const ACT_MISS := "ws_miss"
 const ACT_LANDED := "ws_landed"
 const ACT_KO := "ws_ko"
 const ACT_AI_SYNC := "ws_ai_sync"
+const DROPPED_CHOICE_SENTINEL := "(dropped)"
 
 const SPEED_TIERS := {
-	"chill": 5.5,
-	"standard": 4.0,
-	"turbo": 3.0,
+	"chill": 6.5,
+	"standard": 5.0,
+	"turbo": 4.0,
 }
 
 const AI_PROFILES := {
@@ -212,6 +214,13 @@ static func enforce_smart_bank(
 		for cv: Variant in (raw_choices as Array):
 			pref_choices.append(str(cv).strip_edges())
 
+	var prev_empty_slots: Array[int] = []
+	for i: int in range(BANK_SIZE):
+		if bank[i].strip_edges().is_empty():
+			prev_empty_slots.append(i)
+
+	var mutated := false
+
 	# Remove duplicates (keep newest slot)
 	var seen_slot: Dictionary = {}
 	for i: int in range(BANK_SIZE):
@@ -225,6 +234,7 @@ static func enforce_smart_bank(
 				seen_slot[low] = i
 			else:
 				bank[i] = ""
+			mutated = true
 		else:
 			seen_slot[low] = i
 
@@ -243,6 +253,7 @@ static func enforce_smart_bank(
 			age_tick += 1
 			ages[idx] = age_tick
 		valid_indices = [valid_indices[0]]
+		mutated = true
 
 	# Ensure EXACTLY 1 valid partner exists in the bank
 	if valid_indices.is_empty():
@@ -259,6 +270,7 @@ static func enforce_smart_bank(
 		bank[target_idx] = str(block.get("word", "")).strip_edges()
 		age_tick += 1
 		ages[target_idx] = age_tick
+		mutated = true
 
 	# Fill any remaining empty slots with non-valid unique distractors
 	for i: int in range(BANK_SIZE):
@@ -267,12 +279,44 @@ static func enforce_smart_bank(
 			bank[i] = _pick_distractor(valid_set, used, pref_choices, all_targets, r)
 			age_tick += 1
 			ages[i] = age_tick
+			mutated = true
+
+	# Mix up all 6 choices (keeping ages paired) whenever words are added/refilled
+	if mutated:
+		_shuffle_bank_with_ages(bank, ages, r)
+		if prev_empty_slots.size() == 1:
+			var cleared_slot := prev_empty_slots[0]
+			var cur_valid := -1
+			for i: int in range(BANK_SIZE):
+				if valid_set.has(bank[i].strip_edges().to_lower()):
+					cur_valid = i
+					break
+			if cur_valid == cleared_slot:
+				var swap_idx := (cleared_slot + r.randi_range(1, BANK_SIZE - 1)) % BANK_SIZE
+				_swap_bank_slots(bank, ages, cur_valid, swap_idx)
 
 	var final_valid := 0
 	for w: String in bank:
 		if valid_set.has(w.strip_edges().to_lower()):
 			final_valid += 1
 	return {"bank": bank, "ages": ages, "age_tick": age_tick, "valid_count": final_valid}
+
+
+static func _swap_bank_slots(bank: Array[String], ages: Array[int], i: int, j: int) -> void:
+	if i == j:
+		return
+	var tmp_w := bank[i]
+	var tmp_a := ages[i]
+	bank[i] = bank[j]
+	ages[i] = ages[j]
+	bank[j] = tmp_w
+	ages[j] = tmp_a
+
+
+static func _shuffle_bank_with_ages(bank: Array[String], ages: Array[int], rng: RandomNumberGenerator) -> void:
+	for i: int in range(bank.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		_swap_bank_slots(bank, ages, i, j)
 
 
 static func _used_lower_set(bank: Array[String]) -> Dictionary:

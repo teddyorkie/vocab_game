@@ -2338,6 +2338,32 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	var blk_cold := WordStackLogic.decompose_entry({"word": "bitter", "phrase": "bitter cold", "choices": ["bitter", "sour", "spicy", "sharp"]})
 	var res_clean := WordStackLogic.enforce_smart_bank(bank_dirty, ages_dirty, 6, blk_cold, anchor_index, all_targets, rng)
 	assert_eq(int(res_clean["valid_count"]), 1, "Smart Word Bank keeps EXACTLY 1 valid partner on shared anchor ___ cold")
+	# Refilling a cleared slot mixes up the 6 choices and does not leave the new valid answer stuck in the same slot
+	var sim_bank: Array[String] = ["", "", "", "", "", ""]
+	var sim_ages: Array[int] = [0, 0, 0, 0, 0, 0]
+	var sim_tick := 0
+	var seen_slots: Dictionary = {}
+	var find_valid_slot := func(blk: Dictionary, bank_arr: Array[String]) -> int:
+		for si: int in range(bank_arr.size()):
+			if WordStackLogic.validate_block_submission(blk, bank_arr[si], anchor_index):
+				return si
+		return -1
+	for step_i: int in range(8):
+		var blk_i := WordStackLogic.decompose_entry(col_bank[step_i % col_bank.size()])
+		var enf := WordStackLogic.enforce_smart_bank(sim_bank, sim_ages, sim_tick, blk_i, anchor_index, all_targets, rng)
+		sim_bank = enf["bank"] as Array[String]
+		sim_ages = enf["ages"] as Array[int]
+		sim_tick = int(enf["age_tick"])
+		var valid_slot: int = find_valid_slot.call(blk_i, sim_bank)
+		assert_true(valid_slot >= 0, "Refilled bank always contains valid partner")
+		seen_slots[valid_slot] = true
+		sim_bank[valid_slot] = ""
+		var next_blk := WordStackLogic.decompose_entry(col_bank[(step_i + 1) % col_bank.size()])
+		var enf_next := WordStackLogic.enforce_smart_bank(sim_bank, sim_ages, sim_tick, next_blk, anchor_index, all_targets, rng)
+		var next_bank := enf_next["bank"] as Array[String]
+		var next_valid: int = find_valid_slot.call(next_blk, next_bank)
+		assert_true(next_valid != valid_slot, "Next valid partner does not repeat in the just-cleared slot")
+	assert_true(seen_slots.size() >= 3, "Shuffling mixes valid partners across multiple bank slots")
 
 	# 3. Deterministic deck rhythm: Power every 6th (6,12,18), Boss offset mid-cycle (9,15,21), zero collision
 	var deck := WordStackLogic.build_deck(24, col_bank, wf_bank, ana_bank, "All", 12345)
@@ -2367,7 +2393,9 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	# 5. Excluded from Family Medley
 	assert_true(not FamilyMedleyModule.get_medley_subgames("all_games").has("wordstack"), "WordStack Arena excluded from Family Medley")
 
-	# 6. Setup UI: Arena Mode (Solo) <-> Speed Tier (MP), Best of 3 -> 45s, Boss Round hidden, lockout freezes drop
+	# 6. Setup UI: Arena Mode (Solo) <-> Speed Tier (MP), Best of 3 -> 45s, Boss Round hidden, lockout freezes drop, guide pacing synced
+	var ws_guide := GameRegistry.get_module("wordstack").get_guide_spec()
+	assert_true(str((ws_guide.get("callouts", [])[0] as Dictionary).get("label", "")).contains("%.1fs" % WordStackLogic.BASE_DROP_SEC), "WordStack guide label reflects WordStackLogic.BASE_DROP_SEC")
 	var scene: Control = load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
@@ -2375,9 +2403,11 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	await process_frame
 	var diff_lbl := scene.difficulty_cell.get_node_or_null("DifficultyLabel") as Label
 	assert_eq(diff_lbl.text, "Arena Mode", "Solo Setup shows Arena Mode")
-	scene._on_length_option_selected(1) # Best of 3 (45s)
+	scene.length_option.select(1)
+	scene.length_option.item_selected.emit(1) # Best of 3 (45s)
 	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 45, "Selecting Best of 3 selects 45s timer")
-	scene._on_length_option_selected(0) # 1 Match (90s)
+	scene.length_option.select(0)
+	scene.length_option.item_selected.emit(0) # 1 Match (90s)
 	assert_eq(scene.timer_duration_option.get_item_id(scene.timer_duration_option.selected), 90, "Selecting 1 Match selects 90s timer")
 
 	scene.set_play_mode(scene.PlayMode.HOST_MP)
@@ -2388,13 +2418,13 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 
 	scene.start_session()
 	await process_frame
-	assert_true(scene._active_board is WordStackBoard, "Mounts WordStackBoard")
+	assert_true(scene.get_active_board() is WordStackBoard, "Mounts WordStackBoard")
 	assert_true(not scene.clue_panel.visible, "WordStack Arena hides global CluePanel during play")
 	assert_true(not scene.action_hbox.visible, "WordStack Arena hides global ActionHBox during play")
 	assert_true(scene.timer_hbox.visible, "WordStack Arena keeps TimerHBox visible on timed matches")
 	assert_true(not scene.hint_button.visible, "WordStack Arena hides Hint button")
 	assert_true(not scene.boss_badge.visible, "WordStack Arena does not trigger Boss Round badge")
-	var wsb := scene._active_board as WordStackBoard
+	var wsb := scene.get_active_board() as WordStackBoard
 	var active_blk := wsb.get_active_block()
 	var wrong_slot := -1
 	var bank_now := wsb.get_active_bank()
@@ -2407,10 +2437,10 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	ev_wrong.pressed = true
 	ev_wrong.keycode = KEY_1 + wrong_slot
 	assert_true(wsb.handle_key_input(ev_wrong), "Number key triggers bank slot")
-	assert_true(wsb.get_lockout_left() >= 1.4, "Wrong tap triggers 1.5s lockout")
+	assert_true(wsb.get_lockout_left() >= WordStackLogic.LOCKOUT_SEC - 0.1, "Wrong tap triggers lockout")
 	var prog_before := wsb.get_block_progress()
 	wsb.step_simulation(0.5)
-	assert_true(is_equal_approx(wsb.get_block_progress(), prog_before), "Falling block freezes during 1.5s lockout")
+	assert_true(is_equal_approx(wsb.get_block_progress(), prog_before), "Falling block freezes during lockout")
 	wsb.set_round_skipped()
 	assert_true(wsb.get_skip_button().disabled, "set_round_skipped disables inline Skip button")
 	assert_true(wsb.get_skip_button().get_theme_stylebox("disabled") != wsb.get_skip_button().get_theme_stylebox("normal"), "Disabled Skip button does not reuse bright active stylebox")
@@ -2420,8 +2450,8 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	assert_true(scene.clue_panel.visible, "Global CluePanel restores for WordStack FeedbackSide")
 	assert_true(scene.feedback_side.visible, "Inline Skip button skips WordStack round to FeedbackSide")
 
-	# 7. Survival mode: no 90s timer, 1.4x speed cap, 3-Heart -4 row recovery, black/grey missed rows, zero Power+Garbage overlap
-	scene._on_confirm_quit_pressed()
+	# 7. Survival mode: no 90s timer, 5.0s drop / 3.5s min floor, 3-Heart -4 row recovery, black/grey missed rows, exact stack touch after >2 misses
+	scene.confirm_quit_btn.pressed.emit()
 	await process_frame
 	for idx: int in range(scene.difficulty_option.item_count):
 		if str(scene.difficulty_option.get_item_metadata(idx)) == "survival":
@@ -2432,17 +2462,33 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	assert_true(not scene.timer_hbox.visible, "Survival hides countdown timer")
 	var mp_s: Node = root.get_node("MatchSession")
 	assert_true(is_equal_approx(float(mp_s.call("get_round_total_time")), 0.0), "Survival has 0s countdown (endless until 3 Hearts lost)")
-	var surv_wsb := scene._active_board as WordStackBoard
-	surv_wsb.step_simulation(4.1)
+	var surv_wsb := scene.get_active_board() as WordStackBoard
+	var drop_step := WordStackLogic.BASE_DROP_SEC + 0.1
+	surv_wsb.step_simulation(drop_step)
 	assert_eq(surv_wsb.get_stack_height(), 1, "Missed block stacks at bottom of well")
 	var missed_colors := surv_wsb.get_stack_row_colors(0)
 	var missed_bg := missed_colors.get("bg", Color.WHITE) as Color
 	var missed_col := missed_colors.get("font", Color.WHITE) as Color
 	assert_true(missed_bg.r < 0.1 and missed_bg.g < 0.1 and missed_bg.b < 0.1, "Missed block row uses black background")
 	assert_true(missed_col.r < 0.65 and missed_col.g < 0.65 and missed_col.b < 0.65, "Missed block row uses greyed-out text")
-	# Advance to block #6 (Power Block) and inject pending garbage to verify zero overlap
-	for _to_pwr: int in range(4):
-		surv_wsb.step_simulation(4.1)
+	# Drop 2 more missed blocks (total 3 > 2), then step next block right up to landing (~0.98 progress) and verify visual contact with stack top
+	surv_wsb.step_simulation(drop_step)
+	surv_wsb.step_simulation(drop_step)
+	assert_eq(surv_wsb.get_stack_height(), 3, "3 missed blocks stacked")
+	for _s: int in range(100):
+		if surv_wsb.get_block_progress() >= 0.97:
+			break
+		surv_wsb.step_simulation(0.05)
+	await process_frame
+	assert_eq(surv_wsb.get_stack_height(), 3, "Block #4 has not landed yet before touching stack")
+	assert_true(surv_wsb.get_block_progress() >= 0.97, "Block #4 progressed >=97% down the well")
+	var touch_rects := surv_wsb.get_layout_rects()
+	var fall_bot := (touch_rects["falling"] as Rect2).end.y
+	var stack_top := (touch_rects["stack"] as Rect2).position.y
+	assert_true(absf(fall_bot - stack_top) < 12.0, "Falling block descends all the way down to touch >2 missed stack rows (bot=%.1f top=%.1f)" % [fall_bot, stack_top])
+	# Finish dropping block #4 and #5 to reach block #6 (Power Block), then verify zero Power+Garbage overlap
+	surv_wsb.step_simulation(1.0)
+	surv_wsb.step_simulation(drop_step)
 	surv_wsb.on_server_event({"kind": "ws_state", "wells": {1: {"pending_garbage": 2, "alive": true}}})
 	await process_frame
 	var pwr_rects := surv_wsb.get_layout_rects()
@@ -2450,22 +2496,28 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	assert_true((pwr_rects["pending"] as Rect2).end.y <= (pwr_rects["slowmo"] as Rect2).position.y + 1.0, "Pending garbage banner sits above Slow-Mo badge")
 	assert_true((pwr_rects["slowmo"] as Rect2).end.y <= (pwr_rects["falling"] as Rect2).position.y + 1.0, "Slow-Mo badge sits above falling Power Block")
 	for _drop: int in range(4):
-		surv_wsb.step_simulation(8.2)
+		surv_wsb.step_simulation(drop_step * 2.0)
 	assert_eq(surv_wsb.get_hearts_left(), 2, "Survival top-out costs 1 Heart")
 	assert_true(surv_wsb.get_stack_height() < WordStackLogic.MAX_STACK_ROWS, "Survival recovery clears stacked rows below top-out")
-	# Finish Survival -> post-match RemediationOverlay opens with 3.0s cooldown & <=5 cards
-	scene._on_confirm_quit_pressed()
+	# Finish Survival -> post-match RemediationOverlay opens with "You didn't answer ___ [word]" and 3.0s cooldown
+	scene.confirm_quit_btn.pressed.emit()
 	await process_frame
-	assert_true(scene._remediation_overlay.visible, "Survival missed collocations open post-match RemediationOverlay")
-	assert_true(scene._remediation_overlay.get_cooldown_left() <= 3.1, "WordStack remediation uses 3.0s cooldown")
+	var rem_overlay: RemediationOverlay = scene.get_remediation_overlay()
+	assert_true(rem_overlay.visible, "Survival missed collocations open post-match RemediationOverlay")
+	var wrong_txt := rem_overlay.get_wrong_label_text()
+	assert_true(wrong_txt.begins_with("You didn't answer ") and wrong_txt.contains("___") and not wrong_txt.contains(WordStackLogic.DROPPED_CHOICE_SENTINEL), "Dropped block remediation reads 'You didn't answer ___ ...' instead of (dropped)")
+	assert_true(rem_overlay.get_cooldown_left() <= WordStackLogic.REMEDIATION_COOLDOWN_SEC + 0.1, "WordStack remediation uses 3.0s cooldown")
 	var rem_steps := 0
-	while scene._remediation_overlay.visible and rem_steps < 6:
-		scene._remediation_overlay.skip_cooldown_for_test()
-		scene._remediation_overlay.get_action_button().pressed.emit()
+	while rem_overlay.visible and rem_steps < 6:
+		rem_overlay.skip_cooldown_for_test()
+		rem_overlay.get_action_button().pressed.emit()
 		await process_frame
 		rem_steps += 1
 	assert_true(rem_steps >= 1 and rem_steps <= 5, "WordStack remediation shows 1..5 deduplicated cards")
 	assert_true(scene.summary_view.visible, "Solo Summary opens after WordStack remediation")
+	rem_overlay.show_single_remediation({"word": "secretword", "phrase": ""}, WordStackLogic.DROPPED_CHOICE_SENTINEL, 0.0)
+	assert_eq(rem_overlay.get_wrong_label_text(), "You didn't answer this word", "Dropped fallback never leaks target answer when anchor/phrase missing")
+	rem_overlay.hide()
 
 	# 8. Tie-breaker ordering
 	var tied := {
