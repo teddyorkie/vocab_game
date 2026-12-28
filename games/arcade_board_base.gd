@@ -12,6 +12,8 @@ signal sfx_requested(sfx_name: StringName, jitter: float)
 signal best_attempt_updated(payload: String)
 @warning_ignore("unused_signal")
 signal timer_pause_changed(paused: bool)
+@warning_ignore("unused_signal")
+signal action_requested(action: Dictionary)
 
 var _entry: Dictionary = {}
 var _is_boss := false
@@ -30,6 +32,10 @@ func setup_round(entry: Dictionary, is_boss: bool, settings: Dictionary) -> void
 	_hint_used = false
 	_round_finished = false
 	_on_setup_round()
+
+
+func set_session_context(_is_solo: bool, _local_peer_id: int) -> void:
+	pass
 
 
 func _on_setup_round() -> void:

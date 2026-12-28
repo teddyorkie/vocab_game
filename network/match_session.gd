@@ -157,7 +157,7 @@ func _process(delta: float) -> void:
 			_broadcast_timer_sync()
 		return
 
-	var timer_enabled: bool = bool(host_settings.get("timer_enabled", true))
+	var timer_enabled: bool = bool(host_settings.get("timer_enabled", true)) and not bool(_active_word_entry.get("disable_timer", false))
 	if not timer_enabled:
 		return
 
@@ -611,6 +611,10 @@ func request_solo_hint() -> bool:
 func finish_solo_match(reason: String = "Session complete!") -> void:
 	if not _solo_active or not _match_in_progress:
 		return
+	if _round_active and not _round_resolved:
+		var active_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+		if active_mod.uses_multi_claim():
+			_resolve_round_timeout()
 	_finish_match(reason)
 
 
@@ -683,11 +687,12 @@ func advance_to_next_round() -> void:
 	_watch_pause_left = active_mod.get_mp_watch_pause(_active_word_entry) if not _solo_active else 0.0
 	_sync_accum = 0.0
 
-	var timer_enabled := bool(host_settings.get("timer_enabled", true))
+	var disable_timer := bool(_active_word_entry.get("disable_timer", false))
+	var timer_enabled := bool(host_settings.get("timer_enabled", true)) and not disable_timer
 	var spec := active_mod.get_spec()
 	var default_sec := int(spec.get("default_timer", 20))
 	var round_timer_override := int(_active_word_entry.get("round_timer", 0))
-	_round_total_time = float(round_timer_override) if round_timer_override > 0 else float(host_settings.get("timer_seconds", default_sec))
+	_round_total_time = 0.0 if disable_timer else (float(round_timer_override) if round_timer_override > 0 else float(host_settings.get("timer_seconds", default_sec)))
 	_round_time_left = _round_total_time if timer_enabled else 0.0
 
 	var auto_assist_mode := str(host_settings.get("auto_assist_mode", "random"))
@@ -1145,6 +1150,16 @@ func _server_handle_game_action(sender: int, action: Dictionary) -> void:
 		_sync_player_to_roster(sender)
 	if res.has("broadcast_event") and res["broadcast_event"] is Dictionary:
 		_broadcast_game_event(res["broadcast_event"] as Dictionary)
+	if bool(res.get("end_round", false)):
+		if bool(res.get("finish_match", false)):
+			_solo_endless = false
+		_round_resolved = true
+		_round_active = false
+		_peer_lockout_left.clear()
+		var w_pid := int(res.get("winner_id", 0))
+		var w_name := str(res.get("winner_name", str(players.get(w_pid, {}).get("name", "Winner"))))
+		var w_pts := int(res.get("winner_points", 0))
+		_broadcast_round_finished(w_pid, w_name, w_pts, str(res.get("reason", "knockout")))
 
 
 func _server_handle_skip(sender: int) -> void:

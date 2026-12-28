@@ -469,7 +469,7 @@ func _connect_ui_signals() -> void:
 	reset_relay_url_btn.pressed.connect(_on_reset_relay_url_pressed)
 	transport_option.item_selected.connect(_on_transport_changed)
 
-	length_option.item_selected.connect(_on_any_setting_changed)
+	length_option.item_selected.connect(_on_length_option_selected)
 	timer_duration_option.item_selected.connect(_on_any_setting_changed)
 	auto_assist_option.item_selected.connect(_on_any_setting_changed)
 	difficulty_option.item_selected.connect(_on_any_setting_changed)
@@ -836,6 +836,16 @@ func _refresh_length_options(include_endless: bool) -> void:
 		length_option.select(0)
 
 
+func _on_length_option_selected(idx: int) -> void:
+	if not _syncing_settings_ui and length_option != null and idx >= 0:
+		var len_id := length_option.get_item_id(idx)
+		var mod := GameRegistry.get_module(_game_id)
+		var rec_timer := mod.get_recommended_timer_for_length(len_id)
+		if rec_timer > 0 and timer_duration_option != null:
+			_select_option_by_id(timer_duration_option, rec_timer)
+	_on_any_setting_changed(idx)
+
+
 func _show_screen(which: StringName) -> void:
 	if hub_view != null:
 		hub_view.visible = (which == &"hub")
@@ -984,6 +994,7 @@ func set_play_mode(mode: PlayMode) -> void:
 	host_controls_vbox.visible = (mode == PlayMode.HOST_MP)
 	join_controls_hbox.visible = (mode == PlayMode.JOIN_MP)
 	_refresh_length_options(mode == PlayMode.SOLO)
+	_rebuild_difficulty_options_for_game(GameRegistry.get_spec(_game_id))
 	_refresh_setup_game_header()
 
 	var editable := (mode != PlayMode.JOIN_MP)
@@ -1113,15 +1124,19 @@ func _rebuild_timer_options_for_game(spec: Dictionary) -> void:
 
 
 func _rebuild_difficulty_options_for_game(spec: Dictionary) -> void:
+	var use_mp_opts := (_play_mode != PlayMode.SOLO) and spec.has("mp_difficulty_options")
+	var lbl_key := "mp_difficulty_label" if use_mp_opts else "difficulty_label"
+	var opts_key := "mp_difficulty_options" if use_mp_opts else "difficulty_options"
+	var def_key := "mp_default_difficulty" if use_mp_opts else "default_difficulty"
 	if is_instance_valid(difficulty_cell):
 		var lbl_node := difficulty_cell.get_node_or_null("DifficultyLabel") as Label
 		if lbl_node != null:
-			lbl_node.text = str(spec.get("difficulty_label", "Difficulty"))
+			lbl_node.text = str(spec.get(lbl_key, spec.get("difficulty_label", "Difficulty")))
 	if difficulty_option == null:
 		return
 	difficulty_option.clear()
-	var d_opts: Variant = spec.get("difficulty_options", [])
-	var def_id := str(spec.get("default_difficulty", ""))
+	var d_opts: Variant = spec.get(opts_key, [])
+	var def_id := str(spec.get(def_key, spec.get("default_difficulty", "")))
 	var def_sel := 0
 	if d_opts is Array:
 		for i: int in range((d_opts as Array).size()):
@@ -1590,12 +1605,18 @@ func _mount_board_for_game(gid: String) -> void:
 			_active_board.sfx_requested.connect(_on_board_sfx_requested)
 			_active_board.best_attempt_updated.connect(_on_board_best_attempt_updated)
 			_active_board.timer_pause_changed.connect(_on_board_timer_pause_changed)
+			_active_board.action_requested.connect(_on_board_action_requested)
 			mini_game_mount.add_child(_active_board)
 	mini_game_mount.visible = is_instance_valid(_active_board)
 
 
-func _on_board_submit_requested(_payload: String) -> void:
-	submit_answer()
+func _on_board_action_requested(action: Dictionary) -> void:
+	MatchSession.send_game_action(action)
+
+
+func _on_board_submit_requested(payload: String) -> void:
+	_pending_collocation_choice = payload.strip_edges()
+	_on_check_pressed()
 
 
 func _on_board_banner_requested(msg: String) -> void:
@@ -1639,7 +1660,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 		progress_label.text = "%s %d / %d" % [label_unit, word_idx + 1, total]
 	_refresh_hud_counters()
 	boss_badge.visible = is_boss
-	timer_hbox.show()
+	timer_hbox.visible = not bool(entry.get("disable_timer", false))
 	clear_button.visible = mod.shows_clear_button()
 	hint_button.visible = mod.shows_hint_button()
 	hint_button.text = mod.get_hint_button_text()
@@ -1656,6 +1677,7 @@ func _begin_turn_ui(word_idx: int, total: int, entry: Dictionary, scrambled: Arr
 	_apply_word_clues(_current_entry, mod)
 	_mount_board_for_game(gid)
 	if is_instance_valid(_active_board):
+		_active_board.set_session_context(not MatchSession.is_mp_active, MatchSession.get_local_peer_id())
 		_active_board.apply_responsive_scale(_last_font_scale, _tile_min_size, _tile_font_size)
 		_active_board.setup_round(_current_entry, is_boss, settings)
 	_update_hint_button_state()
@@ -2215,7 +2237,7 @@ func _on_session_round_started(round_idx: int, total_rounds: int, word_entry: Di
 	if is_mp:
 		_is_endless_mode = false
 	else:
-		_is_endless_mode = (int(settings.get("session_length", 5)) == ENDLESS_SESSION_LENGTH)
+		_is_endless_mode = (int(settings.get("session_length", 5)) == ENDLESS_SESSION_LENGTH) or bool(word_entry.get("is_survival", false))
 	if round_idx == 0:
 		_is_mp_reconnecting = false
 		_queued_rematch_invite.clear()
@@ -2325,6 +2347,18 @@ func _on_solo_remediation_dismissed() -> void:
 func _on_session_game_event_received(event: Dictionary) -> void:
 	if is_instance_valid(_active_board):
 		_active_board.on_server_event(event)
+	if bool(event.get("suppress_generic_banner", false)):
+		if MatchSession.is_mp_active:
+			_refresh_mp_strip()
+		var sc_ev: Variant = event.get("scores", {})
+		var my_pid := MatchSession.get_local_peer_id()
+		if sc_ev is Dictionary and (sc_ev as Dictionary).has(my_pid):
+			_score = int((sc_ev as Dictionary)[my_pid])
+		if MatchSession.players.has(my_pid):
+			_streak = int((MatchSession.players[my_pid] as Dictionary).get("streak", _streak))
+			_best_streak = maxi(_best_streak, _streak)
+		_refresh_hud_counters()
+		return
 	if bool(event.get("accepted", false)):
 		if MatchSession.is_mp_active:
 			_refresh_mp_strip()
@@ -2350,6 +2384,45 @@ func _on_session_round_finished(winner_id: int, winner_name: String, points_awar
 	if is_instance_valid(_active_board):
 		_active_board.on_round_finished(i_won, word_entry)
 	Platform.profile.record_word_result(str(word_entry.get("id", "")), i_won and not _round_had_miss)
+	var rgid := _get_current_game_id({}, word_entry)
+	var rmod := GameRegistry.get_module(rgid)
+	if is_mp and rgid == "collocations" and not _mp_round_missed_choice.is_empty() and winner_id > 0 and not i_won and not bool(word_entry.get("repeat_scheduled", false)):
+		var miss_copy := word_entry.duplicate(true)
+		miss_copy["chosen_wrong"] = _mp_round_missed_choice
+		_mp_personal_missed.append(miss_copy)
+	else:
+		var extra_rem := rmod.extract_post_match_remediation(word_entry, my_id)
+		if not extra_rem.is_empty():
+			_mp_personal_missed.append_array(extra_rem)
+			_mp_personal_missed = rmod.prepare_post_match_remediation(_mp_personal_missed)
+	_mp_round_missed_choice = ""
+	_pending_collocation_choice = ""
+	var b_stats: Variant = word_entry.get("board_stats", {})
+	var my_board_words: Array[String] = []
+	var my_board_pts := 0
+	if rmod.uses_multi_claim() and b_stats is Dictionary:
+		var my_b_rec: Variant = (b_stats as Dictionary).get(my_id, (b_stats as Dictionary).get(str(my_id), {}))
+		if my_b_rec is Dictionary:
+			var bw_raw: Variant = (my_b_rec as Dictionary).get("words", [])
+			if bw_raw is Array:
+				for w: Variant in (bw_raw as Array):
+					my_board_words.append(str(w))
+			my_board_pts = int((my_b_rec as Dictionary).get("points", 0))
+		_solo_grid_total_words += my_board_words.size()
+
+	_session_history.append({
+		"word": str(word_entry.get("word", "")).to_upper(),
+		"definition": rmod.format_summary_desc(word_entry),
+		"cefr": str(word_entry.get("cefr", "")),
+		"solved": winner_id > 0,
+		"points": my_board_pts if (rmod.uses_multi_claim() and not is_mp) else (points_awarded if winner_id > 0 else 0),
+		"winner_name": winner_name if (is_mp and winner_id > 0) else "",
+		"round_game_id": rgid,
+		"round_index": _session_history.size() + 1,
+		"board_words": my_board_words,
+		"board_points": my_board_pts,
+		"board_stats": b_stats if b_stats is Dictionary else {},
+	})
 	if i_won:
 		Platform.trigger_haptic(&"success")
 		_play_fireworks()
@@ -2392,20 +2465,73 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 	_round_active = false
 	var is_mp := MatchSession.is_mp_active
 	var my_id := MatchSession.get_local_peer_id()
-	var summary := MatchSession.get_session_summary()
-	summary["is_mp"] = is_mp
-	summary["score"] = int(scores.get(my_id, summary.get("score", 0)))
-	summary["best_streak"] = maxi(int(summary.get("best_streak", 0)), int(streaks.get(my_id, 0)))
-	summary["players"] = final_players.duplicate(true)
-	summary["reason"] = reason
-	summary["commit_profile"] = true
+	_score = int(scores.get(my_id, _score))
+	_best_streak = maxi(_best_streak, int(streaks.get(my_id, _best_streak)))
+	var top_gid := str(_active_settings.get("game_type", "anagram"))
+	var top_mod := GameRegistry.get_module(top_gid)
 	if not is_mp:
-		show_summary(summary, true)
+		var solo_cd := top_mod.get_post_match_remediation_cooldown()
+		if solo_cd > 0.0 and not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+			var cards := top_mod.prepare_post_match_remediation(_mp_personal_missed)
+			_remediation_overlay.show_post_match_queue(cards, solo_cd)
+			_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
+			return
+		_show_solo_summary()
 		return
-	var personal_missed := MatchSession.get_local_personal_missed()
-	if not personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
-		show_summary(summary, false)
-		_remediation_overlay.show_post_match_queue(personal_missed, MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC)
+	_record_best_stats(_score, _best_streak)
+
+	var sorted_recs: Array[Dictionary] = []
+	var best_pid := 0
+	var best_pts := -1
+	for pid: Variant in final_players.keys():
+		var rec: Dictionary = (final_players[pid] as Dictionary).duplicate(true)
+		var pts := int(rec.get("score", 0))
+		if pts > best_pts:
+			best_pts = pts
+			best_pid = int(pid)
+		sorted_recs.append(rec)
+	sorted_recs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("score", 0)) > int(b.get("score", 0))
+	)
+
+	var stat_verb := top_mod.get_stat_verb()
+	var lines: Array[String] = []
+	for rec: Dictionary in sorted_recs:
+		var pts := int(rec.get("score", 0))
+		var left_tag := " (Left)" if bool(rec.get("left", false)) else ""
+		var sw_raw: Variant = rec.get("solved_words", [])
+		var sw_arr: Array[String] = []
+		if sw_raw is Array:
+			for w: Variant in (sw_raw as Array):
+				sw_arr.append(str(w))
+		var solved_txt := ", ".join(sw_arr) if not sw_arr.is_empty() else "None"
+		lines.append("%s%s: %d pts (Best 🔥%d) — %s (%d): %s" % [
+			str(rec.get("name", "Player")),
+			left_tag,
+			pts,
+			int(rec.get("best_streak", 0)),
+			stat_verb,
+			sw_arr.size(),
+			solved_txt,
+		])
+
+	var winner_label := str(final_players.get(best_pid, {}).get("name", "Winner"))
+	summary_title_label.text = "%s Wins! (%s)" % [winner_label, reason]
+	final_score_label.text = "Your Final Score: %d pts" % _score
+	best_streak_label.text = "Your Best Streak: 🔥 %d" % _best_streak
+	var my_sw_raw: Variant = final_players.get(my_id, final_players.get(str(my_id), {})).get("solved_words", [])
+	var my_sw_count := (my_sw_raw as Array).size() if my_sw_raw is Array else _solo_grid_total_words
+	accuracy_label.text = top_mod.format_mp_accuracy(_solved_count, maxi(1, _session_history.size()), my_sw_count, _solo_grid_total_words)
+	mp_standings_label.text = "Standings:\n" + "\n".join(lines)
+	mp_standings_label.show()
+	rewards_label.hide()
+	_populate_summary_words(final_players)
+	play_again_button.visible = MatchSession.is_authority_host()
+	if not _mp_personal_missed.is_empty() and is_instance_valid(_remediation_overlay):
+		var mod_cd := top_mod.get_post_match_remediation_cooldown()
+		var cd := mod_cd if mod_cd > 0.0 else MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC
+		var cards := top_mod.prepare_post_match_remediation(_mp_personal_missed)
+		_remediation_overlay.show_post_match_queue(cards, cd)
 		_modal_focus.push(&"post_match_remediation", _remediation_overlay.get_action_button())
 		return
 	show_summary(summary, true)
@@ -2414,7 +2540,10 @@ func _on_session_match_ended(scores: Dictionary, streaks: Dictionary, _final_hea
 func _on_mp_remediation_queue_finished() -> void:
 	if _modal_focus != null:
 		_modal_focus.pop(&"post_match_remediation", null, false)
-	MatchSession.clear_local_personal_missed()
+	_mp_personal_missed.clear()
+	if not MatchSession.is_mp_active:
+		_show_solo_summary()
+		return
 	_show_screen(&"summary")
 	if not _queued_rematch_invite.is_empty():
 		var inv := _queued_rematch_invite.duplicate(true)

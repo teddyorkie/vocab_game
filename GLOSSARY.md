@@ -71,3 +71,30 @@ An independent real-life sentence demonstrating the same **Word Partnership** in
 
 **Repeat Spotlight**:
 A follow-up **Round** automatically re-queued later inside the same **MatchSession** *only* when nobody solved an earlier **Collocations** **Round**, testing the family with its **Second Example**.
+
+### WordStack Arena
+
+**WordStack Arena**:
+A falling-block **Collocations** mode (`id: "wordstack"`) for Solo or 2–4 **Players** in which each **Player** pairs bare-anchor blocks falling down their personal well using a **Smart Word Bank**, firing **Garbage Blocks** at the leading rival.
+_Avoid_: Duel, Collocation Duel, WordStack Duel
+
+**Smart Word Bank**:
+A six-slot hand of candidate partner words maintained for a **Player** during **WordStack Arena** that refills slot-by-slot on each match, guarantees exactly one valid partner for the active block, and never includes another valid partner for that anchor as a distractor.
+_Avoid_: Word pool, option tray
+
+**Rival Mini-Well**:
+A compact read-only status gauge showing another **Player**'s (or Solo AI opponent's) stack height, streak, score, incoming **Garbage Blocks**, and knockout state without allowing target selection mid-drop.
+_Avoid_: Opponent board, side screen
+
+**Garbage Block**:
+A locked, cracked row pushed onto the bottom of a **Player**'s well by an opponent's streak or **Power Block** clear; pending incoming **Garbage Blocks** can be canceled by clearing before they land, and landed rows are cleared only by **Power Blocks** or **Boss Blocks**.
+_Avoid_: Penalty row, attack block
+
+**Power Block**:
+A special falling block drawn from **Word Forge** (four-choice, no typing) or **Anagram** (scrambled letter tiles) that triggers Slow-Mo drop speed while active, clears two stacked/garbage rows on solve, and sends two **Garbage Blocks** to the leading rival.
+_Avoid_: Bonus block, special round
+
+**Boss Block**:
+A high-value falling **Collocations** block inside a **WordStack Arena** **Round** worth double points that clears one **Garbage Block** row when matched—distinct from a **Boss Round**.
+_Avoid_: Boss wave, Boss Round
+
