@@ -221,6 +221,7 @@ async def handle_client(ws: ServerConnection) -> None:
                         },
                     )
                     continue
+                prune_stale_reservations(room)
                 active_plus_reserved = len(room.peers) + len(room.reserved_names)
                 await send_json(
                     ws,
@@ -300,6 +301,7 @@ async def handle_client(ws: ServerConnection) -> None:
                     elif op_name == "match_ended":
                         room.match_in_progress = False
                         room.reserved_names.clear()
+                        room.reserved_since.clear()
 
                 envelope = {"type": "relay", "sender": sender_id, "payload": payload}
                 encoded = json.dumps(envelope)

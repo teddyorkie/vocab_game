@@ -185,6 +185,8 @@ var _reserve_banner_slot := false
 var _remediation_overlay: RemediationOverlay
 var _round_had_miss := false
 var _queued_rematch_invite: Dictionary = {}
+var _last_room_info_code := ""
+var _last_room_info_compat: Dictionary = {"ok": true}
 
 
 func get_play_mode() -> PlayMode:
@@ -1517,17 +1519,22 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 	if _play_mode != PlayMode.JOIN_MP:
 		return
 	if bool(info.get("unreachable", false)):
+		_last_room_info_compat = {"ok": true}
+		join_room_btn.disabled = false
 		room_preview_label.hide()
 		lobby_status_label.text = str(info.get("message", "Relay server not available. Can only play Solo mode."))
 		return
-	var code := str(info.get("code", ""))
+	var code := str(info.get("code", "")).strip_edges().to_upper()
 	if bool(info.get("found", false)):
 		var meta: Dictionary = info.get("metadata", {}) as Dictionary
 		var host_name := str(info.get("host_name", "Host"))
 		var p_count := int(info.get("player_count", 1))
 		var max_p := int(info.get("max_players", MatchSession.MAX_PLAYERS))
 		var compat: Dictionary = MatchSession.check_room_compatibility(meta)
+		_last_room_info_code = code
+		_last_room_info_compat = compat.duplicate(true)
 		if not bool(compat.get("ok", true)):
+			join_room_btn.disabled = true
 			room_preview_label.text = "Host: %s (%d/%d players)\nUpdate required to join this room." % [
 				host_name,
 				p_count,
@@ -1536,6 +1543,7 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 			room_preview_label.show()
 			_show_update_required_dialog(compat)
 			return
+		join_room_btn.disabled = false
 		room_preview_label.text = "Host: %s (%d/%d players)\nGame Type: %s" % [
 			host_name,
 			p_count,
@@ -1545,6 +1553,9 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 		room_preview_label.show()
 		lobby_status_label.text = "Room %s found! Tap Join when ready." % code
 	else:
+		_last_room_info_code = code
+		_last_room_info_compat = {"ok": true}
+		join_room_btn.disabled = false
 		room_preview_label.hide()
 		lobby_status_label.text = str(info.get("message", "Room %s not found." % code))
 
@@ -1561,7 +1572,7 @@ func _show_update_required_dialog(info: Dictionary) -> void:
 	rematch_notice_title.text = "Update Required"
 	if reason == "missing_game":
 		var game_label: String = gid.capitalize().replace("_", " ") if not gid.is_empty() else "this game mode"
-		rematch_notice_body.text = "This room is playing %s, which isn't available in your installed version%s.\n\nPlease update WordSpark Arcade to join." % [
+		rematch_notice_body.text = "This room is playing %s, which isn't available in your installed version%s.\n\nPlease update WordSpark ESL to join." % [
 			game_label,
 			(" (v%s)" % local_ver) if not local_ver.is_empty() else "",
 		]
@@ -1569,18 +1580,23 @@ func _show_update_required_dialog(info: Dictionary) -> void:
 		var ver_detail: String = ""
 		if not host_ver.is_empty() and not local_ver.is_empty():
 			ver_detail = "\nHost version: v%s | Your version: v%s" % [host_ver, local_ver]
-		rematch_notice_body.text = "Your game version is incompatible with this room.%s\n\nPlease update WordSpark Arcade to join." % ver_detail
+		rematch_notice_body.text = "Your game version is incompatible with this room.%s\n\nPlease update WordSpark ESL to join." % ver_detail
 	_rematch_cancelled_exit = false
 	rematch_notice_ok_btn.text = "OK"
 	rematch_notice_ok_btn.show()
 	rematch_notice_overlay.show()
-	lobby_status_label.text = "Update required to join this room."
+	if _play_mode == PlayMode.JOIN_MP and is_instance_valid(lobby_status_label):
+		lobby_status_label.text = "Update required to join this room."
 	if _modal_focus != null:
 		var fallback: Control = join_room_btn if is_instance_valid(join_room_btn) and join_room_btn.visible else null
 		_modal_focus.push(&"rematch_notice", rematch_notice_ok_btn, fallback)
 
 
 func _on_join_room_pressed() -> void:
+	var clean_code := join_code_edit.text.strip_edges().to_upper()
+	if not clean_code.is_empty() and clean_code == _last_room_info_code and not bool(_last_room_info_compat.get("ok", true)):
+		_show_update_required_dialog(_last_room_info_compat)
+		return
 	_persist_player_name()
 	var mode_id := transport_option.get_item_id(transport_option.selected) as MatchSession.TransportMode
 	if mode_id == MatchSession.TransportMode.ONLINE_RELAY:
