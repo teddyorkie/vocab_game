@@ -21,9 +21,13 @@ signal rematch_cancelled(reason: String)
 signal session_aborted(reason: String)
 signal game_event_received(event: Dictionary)
 signal connection_health_changed(is_weak: bool, reconnecting: bool, message: String)
+signal version_mismatch_detected(info: Dictionary)
 
 enum TransportMode { LAN_ENET, ONLINE_RELAY }
 
+const PROTOCOL_VERSION := 2
+const DISCONNECT_DROP_SECONDS := 15.0
+const MAX_ROUND_LAG := 1
 const DEFAULT_PORT := ENetMatchTransport.DEFAULT_PORT
 const DEFAULT_RELAY_URL := "wss://vocab-game-relay-server.onrender.com"
 const MAX_PLAYERS := ENetMatchTransport.MAX_PLAYERS
@@ -94,6 +98,10 @@ var _repeated_source_ids: Dictionary = {}
 var _watch_pause_left := 0.0
 var _feedback_advance_timer := 0.0
 var _waiting_next_round := false
+var _waiting_for_peers_ready := false
+var _ready_wait_banner_accum := 0.0
+var _peer_last_acked_round: Dictionary = {}
+var _peer_stall_elapsed: Dictionary = {}
 var _rematch_active := false
 var _rematch_pending_peers: Array[int] = []
 var _rematch_accepted_peers: Array[int] = []
@@ -126,11 +134,44 @@ func _process(delta: float) -> void:
 	if not _is_round_authority():
 		return
 
+	if is_mp_active and is_authority_host() and _match_in_progress:
+		var timed_out_peers: Array[int] = []
+		var next_idx: int = _round_index + 1
+		for pid_v: Variant in players.keys():
+			var pid: int = int(pid_v)
+			if pid == 1:
+				continue
+			var rec: Dictionary = players[pid]
+			if bool(rec.get("left", false)):
+				continue
+			var is_reconn: bool = bool(rec.get("reconnecting", false))
+			var last_acked: int = int(_peer_last_acked_round.get(pid, -1))
+			var is_blocking: bool = _waiting_for_peers_ready and (next_idx - last_acked > MAX_ROUND_LAG)
+			if is_reconn or is_blocking:
+				var elapsed: float = float(_peer_stall_elapsed.get(pid, 0.0)) + delta
+				_peer_stall_elapsed[pid] = elapsed
+				if elapsed >= DISCONNECT_DROP_SECONDS:
+					timed_out_peers.append(pid)
+			else:
+				_peer_stall_elapsed.erase(pid)
+		for pid_drop: int in timed_out_peers:
+			_drop_timed_out_peer(pid_drop)
+			if not _match_in_progress:
+				return
+		if _waiting_for_peers_ready:
+			if _try_release_ready_gate():
+				return
+			_ready_wait_banner_accum += delta
+			if _ready_wait_banner_accum >= 1.0:
+				_ready_wait_banner_accum = 0.0
+				_broadcast_waiting_for_players()
+			return
+
 	if _waiting_next_round:
 		_feedback_advance_timer -= delta
 		if _feedback_advance_timer <= 0.0:
 			_waiting_next_round = false
-			advance_to_next_round()
+			_try_advance_or_wait_ready()
 		return
 
 	if not _round_active or _round_resolved:
@@ -430,13 +471,62 @@ func host_room(player_name: String, settings: Dictionary, port: int = DEFAULT_PO
 	return host_with_transport(transport, player_name, settings, "", {"port": port, "relay_url": relay_url})
 
 
+static func get_client_capabilities() -> Dictionary:
+	var app_ver: String = str(ProjectSettings.get_setting("application/config/version", "1.0.0"))
+	var build_num: int = int(ProjectSettings.get_setting("application/config/build_number", 1))
+	return {
+		"protocol_version": PROTOCOL_VERSION,
+		"app_version": app_ver,
+		"build_number": build_num,
+		"supported_games": GameRegistry.get_all_ids(),
+	}
+
+
+static func _with_capabilities(settings: Dictionary) -> Dictionary:
+	var out: Dictionary = settings.duplicate(true)
+	var caps: Dictionary = get_client_capabilities()
+	for k in caps.keys():
+		out[k] = caps[k]
+	return out
+
+
+static func check_room_compatibility(meta: Dictionary) -> Dictionary:
+	var local_ver: String = str(ProjectSettings.get_setting("application/config/version", "1.0.0"))
+	if meta.is_empty():
+		return {"ok": true}
+	var gid: String = str(meta.get("game_id", "")).strip_edges()
+	if not gid.is_empty() and not GameRegistry.has_module(gid):
+		return {
+			"ok": false,
+			"reason": "missing_game",
+			"game_id": gid,
+			"host_protocol": int(meta.get("protocol_version", 1)),
+			"local_protocol": PROTOCOL_VERSION,
+			"host_app_version": str(meta.get("app_version", "")),
+			"local_app_version": local_ver,
+		}
+	if meta.has("protocol_version"):
+		var host_proto: int = int(meta.get("protocol_version", PROTOCOL_VERSION))
+		if host_proto != PROTOCOL_VERSION:
+			return {
+				"ok": false,
+				"reason": "protocol_mismatch",
+				"game_id": gid,
+				"host_protocol": host_proto,
+				"local_protocol": PROTOCOL_VERSION,
+				"host_app_version": str(meta.get("app_version", "")),
+				"local_app_version": local_ver,
+			}
+	return {"ok": true}
+
+
 func host_with_transport(transport: MatchTransport, player_name: String, settings: Dictionary, room_code: String = "", config: Dictionary = {}) -> Error:
 	if transport == null:
 		return ERR_INVALID_PARAMETER
 	leave_room()
 	_bind_transport(transport)
 	local_player_name = player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Host"
-	host_settings = settings.duplicate(true)
+	host_settings = _with_capabilities(settings)
 	is_mp_active = true
 	players.clear()
 	players[1] = _make_player_record(local_player_name)
@@ -490,6 +580,10 @@ func leave_room() -> void:
 	_round_active = false
 	_round_resolved = false
 	_waiting_next_round = false
+	_waiting_for_peers_ready = false
+	_ready_wait_banner_accum = 0.0
+	_peer_last_acked_round.clear()
+	_peer_stall_elapsed.clear()
 	_peer_lockout_left.clear()
 	_round_missed_choice_by_peer.clear()
 	_peer_personal_missed.clear()
@@ -548,7 +642,7 @@ func query_room_info(code: String, custom_relay_url: String = "") -> Error:
 
 
 func update_host_settings(settings: Dictionary) -> void:
-	host_settings = settings.duplicate(true)
+	host_settings = _with_capabilities(settings)
 	if is_mp_active and is_authority_host():
 		_broadcast_lobby_sync()
 		if _active_transport != null:
@@ -625,15 +719,19 @@ func finish_solo_match(reason: String = "Session complete!") -> void:
 func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 	if not is_mp_active or not is_authority_host():
 		return
-	host_settings = settings.duplicate(true)
+	host_settings = _with_capabilities(settings)
 	_word_queue = queue.duplicate(true)
 	_round_index = -1
 	_waiting_next_round = false
+	_waiting_for_peers_ready = false
+	_ready_wait_banner_accum = 0.0
 	_match_in_progress = true
 	_repeat_spotlights_used = 0
 	_repeated_source_ids.clear()
 	_peer_personal_missed.clear()
 	_local_personal_missed.clear()
+	_peer_last_acked_round.clear()
+	_peer_stall_elapsed.clear()
 	_last_penalty_event.clear()
 	_reset_session_summary()
 	_match_roster.clear()
@@ -648,6 +746,8 @@ func start_match(queue: Array[Dictionary], settings: Dictionary) -> void:
 		var solved_list: Array[String] = []
 		rec["solved_words"] = solved_list
 		_match_roster[pid] = rec.duplicate(true)
+		if pid != 1:
+			_peer_last_acked_round[pid] = 0
 	_broadcast_lobby_sync()
 	advance_to_next_round()
 
@@ -738,14 +838,106 @@ func request_next_round() -> void:
 		advance_to_next_round()
 	elif is_mp_active and is_authority_host() and _waiting_next_round:
 		_waiting_next_round = false
+		_try_advance_or_wait_ready()
+
+
+func _get_blocking_peers_for_next_round() -> Array[int]:
+	var blocking: Array[int] = []
+	var next_idx: int = _round_index + 1
+	for pid_v: Variant in players.keys():
+		var pid: int = int(pid_v)
+		if pid == 1:
+			continue
+		var rec: Dictionary = players[pid]
+		if bool(rec.get("left", false)):
+			continue
+		var last_acked: int = int(_peer_last_acked_round.get(pid, -1))
+		if bool(rec.get("reconnecting", false)) or (next_idx - last_acked > MAX_ROUND_LAG):
+			blocking.append(pid)
+	return blocking
+
+
+func _try_advance_or_wait_ready() -> void:
+	if not is_mp_active or not is_authority_host() or not _match_in_progress:
+		return
+	var next_idx: int = _round_index + 1
+	if next_idx >= _word_queue.size():
+		_waiting_for_peers_ready = false
 		advance_to_next_round()
+		return
+	var blocking: Array[int] = _get_blocking_peers_for_next_round()
+	if blocking.is_empty():
+		_waiting_for_peers_ready = false
+		_ready_wait_banner_accum = 0.0
+		advance_to_next_round()
+	else:
+		_waiting_for_peers_ready = true
+		_ready_wait_banner_accum = 0.0
+		_broadcast_waiting_for_players()
+
+
+func _try_release_ready_gate() -> bool:
+	if not _waiting_for_peers_ready:
+		return false
+	var blocking: Array[int] = _get_blocking_peers_for_next_round()
+	if not blocking.is_empty():
+		return false
+	_waiting_for_peers_ready = false
+	_ready_wait_banner_accum = 0.0
+	advance_to_next_round()
+	return true
+
+
+func _broadcast_waiting_for_players() -> void:
+	var blocking: Array[int] = _get_blocking_peers_for_next_round()
+	var names: PackedStringArray = PackedStringArray()
+	var max_elapsed: float = 0.0
+	for pid: int in blocking:
+		var rec: Dictionary = players.get(pid, {}) as Dictionary
+		names.append(str(rec.get("name", "Player %d" % pid)))
+		max_elapsed = maxf(max_elapsed, float(_peer_stall_elapsed.get(pid, 0.0)))
+	var wait_left: int = maxi(1, int(ceilf(DISCONNECT_DROP_SECONDS - max_elapsed)))
+	var msg: String = "Waiting for %s to sync (%ds)..." % [", ".join(names), wait_left]
+	_dispatch_to_clients({
+		"op": "waiting_for_players",
+		"names": Array(names),
+		"seconds_left": wait_left,
+		"message": msg,
+	})
+	connection_health_changed.emit(false, false, msg)
+
+
+func _drop_timed_out_peer(peer_id: int) -> void:
+	if not players.has(peer_id):
+		_peer_stall_elapsed.erase(peer_id)
+		_peer_last_acked_round.erase(peer_id)
+		return
+	var drop_name: String = str((players.get(peer_id, {}) as Dictionary).get("name", "Player %d" % peer_id))
+	_archive_leaver_if_needed(peer_id)
+	players.erase(peer_id)
+	_peer_stall_elapsed.erase(peer_id)
+	_peer_last_acked_round.erase(peer_id)
+	_handle_rematch_peer_disconnect(peer_id, drop_name)
+	_broadcast_lobby_sync()
+	connection_health_changed.emit(false, false, "%s disconnected (timed out after 15s)." % drop_name)
+	if players.size() <= 1:
+		_waiting_for_peers_ready = false
+		_finish_match("Opponent disconnected.")
+	elif _round_active and not _round_resolved:
+		var left_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
+		var left_res := left_mod.on_peer_left(_round_state, players)
+		if bool(left_res.get("end_round_all_missed", false)):
+			_round_resolved = true
+			_round_active = false
+			_peer_lockout_left.clear()
+			_broadcast_round_finished(0, "All Missed", 0, "all_missed")
 
 
 func request_rematch(updated_settings: Dictionary = {}) -> void:
 	if not is_mp_active or not is_authority_host():
 		return
 	if not updated_settings.is_empty():
-		host_settings = updated_settings.duplicate(true)
+		host_settings = _with_capabilities(updated_settings)
 	_rematch_pending_peers.clear()
 	_rematch_accepted_peers.clear()
 	_rematch_declined_names = PackedStringArray()
@@ -1243,7 +1435,11 @@ func _on_transport_room_hosted(code: String, status_text: String) -> void:
 func _on_transport_joined_room(code: String, _pid: int, status_text: String) -> void:
 	current_room_code = code
 	connection_status_changed.emit(status_text, true)
-	_dispatch_to_authority({"op": "register", "name": local_player_name})
+	var reg: Dictionary = {"op": "register", "name": local_player_name}
+	var caps: Dictionary = get_client_capabilities()
+	for k in caps.keys():
+		reg[k] = caps[k]
+	_dispatch_to_authority(reg)
 
 
 func _on_transport_peer_joined(peer_id: int, peer_name: String) -> void:
@@ -1258,6 +1454,8 @@ func _on_transport_peer_reconnecting(peer_id: int, peer_name: String) -> void:
 		return
 	if players.has(peer_id):
 		players[peer_id]["reconnecting"] = true
+		if not _peer_stall_elapsed.has(peer_id):
+			_peer_stall_elapsed[peer_id] = 0.0
 		_sync_player_to_roster(peer_id)
 		_broadcast_lobby_sync()
 		connection_health_changed.emit(false, false, "%s has a weak connection (reconnecting for next round)." % peer_name)
@@ -1273,6 +1471,7 @@ func _on_transport_peer_rejoined(peer_id: int, peer_name: String) -> void:
 		_sync_player_to_roster(peer_id)
 	else:
 		players[peer_id] = _make_player_record(peer_name)
+	_peer_stall_elapsed.erase(peer_id)
 	_broadcast_lobby_sync()
 	if _active_transport != null:
 		_active_transport.send_to_peer(peer_id, {
@@ -1280,6 +1479,7 @@ func _on_transport_peer_rejoined(peer_id: int, peer_name: String) -> void:
 			"round_idx": _round_index,
 			"round_active": _round_active,
 			"waiting_next": _waiting_next_round,
+			"waiting_ready": _waiting_for_peers_ready,
 		})
 	connection_health_changed.emit(false, false, "%s reconnected!" % peer_name)
 
@@ -1303,11 +1503,16 @@ func _on_transport_peer_left(peer_id: int) -> void:
 	if is_authority_host():
 		_archive_leaver_if_needed(peer_id)
 	players.erase(peer_id)
+	_peer_last_acked_round.erase(peer_id)
+	_peer_stall_elapsed.erase(peer_id)
 	if is_authority_host():
 		_handle_rematch_peer_disconnect(peer_id, left_name)
 		_broadcast_lobby_sync()
-		if (_round_active or _waiting_next_round) and players.size() <= 1:
+		if (_round_active or _waiting_next_round or _waiting_for_peers_ready) and players.size() <= 1:
+			_waiting_for_peers_ready = false
 			_finish_match("Opponent disconnected.")
+		elif _waiting_for_peers_ready:
+			_try_release_ready_gate()
 		elif _round_active and not _round_resolved:
 			var left_mod := GameRegistry.get_module(GameRegistry.resolve_round_game_id(host_settings, _active_word_entry))
 			var left_res := left_mod.on_peer_left(_round_state, players)
@@ -1340,11 +1545,41 @@ func _handle_authority_packet(sender_id: int, payload: Dictionary) -> bool:
 	var op := str(payload.get("op", ""))
 	match op:
 		"register":
+			var host_gid: String = str(host_settings.get("game_id", "")).strip_edges()
+			var legacy_games: Array[String] = ["anagram", "word_formation", "math_forge", "pattern_spark", "grid_hunt", "collocations", "family_medley"]
+			var peer_games_var: Variant = payload.get("supported_games", null)
+			var peer_compatible: bool = true
+			if peer_games_var is Array:
+				var peer_games: Array = peer_games_var as Array
+				if not host_gid.is_empty() and not peer_games.has(host_gid):
+					peer_compatible = false
+			elif not host_gid.is_empty() and not legacy_games.has(host_gid):
+				peer_compatible = false
+			if not peer_compatible:
+				if _active_transport != null:
+					_active_transport.send_to_peer(sender_id, {
+						"op": "join_rejected",
+						"code": "update_required",
+						"reason": "missing_game",
+						"game_id": host_gid,
+						"host_protocol": PROTOCOL_VERSION,
+						"host_app_version": str(ProjectSettings.get_setting("application/config/version", "1.0.0")),
+					})
+				players.erase(sender_id)
+				return true
 			var clean := str(payload.get("name", "Player")).strip_edges()
 			if clean.is_empty():
 				clean = "Player %d" % sender_id
 			players[sender_id] = _make_player_record(clean)
 			_broadcast_lobby_sync()
+			return true
+		"round_ack":
+			var ack_idx: int = int(payload.get("round_idx", -1))
+			if ack_idx > int(_peer_last_acked_round.get(sender_id, -1)):
+				_peer_last_acked_round[sender_id] = ack_idx
+			_peer_stall_elapsed.erase(sender_id)
+			if _waiting_for_peers_ready:
+				_try_release_ready_gate()
 			return true
 		"manual_hint":
 			if _round_active and not _round_resolved:
@@ -1370,9 +1605,28 @@ func _handle_authority_packet(sender_id: int, payload: Dictionary) -> bool:
 func _handle_client_packet(payload: Dictionary) -> void:
 	var op := str(payload.get("op", ""))
 	match op:
+		"join_rejected":
+			if not is_authority_host():
+				var reject_info: Dictionary = {
+					"ok": false,
+					"reason": str(payload.get("reason", "missing_game")),
+					"code": str(payload.get("code", "update_required")),
+					"game_id": str(payload.get("game_id", "")),
+					"host_protocol": int(payload.get("host_protocol", PROTOCOL_VERSION)),
+					"local_protocol": PROTOCOL_VERSION,
+					"host_app_version": str(payload.get("host_app_version", "")),
+					"local_app_version": str(ProjectSettings.get_setting("application/config/version", "1.0.0")),
+				}
+				leave_room()
+				version_mismatch_detected.emit(reject_info)
 		"rematch_invite":
 			if not is_authority_host():
 				var inv_settings: Dictionary = (payload.get("settings", host_settings) as Dictionary).duplicate(true)
+				var inv_compat: Dictionary = check_room_compatibility(inv_settings)
+				if not bool(inv_compat.get("ok", true)):
+					leave_room()
+					version_mismatch_detected.emit(inv_compat)
+					return
 				host_settings = inv_settings
 				rematch_requested.emit(str(payload.get("host_name", "Host")), inv_settings)
 		"rematch_bye":
@@ -1380,19 +1634,35 @@ func _handle_client_packet(payload: Dictionary) -> void:
 				leave_room()
 				session_aborted.emit("Left the room after match.")
 		"sync_lobby":
+			var lobby_settings: Dictionary = (payload.get("settings", {}) as Dictionary).duplicate(true)
+			if not is_authority_host():
+				var lobby_compat: Dictionary = check_room_compatibility(lobby_settings)
+				if not bool(lobby_compat.get("ok", true)):
+					leave_room()
+					version_mismatch_detected.emit(lobby_compat)
+					return
 			players = _normalize_players_dict(payload.get("players", {}))
-			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
+			host_settings = lobby_settings
 			lobby_updated.emit(players.duplicate(true), host_settings.duplicate(true))
 		"start_round":
 			var round_idx := int(payload.get("round_idx", 0))
+			var round_settings: Dictionary = (payload.get("settings", {}) as Dictionary).duplicate(true)
+			if not is_authority_host():
+				var round_compat: Dictionary = check_room_compatibility(round_settings)
+				if not bool(round_compat.get("ok", true)):
+					leave_room()
+					version_mismatch_detected.emit(round_compat)
+					return
 			if round_idx == 0 and not is_authority_host():
 				_reset_session_summary()
-			host_settings = (payload.get("settings", {}) as Dictionary).duplicate(true)
+			host_settings = round_settings
 			var entry: Dictionary = (payload.get("word_entry", {}) as Dictionary).duplicate(true)
 			_active_word_entry = entry.duplicate(true)
 			var scram: Array = payload.get("scrambled", [])
 			if _active_transport != null:
 				_active_transport.set_round_monitor_active(not is_authority_host())
+			if not is_authority_host():
+				_dispatch_to_authority({"op": "round_ack", "round_idx": round_idx})
 			round_started.emit(
 				round_idx,
 				int(payload.get("total_rounds", 0)),
@@ -1403,7 +1673,11 @@ func _handle_client_packet(payload: Dictionary) -> void:
 			)
 			timer_synced.emit(float(payload.get("time_left", 0.0)), float(payload.get("total_time", 20.0)))
 		"round_catchup":
+			if not is_authority_host() and not bool(payload.get("round_active", false)):
+				_dispatch_to_authority({"op": "round_ack", "round_idx": int(payload.get("round_idx", -1))})
 			connection_health_changed.emit(false, false, "Reconnected! Participating automatically on the next round...")
+		"waiting_for_players":
+			connection_health_changed.emit(false, false, str(payload.get("message", "Waiting for players to sync...")))
 		"sync_timer":
 			timer_synced.emit(float(payload.get("time_left", 0.0)), float(payload.get("total_time", 20.0)))
 		"auto_assist":

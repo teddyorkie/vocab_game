@@ -19,6 +19,7 @@ from http import HTTPStatus
 import json
 import os
 import secrets
+import time
 from typing import Any
 
 from websockets.asyncio.server import ServerConnection, serve
@@ -29,6 +30,7 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_PLAYERS_PER_ROOM = 4
 PEER_QUEUE_MAX = 64
 PEER_SEND_TIMEOUT_SEC = 5.0
+RESERVED_SLOT_TIMEOUT_SEC = 20.0
 
 
 class PeerMailbox:
@@ -79,6 +81,7 @@ class Room:
     mailboxes: dict[int, PeerMailbox] = field(default_factory=dict)
     writers: dict[int, asyncio.Task[None]] = field(default_factory=dict)
     reserved_names: dict[int, str] = field(default_factory=dict)
+    reserved_since: dict[int, float] = field(default_factory=dict)
     match_in_progress: bool = False
     metadata: dict[str, Any] = field(default_factory=dict)
     next_peer_id: int = 2
@@ -87,6 +90,19 @@ class Room:
 ROOMS: dict[str, Room] = {}
 CONN_META: dict[ServerConnection, tuple[str, int]] = {}
 EXPLICIT_LEAVES: set[ServerConnection] = set()
+
+
+def prune_stale_reservations(room: Room) -> None:
+    now = time.monotonic()
+    stale_pids = [
+        pid for pid, since in room.reserved_since.items()
+        if now - since >= RESERVED_SLOT_TIMEOUT_SEC
+    ]
+    for pid in stale_pids:
+        room.reserved_since.pop(pid, None)
+        room.reserved_names.pop(pid, None)
+        room.names.pop(pid, None)
+        enqueue_to_peer(room, 1, {"type": "peer_left", "peer_id": pid})
 
 
 def generate_room_code() -> str:
@@ -230,6 +246,8 @@ async def handle_client(ws: ServerConnection) -> None:
                     await send_json(ws, {"type": "error", "code": "room_not_found", "message": f"Room {code} not found."})
                     continue
 
+                prune_stale_reservations(room)
+
                 if resume_pid > 1:
                     if resume_pid not in room.reserved_names and resume_pid not in room.peers:
                         await send_json(ws, {"type": "error", "code": "match_over", "message": "Match already ended."})
@@ -239,6 +257,7 @@ async def handle_client(ws: ServerConnection) -> None:
                         CONN_META.pop(old_ws, None)
                         asyncio.create_task(_safe_close_ws(old_ws))
                     room.reserved_names.pop(resume_pid, None)
+                    room.reserved_since.pop(resume_pid, None)
                     room.peers[resume_pid] = ws
                     room.names[resume_pid] = name
                     attach_peer_writer(room, resume_pid, ws)
@@ -321,6 +340,7 @@ async def cleanup_connection(ws: ServerConnection, explicit_leave: bool = False)
 
     if pid == 1:
         room.reserved_names.clear()
+        room.reserved_since.clear()
         for guest_pid, guest_box in list(room.mailboxes.items()):
             guest_box.close()
         for guest_task in list(room.writers.values()):
@@ -335,10 +355,12 @@ async def cleanup_connection(ws: ServerConnection, explicit_leave: bool = False)
     guest_name = room.names.get(pid, f"Player {pid}")
     if room.match_in_progress and not explicit_leave:
         room.reserved_names[pid] = guest_name
+        room.reserved_since[pid] = time.monotonic()
         enqueue_to_peer(room, 1, {"type": "peer_reconnecting", "peer_id": pid, "name": guest_name})
     else:
         room.names.pop(pid, None)
         room.reserved_names.pop(pid, None)
+        room.reserved_since.pop(pid, None)
         enqueue_to_peer(room, 1, {"type": "peer_left", "peer_id": pid})
 
 

@@ -4,7 +4,7 @@ extends Control
 const BASE_SAFE_MARGIN := 20
 const LOCKOUT_SECONDS := 2.0
 const SOLO_REMEDIATION_COOLDOWN_SEC := 3.0
-const MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC := 10.0
+const MP_POST_MATCH_REMEDIATION_COOLDOWN_SEC := 5.0
 const ENDLESS_SESSION_LENGTH := 0
 const ENDLESS_BATCH_SIZE := 15
 const DEFAULT_FONT_SCALE := 1.18
@@ -541,6 +541,7 @@ func _connect_platform_and_network() -> void:
 	MatchSession.rematch_cancelled.connect(_on_mp_rematch_cancelled)
 	MatchSession.session_aborted.connect(_on_mp_session_aborted)
 	MatchSession.connection_health_changed.connect(_on_mp_connection_health_changed)
+	MatchSession.version_mismatch_detected.connect(_on_mp_version_mismatch_detected)
 
 
 func _exit_tree() -> void:
@@ -598,6 +599,7 @@ func _exit_tree() -> void:
 		["rematch_declined_notice", Callable(self, "_on_mp_rematch_declined_notice")],
 		["rematch_ready", Callable(self, "_on_mp_rematch_ready")],
 		["rematch_cancelled", Callable(self, "_on_mp_rematch_cancelled")],
+		["version_mismatch_detected", Callable(self, "_on_mp_version_mismatch_detected")],
 		["session_aborted", Callable(self, "_on_mp_session_aborted")],
 		["connection_health_changed", Callable(self, "_on_mp_connection_health_changed")],
 	]
@@ -1524,6 +1526,16 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 		var host_name := str(info.get("host_name", "Host"))
 		var p_count := int(info.get("player_count", 1))
 		var max_p := int(info.get("max_players", MatchSession.MAX_PLAYERS))
+		var compat: Dictionary = MatchSession.check_room_compatibility(meta)
+		if not bool(compat.get("ok", true)):
+			room_preview_label.text = "Host: %s (%d/%d players)\nUpdate required to join this room." % [
+				host_name,
+				p_count,
+				max_p,
+			]
+			room_preview_label.show()
+			_show_update_required_dialog(compat)
+			return
 		room_preview_label.text = "Host: %s (%d/%d players)\nGame Type: %s" % [
 			host_name,
 			p_count,
@@ -1535,6 +1547,37 @@ func _on_mp_room_info_received(info: Dictionary) -> void:
 	else:
 		room_preview_label.hide()
 		lobby_status_label.text = str(info.get("message", "Room %s not found." % code))
+
+
+func _on_mp_version_mismatch_detected(info: Dictionary) -> void:
+	_show_update_required_dialog(info)
+
+
+func _show_update_required_dialog(info: Dictionary) -> void:
+	var reason: String = str(info.get("reason", "missing_game"))
+	var gid: String = str(info.get("game_id", "")).strip_edges()
+	var host_ver: String = str(info.get("host_app_version", "")).strip_edges()
+	var local_ver: String = str(info.get("local_app_version", "")).strip_edges()
+	rematch_notice_title.text = "Update Required"
+	if reason == "missing_game":
+		var game_label: String = gid.capitalize().replace("_", " ") if not gid.is_empty() else "this game mode"
+		rematch_notice_body.text = "This room is playing %s, which isn't available in your installed version%s.\n\nPlease update WordSpark Arcade to join." % [
+			game_label,
+			(" (v%s)" % local_ver) if not local_ver.is_empty() else "",
+		]
+	else:
+		var ver_detail: String = ""
+		if not host_ver.is_empty() and not local_ver.is_empty():
+			ver_detail = "\nHost version: v%s | Your version: v%s" % [host_ver, local_ver]
+		rematch_notice_body.text = "Your game version is incompatible with this room.%s\n\nPlease update WordSpark Arcade to join." % ver_detail
+	_rematch_cancelled_exit = false
+	rematch_notice_ok_btn.text = "OK"
+	rematch_notice_ok_btn.show()
+	rematch_notice_overlay.show()
+	lobby_status_label.text = "Update required to join this room."
+	if _modal_focus != null:
+		var fallback: Control = join_room_btn if is_instance_valid(join_room_btn) and join_room_btn.visible else null
+		_modal_focus.push(&"rematch_notice", rematch_notice_ok_btn, fallback)
 
 
 func _on_join_room_pressed() -> void:
