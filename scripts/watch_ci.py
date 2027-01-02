@@ -49,6 +49,32 @@ def _run_git(args: list[str], cwd: Path) -> str:
     return res.stdout.strip()
 
 
+def resolve_tag_commit(tag: str, cwd: Path, remote: str = "origin") -> str:
+    """Resolve a git tag to its commit SHA locally, falling back to `git ls-remote` when tags aren't fetched."""
+    try:
+        return _run_git(["rev-parse", f"{tag}^{{commit}}"], cwd)
+    except subprocess.CalledProcessError:
+        pass
+
+    ls_out = _run_git(["ls-remote", "--tags", remote, f"refs/tags/{tag}^{{}}", f"refs/tags/{tag}"], cwd)
+    peeled_sha = ""
+    direct_sha = ""
+    for line in ls_out.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        obj_sha, ref_name = parts[0].strip(), parts[1].strip()
+        if ref_name == f"refs/tags/{tag}^{{}}":
+            peeled_sha = obj_sha
+        elif ref_name == f"refs/tags/{tag}":
+            direct_sha = obj_sha
+
+    resolved = peeled_sha or direct_sha
+    if not resolved:
+        raise RuntimeError(f"Could not resolve git tag '{tag}' locally or on '{remote}'.")
+    return resolved
+
+
 def parse_github_repo(remote_url: str) -> tuple[str, str]:
     """Extract (owner, repo) from an HTTPS or SSH GitHub remote URL."""
     cleaned = remote_url.strip()
@@ -61,9 +87,33 @@ def parse_github_repo(remote_url: str) -> tuple[str, str]:
 
 
 def _resolve_token(cli_token: str | None) -> str:
-    """Resolve GitHub token from CLI argument or GITHUB_TOKEN environment variable."""
-    token = (cli_token or os.environ.get("GITHUB_TOKEN") or "").strip()
+    """Resolve GitHub token from CLI argument, GITHUB_TOKEN, or GH_TOKEN environment variable."""
+    token = (cli_token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
     return token
+
+
+def _has_authenticated_gh() -> bool:
+    """Return True when the `gh` CLI is installed and already authenticated."""
+    gh_bin = shutil.which("gh")
+    if not gh_bin:
+        return False
+    try:
+        proc = subprocess.run(
+            [gh_bin, "auth", "status"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _api_endpoint(url: str) -> str:
+    if url.startswith(API_ROOT + "/"):
+        return url[len(API_ROOT) + 1 :]
+    return url
 
 
 def _github_headers(token: str) -> dict[str, str]:
@@ -77,16 +127,40 @@ def _github_headers(token: str) -> dict[str, str]:
     return headers
 
 
-def github_get_json(url: str, token: str) -> dict[str, Any]:
-    """Fetch JSON from GitHub REST API."""
+def github_get_json(url: str, token: str, use_gh: bool = False) -> dict[str, Any]:
+    """Fetch JSON from GitHub REST API (via `gh api` when `use_gh=True` and no token)."""
+    if not token and use_gh:
+        gh_bin = shutil.which("gh") or "gh"
+        res = subprocess.run(
+            [gh_bin, "api", _api_endpoint(url)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        return json.loads(res.stdout)
     req = urllib.request.Request(url, headers=_github_headers(token))
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def download_run_logs_zip(owner: str, repo: str, run_id: int, token: str) -> bytes:
+def download_run_logs_zip(owner: str, repo: str, run_id: int, token: str, use_gh: bool = False) -> bytes:
     """Download GitHub Actions workflow logs ZIP without leaking Authorization to Azure Blob."""
-    url = f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{run_id}/logs"
+    endpoint = f"repos/{owner}/{repo}/actions/runs/{run_id}/logs"
+    if not token and use_gh:
+        gh_bin = shutil.which("gh") or "gh"
+        res = subprocess.run(
+            [gh_bin, "api", endpoint],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        if res.returncode != 0:
+            err_msg = res.stderr.decode("utf-8", errors="replace").strip() or f"gh api exited {res.returncode}"
+            raise RuntimeError(err_msg)
+        return res.stdout
+
+    url = f"{API_ROOT}/{endpoint}"
     opener = urllib.request.build_opener(_NoRedirectHandler())
     req = urllib.request.Request(url, headers=_github_headers(token))
     try:
@@ -112,6 +186,7 @@ def find_matching_run(
     workflow_name: str | None = None,
     branch: str | None = None,
     preferred_ref: str | None = None,
+    use_gh: bool = False,
 ) -> dict[str, Any] | None:
     """Return the newest workflow run for a commit SHA (optionally scoped to branch or tag)."""
     query: dict[str, Any] = {"head_sha": sha, "per_page": 20}
@@ -119,7 +194,7 @@ def find_matching_run(
         query["branch"] = branch
     params = urllib.parse.urlencode(query)
     url = f"{API_ROOT}/repos/{owner}/{repo}/actions/runs?{params}"
-    payload = github_get_json(url, token)
+    payload = github_get_json(url, token, use_gh=use_gh)
     runs = payload.get("workflow_runs") or []
     if workflow_name:
         runs = [r for r in runs if r.get("name") == workflow_name]
@@ -135,10 +210,16 @@ def find_matching_run(
     return runs[0]
 
 
-def fetch_failed_jobs_and_steps(owner: str, repo: str, run_id: int, token: str) -> list[dict[str, Any]]:
+def fetch_failed_jobs_and_steps(
+    owner: str,
+    repo: str,
+    run_id: int,
+    token: str,
+    use_gh: bool = False,
+) -> list[dict[str, Any]]:
     """Return failing jobs and their failed steps for a workflow run."""
     url = f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{run_id}/jobs?per_page=50"
-    payload = github_get_json(url, token)
+    payload = github_get_json(url, token, use_gh=use_gh)
     failed: list[dict[str, Any]] = []
     for job in payload.get("jobs") or []:
         if job.get("conclusion") in (None, "success", "skipped", "neutral"):
@@ -273,14 +354,26 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _format_failed_jobs_summary(failed_jobs: list[dict[str, Any]]) -> str:
+    if not failed_jobs:
+        return "- See run URL for job details"
+    lines: list[str] = []
+    for j in failed_jobs:
+        steps_txt = ", ".join(j.get("failed_steps") or []) or "unknown"
+        url_txt = f" ({j['html_url']})" if j.get("html_url") else ""
+        lines.append(f"- Job: {j['name']} ({j['conclusion']}), failed steps: {steps_txt}{url_txt}")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     repo_root = Path.cwd()
     token = _resolve_token(args.token)
-    if not token:
+    use_gh = (not token) and _has_authenticated_gh()
+    if not token and not use_gh:
         print(
-            "Warning: GITHUB_TOKEN is not set. Status polling works on public repos, "
-            "but downloading step log ZIPs requires a read-only GITHUB_TOKEN.",
+            "Warning: GITHUB_TOKEN is not set and `gh` is not authenticated. Status polling works on public repos, "
+            "but downloading step log ZIPs requires GITHUB_TOKEN or `gh auth`.",
             file=sys.stderr,
         )
 
@@ -289,11 +382,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         owner, repo = parse_github_repo(_run_git(["remote", "get-url", "origin"], repo_root))
 
-    if args.tag:
-        sha = args.sha or _run_git(["rev-parse", f"{args.tag}^{{commit}}"], repo_root)
-        ref_label = args.tag
+    if args.run_id:
+        sha = args.sha or ""
+        ref_label = args.tag or args.branch or f"run-{args.run_id}"
         query_branch: str | None = None
-        preferred_ref: str | None = args.tag
+        preferred_ref: str | None = None
+    elif args.tag:
+        sha = args.sha or resolve_tag_commit(args.tag, repo_root)
+        ref_label = args.tag
+        query_branch = None
+        preferred_ref = args.tag
     else:
         sha = args.sha or _run_git(["rev-parse", "HEAD"], repo_root)
         ref_label = args.branch or _run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root)
@@ -301,13 +399,14 @@ def main(argv: list[str] | None = None) -> int:
         preferred_ref = None
     deadline = time.monotonic() + args.timeout
 
-    print(f"Watching {owner}/{repo} [{ref_label} @ {sha[:8]}]...")
+    sha_tag = f" @ {sha[:8]}" if sha else ""
+    print(f"Watching {owner}/{repo} [{ref_label}{sha_tag}]...")
     run: dict[str, Any] | None = None
     last_state = ""
 
     while time.monotonic() < deadline:
         if args.run_id:
-            run = github_get_json(f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{args.run_id}", token)
+            run = github_get_json(f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{args.run_id}", token, use_gh=use_gh)
         else:
             run = find_matching_run(
                 owner,
@@ -317,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.workflow,
                 query_branch,
                 preferred_ref=preferred_ref,
+                use_gh=use_gh,
             )
 
         if run is None:
@@ -341,23 +441,39 @@ def main(argv: list[str] | None = None) -> int:
         print("Timed out waiting for GitHub Actions run completion.", file=sys.stderr)
         return 2
 
+    sha = sha or str(run.get("head_sha") or "unknown")
+    if args.run_id and not (args.tag or args.branch):
+        ref_label = str(run.get("head_branch") or ref_label)
+
     if run.get("conclusion") == "success":
         artifacts_payload = github_get_json(
             f"{API_ROOT}/repos/{owner}/{repo}/actions/runs/{run['id']}/artifacts",
             token,
+            use_gh=use_gh,
         )
         names = [a.get("name", "") for a in (artifacts_payload.get("artifacts") or [])]
         print(f"CI PASSED! Artifacts: {', '.join(names) if names else 'none'}")
         return 0
 
     run_id = int(run["id"])
-    failed_jobs = fetch_failed_jobs_and_steps(owner, repo, run_id, token)
+    failed_jobs = fetch_failed_jobs_and_steps(owner, repo, run_id, token, use_gh=use_gh)
+    jobs_summary = _format_failed_jobs_summary(failed_jobs)
     excerpt = ""
-    if token:
-        zip_bytes = download_run_logs_zip(owner, repo, run_id, token)
-        excerpt = extract_failure_excerpt(zip_bytes, failed_jobs)
+    if token or use_gh:
+        try:
+            zip_bytes = download_run_logs_zip(owner, repo, run_id, token, use_gh=use_gh)
+            excerpt = extract_failure_excerpt(zip_bytes, failed_jobs)
+        except (urllib.error.URLError, urllib.error.HTTPError, subprocess.CalledProcessError, zipfile.BadZipFile, OSError, RuntimeError) as exc:
+            excerpt = (
+                f"Failed jobs:\n{jobs_summary}\n\n"
+                f"(Full log ZIP unavailable from this environment: {exc})"
+            )
     else:
-        excerpt = "(Cannot download full log ZIP without GITHUB_TOKEN; set GITHUB_TOKEN to a read-only Actions PAT.)"
+        excerpt = (
+            f"Failed jobs:\n{jobs_summary}\n\n"
+            "(Cannot download full log ZIP without GITHUB_TOKEN or authenticated `gh`; "
+            "set GITHUB_TOKEN to a read-only Actions PAT.)"
+        )
 
     tmp_dir = repo_root / ".tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
