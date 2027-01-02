@@ -31,6 +31,11 @@ static func _ensure_initialized() -> void:
 		SPECS.append(mod.get_spec())
 
 
+static func has_module(game_id: String) -> bool:
+	_ensure_initialized()
+	return _modules.has(game_id)
+
+
 static func get_module(game_id: String) -> GameModule:
 	_ensure_initialized()
 	if _modules.has(game_id):

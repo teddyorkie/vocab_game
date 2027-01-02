@@ -1,7 +1,7 @@
 class_name RemediationOverlay
 extends PanelContainer
 ## Floating modal dialog for Solo wrong-attempt remediation (3s cooldown) and
-## Multiplayer post-match personal remediation queue (10s cooldown per card).
+## Multiplayer post-match personal remediation queue (5s cooldown per card).
 
 signal remediation_dismissed
 signal queue_finished
@@ -152,7 +152,7 @@ func show_single_remediation(entry: Dictionary, chosen_wrong: String, cooldown_s
 	_refresh_button_state()
 
 
-func show_post_match_queue(entries: Array[Dictionary], cooldown_sec: float = 10.0) -> void:
+func show_post_match_queue(entries: Array[Dictionary], cooldown_sec: float = 5.0) -> void:
 	_queue.clear()
 	for e: Dictionary in entries:
 		_queue.append(e.duplicate(true))

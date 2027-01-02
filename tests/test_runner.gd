@@ -45,6 +45,7 @@ func _initialize() -> void:
 		"test_word_bank_and_modal_focus",
 		"test_collocations_module_and_compact_hub_cards",
 		"test_wordstack_arena_module_and_multiplayer",
+		"test_mp_version_guard_and_lag_sync",
 	]:
 		var ok: Variant = await call(t)
 		if ok != true:
@@ -2251,7 +2252,7 @@ func test_collocations_module_and_compact_hub_cards() -> bool:
 	assert_true(rem_overlay.visible, "Player with personal MP miss enters Post-Match Remediation before Summary")
 	assert_true(_collect_label_text(rem_overlay).contains(r1_wrong), "Post-Match Remediation renders the player's wrong choice")
 	assert_true(not scene.summary_view.visible, "Summary waits for Post-Match Remediation")
-	assert_true(rem_overlay.get_cooldown_left() >= 9.0, "Post-Match card enforces 10s read delay")
+	assert_true(rem_overlay.get_cooldown_left() >= 4.0 and rem_overlay.get_cooldown_left() <= 5.1, "Post-Match card enforces 5s read delay")
 	mp_s.rematch_requested.emit("Dad", col_settings)
 	await process_frame
 	assert_true(not scene.rematch_confirm_overlay.visible, "Rematch invite queued while reading Post-Match Remediation")
@@ -2617,6 +2618,102 @@ func test_wordstack_arena_module_and_multiplayer() -> bool:
 	mp_s.call("leave_room")
 	lb.queue_free()
 	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_mp_version_guard_and_lag_sync() -> bool:
+	var mp_s: Node = root.get_node("MatchSession")
+	var main_packed := load("res://main.tscn") as PackedScene
+
+	# 1. GameRegistry.has_module
+	assert_true(GameRegistry.has_module("anagram"), "GameRegistry.has_module returns true for installed game")
+	assert_true(not GameRegistry.has_module("future_game_xyz"), "GameRegistry.has_module returns false for unknown game")
+
+	# 2. MatchSession.check_room_compatibility (supports both game_type and game_id)
+	var missing_res: Dictionary = mp_s.call("check_room_compatibility", {"game_type": "future_game_xyz", "protocol_version": 2})
+	assert_true(not bool(missing_res.get("ok", true)) and str(missing_res.get("reason", "")) == "missing_game", "check_room_compatibility detects missing_game from game_type")
+	var proto_res: Dictionary = mp_s.call("check_room_compatibility", {"game_type": "anagram", "protocol_version": 99})
+	assert_true(not bool(proto_res.get("ok", true)) and str(proto_res.get("reason", "")) == "protocol_mismatch", "check_room_compatibility detects protocol_mismatch")
+	var ok_res: Dictionary = mp_s.call("check_room_compatibility", {"game_type": "anagram", "protocol_version": 2})
+	assert_true(bool(ok_res.get("ok", false)), "check_room_compatibility accepts matching protocol and installed game")
+
+	# 3. main.gd Update Required dialog on room_info and version_mismatch_detected + join_room_btn guard
+	var scene := main_packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	scene.set_play_mode(scene.PlayMode.JOIN_MP)
+	scene.join_code_edit.text = "ABC123"
+	mp_s.room_info_received.emit({
+		"found": true,
+		"code": "ABC123",
+		"host_name": "Dad",
+		"player_count": 1,
+		"max_players": 4,
+		"metadata": {"game_type": "future_game_xyz", "protocol_version": 2, "app_version": "9.0.0"},
+	})
+	await process_frame
+	assert_true(scene.rematch_notice_overlay.visible, "Incompatible room_info opens Update Required dialog")
+	assert_eq(scene.rematch_notice_title.text, "Update Required", "Dialog title is Update Required")
+	assert_true(scene.join_room_btn.disabled, "Incompatible room_info disables join_room_btn")
+	scene.rematch_notice_ok_btn.pressed.emit()
+	await process_frame
+	assert_true(not scene.rematch_notice_overlay.visible, "OK button dismisses Update Required dialog")
+	# Even if triggered via Join press, cached incompatible code pops Update Required instead of dialing
+	scene.join_room_btn.disabled = false
+	scene.join_room_btn.pressed.emit()
+	await process_frame
+	assert_true(scene.rematch_notice_overlay.visible and scene.rematch_notice_title.text == "Update Required", "Pressing Join on known incompatible code opens Update Required without dialing")
+	assert_true(not mp_s.is_mp_active, "Incompatible Join press does not activate MatchSession")
+	scene.rematch_notice_ok_btn.pressed.emit()
+	await process_frame
+	mp_s.version_mismatch_detected.emit({"reason": "protocol_mismatch", "host_app_version": "9.0.0", "local_app_version": "1.0.0"})
+	await process_frame
+	assert_true(scene.rematch_notice_overlay.visible and scene.rematch_notice_title.text == "Update Required", "version_mismatch_detected opens Update Required dialog")
+	scene.rematch_notice_ok_btn.pressed.emit()
+	scene.queue_free()
+	await process_frame
+
+	# 4. Max-1-round lag gate holds at round 2 until round_ack
+	var lb := LoopbackMatchTransport.new()
+	root.add_child(lb)
+	var settings := {"game_type": "anagram", "cefr": "All", "session_length": 3, "timer_enabled": true, "timer_seconds": 20}
+	mp_s.call("host_with_transport", lb, "Host", settings, "LAG001")
+	lb.simulate_peer_joined(2, "Guest2")
+	var words := WordBank.load_words_from_file("res://data/words.json")
+	var q: Array[Dictionary] = [words[0].duplicate(true), words[1].duplicate(true), words[2].duplicate(true)]
+	mp_s.call("start_match", q, settings)
+	await process_frame
+	assert_eq(int(mp_s.call("get_round_index")), 0, "Round 0 starts")
+	lb.inject_from_peer(2, {"op": "round_ack", "round_idx": 0})
+	mp_s.call("submit_guess", str(q[0]["word"]))
+	mp_s.call("request_next_round")
+	assert_eq(int(mp_s.call("get_round_index")), 1, "Round 1 starts within 1-round lag allowance")
+	# Guest2 does NOT ack round 1 -> Round 2 must hold at ready gate
+	mp_s.call("submit_guess", str(q[1]["word"]))
+	mp_s.call("request_next_round")
+	assert_eq(int(mp_s.call("get_round_index")), 1, "Host holds before Round 2 when Guest2 lags >1 round")
+	assert_true(bool(mp_s.call("is_waiting_for_peers_ready")), "Host enters ready gate")
+	lb.inject_from_peer(2, {"op": "round_ack", "round_idx": 1})
+	assert_eq(int(mp_s.call("get_round_index")), 2, "Round 2 releases immediately once Guest2 sends round_ack(1)")
+
+	# 5. 15s disconnect drop in 3P (continues) and 2P (ends match) via LoopbackMatchTransport seam
+	lb.simulate_peer_joined(3, "Guest3")
+	lb.inject_from_peer(3, {"op": "round_ack", "round_idx": 2})
+	lb.simulate_peer_reconnecting(2, "Guest2")
+	mp_s.call("tick", 10.0)
+	assert_true(mp_s.players.has(2), "Peer is not dropped at 10s (waits 15s)")
+	mp_s.call("tick", 5.5)
+	assert_true(not mp_s.players.has(2), "Peer is dropped after 15s disconnect")
+	assert_true(bool(mp_s.call("is_match_in_progress")), "3P match continues with Host + Guest3 after Guest2 dropped")
+
+	lb.simulate_peer_reconnecting(3, "Guest3")
+	mp_s.call("tick", 15.5)
+	assert_true((not mp_s.players.has(3)) or bool((mp_s.players[3] as Dictionary).get("left", false)), "Final peer is dropped after 15s disconnect")
+	assert_true(not bool(mp_s.call("is_match_in_progress")), "2P match ends when only Host remains")
+
+	mp_s.call("leave_room")
+	lb.queue_free()
 	await process_frame
 	return true
 
